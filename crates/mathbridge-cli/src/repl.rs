@@ -180,8 +180,8 @@ fn command(session: &mut Session, to: &mut Notation, line: &str, out: &mut impl 
 	match edit {
 		Ok(Some(edit)) => match session.apply(&edit) {
 			Ok(()) => {
-				// A cursor that was at the end of the replaced range is now at the end of what replaced it.
-				let cursor = edit.transform_offset(edit.range.end, Affinity::Before);
+				// A cursor that was at the end of the replaced range is now at the end of what replaced it, after what was typed.
+				let cursor = edit.transform_offset(edit.range.end, Affinity::After);
 				show(session, *to, Some(cursor), out)?;
 			}
 			Err(e) => writeln!(out, "{e}")?,
@@ -247,5 +247,13 @@ mod tests {
 		assert!(out.contains("latex: \\frac{1}{}"));
 		assert!(out.contains("in the latex: "));
 		assert!(out.contains("mathml: <math"));
+	}
+
+	#[test]
+	fn the_cursor_is_after_what_was_typed() {
+		let out = script(Notation::Latex, Notation::Nemeth, "a x\na +1\ni 1 y\n");
+		let cursors: Vec<&str> =
+			out.lines().filter_map(|l| l.strip_prefix("cursor: ")?.split(" in the latex").next()).collect();
+		assert_eq!(cursors, ["1", "3", "2"]);
 	}
 }

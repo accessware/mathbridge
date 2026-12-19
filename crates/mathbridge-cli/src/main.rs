@@ -6,7 +6,7 @@ mod repl;
 mod report;
 
 use std::{
-	io::{self, IsTerminal, Read},
+	io::{self, IsTerminal, Read, Write},
 	process::ExitCode,
 };
 
@@ -17,7 +17,8 @@ mathbridge: experimental translation between mathematical notations
 
 Usage:
   mathbridge translate --from NOTATION --to NOTATION [OPTIONS] [TEXT]
-      Write the translation. Diagnostics go to standard error.
+      Write the translation. Diagnostics go to standard error. With --strict,
+      exit with 1 if there are any.
   mathbridge inspect --from NOTATION [--to NOTATION] [OPTIONS] [TEXT]
       Show how TEXT was read: the tree, the diagnostics, and the segments.
       With --to, also the translation and how positions correspond.
@@ -27,8 +28,8 @@ Usage:
       Edit interactively, starting from TEXT if it is given.
   mathbridge help
 
-NOTATION is latex, mathml, asciimath, nemeth, ueb, or omml, which is Office
-Math, the XML of an equation in Word. Braille is read as Unicode braille or
+NOTATION is latex, mathml, asciimath, unicodemath, nemeth, ueb, or omml,
+which is Office Math, the XML of an equation in Word. Braille is read as Unicode braille or
 ASCII braille, whichever the text is. If TEXT is left out (or is -), it is
 read from standard input. Put -- before a TEXT that begins
 with a hyphen.
@@ -46,6 +47,10 @@ Options:
   --no-xmlns            write <math> and <m:oMath> without the namespace
                         declaration
   --max-depth N         the deepest nesting that is read (default 64)
+  --strict              exit with 1, not 0, when translate reports anything
+
+Exit status: 0 on success, 1 with --strict when something was reported, and
+2 when the command line or the input could not be used.
 
 Positions in reports count characters, which for braille are cells.
 ";
@@ -56,17 +61,35 @@ struct Args {
 	to: Option<Notation>,
 	options: Options,
 	text: Option<String>,
+	strict: bool,
+}
+
+/// Why a command stopped early.
+enum Stop {
+	/// The command line or the input could not be used.
+	Usage(String),
+	/// What was written is no longer being read, as when the output is piped to `head`: nothing is left to do.
+	Closed,
+	/// Writing failed for another reason.
+	Failed(io::Error),
+}
+
+impl From<io::Error> for Stop {
+	fn from(e: io::Error) -> Self {
+		if e.kind() == io::ErrorKind::BrokenPipe { Stop::Closed } else { Stop::Failed(e) }
+	}
 }
 
 fn notation(value: Option<String>, flag: &str) -> Result<Notation, String> {
 	let value = value.ok_or_else(|| format!("{flag} needs a notation"))?;
-	Notation::from_name(&value)
-		.ok_or_else(|| format!("{value:?} is not a notation; use latex, mathml, asciimath, nemeth, ueb, or omml"))
+	Notation::from_name(&value).ok_or_else(|| {
+		format!("{value:?} is not a notation; use latex, mathml, asciimath, unicodemath, nemeth, ueb, or omml")
+	})
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
 	let command = args.next().ok_or("no command given")?;
-	let mut parsed = Args { command, from: None, to: None, options: Options::default(), text: None };
+	let mut parsed = Args { command, from: None, to: None, options: Options::default(), text: None, strict: false };
 	let mut words: Vec<String> = Vec::new();
 	let mut only_text = false;
 	while let Some(arg) = args.next() {
@@ -83,6 +106,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
 				parsed.options.ueb.output = BrailleEncoding::Ascii;
 			}
 			"--grade1" => parsed.options.ueb.grade1 = true,
+			"--strict" => parsed.strict = true,
 			"--no-xmlns" => {
 				parsed.options.mathml.xmlns = false;
 				parsed.options.omml.xmlns = false;
@@ -126,43 +150,47 @@ fn read_stdin() -> io::Result<String> {
 	Ok(text)
 }
 
-fn run(args: Args) -> Result<(), String> {
-	let need =
-		|notation: Option<Notation>, flag: &str| notation.ok_or_else(|| format!("{} needs {flag}", args.command));
+/// Runs the command, writing to `out`. Returns whether what was read and written is clean, with nothing reported.
+fn run(args: &Args, out: &mut impl Write) -> Result<bool, Stop> {
+	let need = |notation: Option<Notation>, flag: &str| {
+		notation.ok_or_else(|| Stop::Usage(format!("{} needs {flag}", args.command)))
+	};
 	let text = |args: &Args| match &args.text {
 		Some(text) => Ok(text.clone()),
-		None => read_stdin().map_err(|e| format!("could not read standard input: {e}")),
+		None => read_stdin().map_err(|e| Stop::Usage(format!("could not read standard input: {e}"))),
 	};
 	match args.command.as_str() {
-		"help" | "-h" | "--help" => print!("{USAGE}"),
+		"help" | "-h" | "--help" => write!(out, "{USAGE}")?,
 		"translate" => {
 			let (from, to) = (need(args.from, "--from")?, need(args.to, "--to")?);
-			let t = translate(&text(&args)?, from, to, &args.options);
-			println!("{}", t.text());
+			let t = translate(&text(args)?, from, to, &args.options);
+			writeln!(out, "{}", t.text())?;
+			out.flush()?;
 			for d in t.diagnostics() {
 				eprintln!("{}", report::diagnostic(d, t.parsed()));
 			}
+			return Ok(t.is_clean());
 		}
 		"inspect" => {
 			let from = need(args.from, "--from")?;
-			let text = text(&args)?;
+			let text = text(args)?;
 			match args.to {
 				Some(to) => {
 					let t = translate(&text, from, to, &args.options);
-					print!("{}\n{}", report::parsed(t.parsed()), report::translation(&t));
+					write!(out, "{}\n{}", report::parsed(t.parsed()), report::translation(&t))?;
 				}
-				None => print!("{}", report::parsed(&parse(&text, from, &args.options))),
+				None => write!(out, "{}", report::parsed(&parse(&text, from, &args.options)))?,
 			}
 		}
 		"prefixes" => {
 			let (from, to) = (need(args.from, "--from")?, need(args.to, "--to")?);
-			let text = text(&args)?;
+			let text = text(args)?;
 			let ends = text.char_indices().map(|(i, c)| i + c.len_utf8());
 			for end in ends {
 				let prefix = &text[..end];
 				let t = translate(prefix, from, to, &args.options);
 				let shown = if t.text().is_empty() { "(nothing)" } else { t.text() };
-				println!("{prefix}  =>  {shown}  ({})", report::status(t.diagnostics()));
+				writeln!(out, "{prefix}  =>  {shown}  ({})", report::status(t.diagnostics()))?;
 			}
 		}
 		"edit" => {
@@ -170,26 +198,30 @@ fn run(args: Args) -> Result<(), String> {
 			let stdin = io::stdin();
 			let prompt = stdin.is_terminal();
 			let initial = args.text.as_deref().unwrap_or("");
-			repl::run(from, to, args.options.clone(), initial, stdin.lock(), io::stdout().lock(), prompt)
-				.map_err(|e| format!("could not read or write: {e}"))?;
+			repl::run(from, to, args.options.clone(), initial, stdin.lock(), &mut *out, prompt)?;
 		}
-		other => return Err(format!("{other:?} is not a command")),
+		other => return Err(Stop::Usage(format!("{other:?} is not a command"))),
 	}
-	Ok(())
+	out.flush()?;
+	Ok(true)
 }
 
 fn main() -> ExitCode {
+	let usage = |message: &str| {
+		eprintln!("mathbridge: {message}\nRun `mathbridge help` for how to use it.");
+		ExitCode::from(2)
+	};
 	let args = match parse_args(std::env::args().skip(1)) {
 		Ok(args) => args,
-		Err(message) => {
-			eprintln!("mathbridge: {message}\nRun `mathbridge help` for how to use it.");
-			return ExitCode::from(2);
-		}
+		Err(message) => return usage(&message),
 	};
-	match run(args) {
-		Ok(()) => ExitCode::SUCCESS,
-		Err(message) => {
-			eprintln!("mathbridge: {message}\nRun `mathbridge help` for how to use it.");
+	match run(&args, &mut io::stdout().lock()) {
+		Ok(clean) if clean || !args.strict => ExitCode::SUCCESS,
+		Ok(_) => ExitCode::from(1),
+		Err(Stop::Closed) => ExitCode::SUCCESS,
+		Err(Stop::Usage(message)) => usage(&message),
+		Err(Stop::Failed(e)) => {
+			eprintln!("mathbridge: could not write: {e}");
 			ExitCode::from(2)
 		}
 	}
@@ -213,6 +245,8 @@ mod tests {
 		let a = args("translate -f ueb -t latex --ascii --grade1 x").expect("valid");
 		assert_eq!((a.from, a.options.ueb.output), (Some(Notation::Ueb), BrailleEncoding::Ascii));
 		assert!(a.options.ueb.grade1);
+		assert!(!a.strict);
+		assert!(args("translate -f latex -t nemeth --strict x").expect("valid").strict);
 
 		let a = args("translate -f latex -t mathml -- -x").expect("valid");
 		assert_eq!(a.text.as_deref(), Some("-x"));

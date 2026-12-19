@@ -130,7 +130,7 @@ mathbridge help
 
 From a clone of the repository, `cargo run -p mathbridge-cli -- help` does the same.
 
-- `mathbridge translate --from latex --to nemeth '\frac{1}{2}'` writes the translation, with diagnostics on standard error.
+- `mathbridge translate --from latex --to nemeth '\frac{1}{2}'` writes the translation, with diagnostics on standard error. With `--strict`, it exits with 1 when there are any, so that a script can tell.
 - `mathbridge inspect --from nemeth --to latex '⠹⠂⠌⠆⠼'` shows how the input was read: the tree, the diagnostics, every segment of the text and what it belongs to, the translation, and where each cursor position goes.
 - `mathbridge prefixes --from latex --to nemeth '\sqrt{x^2+1}'` translates the text as it would be typed, one more character each time.
 - `mathbridge edit --from latex --to nemeth` is an interactive demonstration: a small line-oriented editor in which you insert and delete text, move a cursor, and see the translation and the cursor's position in it after every change. It reads and writes plain lines and does not take over the terminal.
