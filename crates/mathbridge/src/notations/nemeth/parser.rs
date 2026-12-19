@@ -738,10 +738,7 @@ impl<'a> Parser<'a> {
 
 	/// True if a closing grouping sign or a termination indicator is at `i`: something that ends what a comma is in, so that no space is due between them.
 	fn closes_at(&self, i: usize) -> bool {
-		let mut j = i;
-		while self.cell(j) == Some(nem::DOTS46) {
-			j += 1;
-		}
+		let j = self.run_end(i, nem::DOTS46);
 		(j == i && self.close_sign_at(i)) || self.cell(j) == Some(nem::TERMINATION) || self.punctuation_at(i).is_some()
 	}
 
@@ -1224,6 +1221,10 @@ impl<'a> Parser<'a> {
 
 	/// Where the run of `cell` that begins at `i` ends. The end of the last run found is kept, so that a run read one cell at a time is not gone through again for each.
 	pub(super) fn run_end(&self, i: usize, cell: Cell) -> usize {
+		// No run begins here: that is no reason to forget the one that is kept.
+		if self.cell(i) != Some(cell) {
+			return i;
+		}
 		if let Some((c, start, end)) = self.run.get()
 			&& c == cell
 			&& (start..=end).contains(&i)

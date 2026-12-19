@@ -65,10 +65,8 @@ impl<'a> Parser<'a> {
 	///
 	/// The tree has one kind of fraction, so the line is read as a horizontal one and the loss is reported.
 	pub(super) fn diagonal_fraction_line(&mut self, i: usize) -> Option<usize> {
-		let mut j = i;
-		while self.cell(j) == Some(nem::DOT6) {
-			j += 1;
-		}
+		// Cached, since this is asked at every cell of a run of dot 6.
+		let j = self.run_end(i, nem::DOT6);
 		let order = j - i;
 		if self.cell(j) != Some(nem::DOTS456) || self.cell(j + 1) != Some(nem::FRACTION_LINE) {
 			return None;
