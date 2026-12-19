@@ -27,6 +27,24 @@ fn char_span(text: &str, span: Span) -> String {
 	format!("{}..{}", char_offset(text, span.start), char_offset(text, span.end))
 }
 
+/// Where each character of a text begins, so that many byte offsets can be made character positions without counting from the start each time.
+struct Chars(Vec<usize>);
+
+impl Chars {
+	fn new(text: &str) -> Self {
+		Chars(text.char_indices().map(|(i, _)| i).collect())
+	}
+
+	/// The character position of byte `offset`.
+	fn at(&self, offset: usize) -> usize {
+		self.0.partition_point(|&start| start < offset)
+	}
+
+	fn span(&self, span: Span) -> String {
+		format!("{}..{}", self.at(span.start), self.at(span.end))
+	}
+}
+
 /// `text` in quotation marks, with control characters made visible.
 fn quoted(text: &str) -> String {
 	let mut out = String::from("\"");
@@ -103,12 +121,12 @@ fn kinds(tree: &Node) -> HashMap<NodeId, &'static str> {
 	kinds
 }
 
-fn segment_line(text: &str, segment: &Segment, kinds: &HashMap<NodeId, &'static str>) -> String {
+fn segment_line(text: &str, chars: &Chars, segment: &Segment, kinds: &HashMap<NodeId, &'static str>) -> String {
 	let piece = segment.span.slice(text).unwrap_or("");
 	let kind = kinds.get(&segment.node).copied().unwrap_or("node");
 	format!(
 		"{} {}: {}, {} of {kind} {}",
-		char_span(text, segment.span),
+		chars.span(segment.span),
 		quoted(piece),
 		segment.label,
 		segment.part,
@@ -129,8 +147,9 @@ pub fn parsed(parsed: &Parsed) -> String {
 	out.push_str(&diagnostics("diagnostics from reading", parsed.diagnostics.iter(), parsed));
 	out.push_str("\nsegments (positions in characters):\n");
 	let kinds = kinds(parsed.tree());
+	let chars = Chars::new(parsed.source());
 	for segment in parsed.segments() {
-		writeln!(out, "  {}", segment_line(parsed.source(), segment, &kinds)).unwrap_or(());
+		writeln!(out, "  {}", segment_line(parsed.source(), &chars, segment, &kinds)).unwrap_or(());
 	}
 	out
 }
@@ -162,16 +181,17 @@ fn correspondence(t: &Translation) -> String {
 	let source = &t.parsed().source();
 	let target = &t.rendered().text();
 	let kinds = kinds(t.parsed().tree());
+	let (source_chars, target_chars) = (Chars::new(source), Chars::new(target));
 	let mut out =
 		format!("\ncorrespondence, {} to {} (positions in characters):\n", t.parsed().notation, t.rendered().notation);
 	for (segment, counterpart) in t.map().source_segments() {
-		let from = format!("{} {}", char_span(source, segment.span), quoted(segment.span.slice(source).unwrap_or("")));
+		let from = format!("{} {}", source_chars.span(segment.span), quoted(segment.span.slice(source).unwrap_or("")));
 		let kind = kinds.get(&segment.node).copied().unwrap_or("node");
 		match counterpart {
 			Some(c) => writeln!(
 				out,
 				"  {from} is {} {} ({} of {kind} {})",
-				char_span(target, c.span),
+				target_chars.span(c.span),
 				quoted(c.span.slice(target).unwrap_or("")),
 				segment.part,
 				segment.node.index()
@@ -185,7 +205,7 @@ fn correspondence(t: &Translation) -> String {
 		writeln!(out, "\nonly in the {}:", t.rendered().notation).unwrap_or(());
 		for segment in unmatched {
 			let piece = quoted(segment.span.slice(target).unwrap_or(""));
-			writeln!(out, "  {} {piece} ({})", char_span(target, segment.span), segment.label).unwrap_or(());
+			writeln!(out, "  {} {piece} ({})", target_chars.span(segment.span), segment.label).unwrap_or(());
 		}
 	}
 	out
@@ -203,8 +223,13 @@ fn kind_name(kind: MapKind) -> &'static str {
 
 /// Where a cursor at byte `offset` of the source is in the translation, for one affinity.
 pub fn cursor(t: &Translation, offset: usize, affinity: Affinity) -> String {
+	cursor_in(t, offset, affinity, &Chars::new(t.rendered().text()))
+}
+
+/// [`cursor`], with the characters of the translation found already.
+fn cursor_in(t: &Translation, offset: usize, affinity: Affinity, target: &Chars) -> String {
 	match t.to_target(offset, affinity) {
-		Ok(mapped) => format!("{} ({})", char_offset(t.rendered().text(), mapped.offset), kind_name(mapped.kind)),
+		Ok(mapped) => format!("{} ({})", target.at(mapped.offset), kind_name(mapped.kind)),
 		Err(e) => e.to_string(),
 	}
 }
@@ -214,11 +239,11 @@ fn cursors(t: &Translation) -> String {
 	let mut out = String::from(
 		"\ncursor positions (source, then target for a cursor attached to the character before it, then after it):\n",
 	);
+	let target = Chars::new(t.rendered().text());
 	let boundaries = source.char_indices().map(|(i, _)| i).chain([source.len()]);
-	for offset in boundaries {
-		let before = cursor(t, offset, Affinity::Before);
-		let after = cursor(t, offset, Affinity::After);
-		let position = char_offset(source, offset);
+	for (position, offset) in boundaries.enumerate() {
+		let before = cursor_in(t, offset, Affinity::Before, &target);
+		let after = cursor_in(t, offset, Affinity::After, &target);
 		if before == after {
 			writeln!(out, "  {position} is {before}").unwrap_or(());
 		} else {
@@ -239,4 +264,19 @@ pub fn summary(parsed: &Parsed, rendered: &Rendered) -> String {
 		writeln!(out, "  {}", diagnostic(d, parsed)).unwrap_or(());
 	}
 	out
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The table gives what counting from the start gives, for every offset, on characters of one to four bytes.
+	#[test]
+	fn character_positions_agree_with_counting() {
+		let text = "a\u{e9}\u{2800}\u{1d465}+\u{3b1}";
+		let chars = Chars::new(text);
+		for offset in (0..=text.len()).filter(|&offset| text.is_char_boundary(offset)) {
+			assert_eq!(chars.at(offset), char_offset(text, offset), "{offset}");
+		}
+	}
 }
