@@ -530,9 +530,14 @@ impl<'a> Parser<'a> {
 						_ => false,
 					};
 					if hidden {
+						let first = self.pos;
 						let span = self.skip_span();
 						self.sink.seg(span, own, Part::Extra, "hidden");
-						if self.text[span.start..span.end].contains("<m:t") {
+						// Whatever the prefix: Word writes `m:`, and other writers need not.
+						let has_text = self.tokens[first..self.pos]
+							.iter()
+							.any(|(token, _)| matches!(token, Token::Text(text) if !text.trim().is_empty()));
+						if has_text {
 							let message = "this is hidden, and was passed over";
 							self.sink.diag(DiagnosticCode::UnsupportedConstruct, span, message);
 						}

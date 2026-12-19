@@ -2780,3 +2780,21 @@ fn an_error_in_mathml_comes_back() {
 	assert!(t.text().contains("<merror><mtext>oops</mtext></merror>"), "{}", t.text());
 	assert!(codes(&t).contains(&DiagnosticCode::UnsupportedConstruct));
 }
+
+/// A hidden part of Office Math that has text in it is reported, whatever prefix the document gives the namespace, and one that is empty is not.
+#[test]
+fn hidden_text_in_office_math_is_reported_under_any_prefix() {
+	let options = Options::default();
+	for prefix in ["m", "mml", "o"] {
+		let omml = |degree: &str| {
+			format!(
+				r#"<{prefix}:oMath xmlns:{prefix}="http://schemas.openxmlformats.org/officeDocument/2006/math"><{prefix}:rad><{prefix}:radPr><{prefix}:degHide {prefix}:val="1"/></{prefix}:radPr><{prefix}:deg>{degree}</{prefix}:deg><{prefix}:e><{prefix}:r><{prefix}:t>x</{prefix}:t></{prefix}:r></{prefix}:e></{prefix}:rad></{prefix}:oMath>"#
+			)
+		};
+		let t =
+			translate(&omml(&format!("<{prefix}:r><{prefix}:t>3</{prefix}:t></{prefix}:r>")), Omml, Latex, &options);
+		assert_eq!((t.text(), codes(&t)), (r"\sqrt{x}", vec![DiagnosticCode::UnsupportedConstruct]), "{prefix}");
+		let t = translate(&omml(""), Omml, Latex, &options);
+		assert_eq!((t.text(), codes(&t)), (r"\sqrt{x}", vec![]), "{prefix}");
+	}
+}
