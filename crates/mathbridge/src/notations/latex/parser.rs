@@ -933,10 +933,17 @@ impl<'a> Parser<'a> {
 		// Where each character is, with what TeX escapes taken as itself.
 		let mut text = String::new();
 		let mut characters: Vec<(Span, char)> = Vec::new();
+		// Empty groups, which stand for nothing: they keep TeX from making a ligature, as in `-{}-`.
+		let mut empty: Vec<Span> = Vec::new();
 		let mut chars = written.char_indices().peekable();
 		while let Some((offset, c)) = chars.next() {
 			let at = inside.start + offset;
 			let (c, len) = match (c, chars.peek()) {
+				('{', Some(&(_, '}'))) => {
+					chars.next();
+					empty.push(Span::new(at, at + 2));
+					continue;
+				}
 				('\\', Some(&(_, next))) if matches!(next, '{' | '}' | '$' | '%' | '#' | '&' | '_' | ' ') => {
 					chars.next();
 					(next, 2)
@@ -974,6 +981,9 @@ impl<'a> Parser<'a> {
 		let id = if text.is_empty() { owner } else { self.sink.fresh() };
 		self.sink.seg(Span::new(command.start, start), id, Part::Extra, "text command");
 		self.sink.seg(Span::new(start, start + 1), id, Part::Extra, "left brace");
+		for span in empty {
+			self.sink.seg(span, id, Part::Extra, "empty group");
+		}
 		let mut at = 0;
 		let mut spaced = true;
 		for (span, c) in characters {

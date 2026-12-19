@@ -568,9 +568,13 @@ impl Renderer {
 		if before {
 			self.w.push(" ", node.id, Part::Extra, "space");
 		}
-		for (i, c) in text.chars().enumerate() {
+		let mut chars = text.chars().enumerate().peekable();
+		while let Some((i, c)) = chars.next() {
 			let escape = if matches!(c, '{' | '}' | '$' | '%' | '#' | '&' | '_') { "\\" } else { "" };
-			self.w.push_text_char(i, c, &format!("{escape}{c}"), node.id);
+			// TeX's fonts make `--` a dash and `''` a closing quotation mark: an empty group between keeps them apart.
+			let apart =
+				if matches!(c, '-' | '\'') && chars.peek().is_some_and(|&(_, next)| next == c) { "{}" } else { "" };
+			self.w.push_text_char(i, c, &format!("{escape}{c}{apart}"), node.id);
 		}
 		if after {
 			self.w.push(" ", node.id, Part::Extra, "space");

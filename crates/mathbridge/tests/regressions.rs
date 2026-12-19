@@ -1886,8 +1886,7 @@ fn written_as_something_else() {
 	for (input, from, to) in [
 		// The script would belong to what follows it.
 		("t-^x y", AsciiMath, Nemeth),
-		// LaTeX makes a dash and a quotation mark of these.
-		("\"--\"", AsciiMath, Latex),
+		// LaTeX makes a quotation mark of this, and has no plain way to write it in text.
 		("\"a`b\"", AsciiMath, Latex),
 		// A brace that is not one of a pair looks like the first of one.
 		("a+\"{\"b", AsciiMath, Latex),
@@ -2664,11 +2663,11 @@ fn invisible_operators_are_not_a_misreading() {
 	}
 }
 
-/// Unfinished print that is written as it was typed reads back as it was, so it is read back and compared like finished print. Closed for display, it would not, and is not compared. `--` in a LaTeX text is a dash to TeX, which is a misreading the writer has yet to avoid; when it does, take another.
+/// Unfinished print that is written as it was typed reads back as it was, so it is read back and compared like finished print. Closed for display, it would not, and is not compared. A backtick in a LaTeX text is an opening quotation mark to TeX, which is a misreading the writer has yet to avoid; when it does, take another.
 #[test]
 fn unfinished_print_written_as_typed_is_read_back() {
 	let mut options = Options::default();
-	let input = "(text(a--b)";
+	let input = "(text(a`b)";
 	let t = translate(input, AsciiMath, Latex, &options);
 	assert!(!codes(&t).contains(&DiagnosticCode::ReadOtherwise), "{:?}", codes(&t));
 	options.latex.unclosed = Unclosed::AsTyped;
@@ -2746,4 +2745,19 @@ fn a_line_break_is_a_run_over() {
 	assert!(codes(&spaced).contains(&DiagnosticCode::SignificantSpace));
 	let broken = translate(";x\n9#b", Ueb, Latex, &options);
 	assert!(!codes(&broken).contains(&DiagnosticCode::SignificantSpace), "{:?}", codes(&broken));
+}
+
+/// TeX's fonts make `--` an en dash, `---` an em dash, and `''` a closing quotation mark, in text too. Hyphens and apostrophes side by side are kept apart with an empty group, which the reader takes as nothing, so they come back as they were.
+#[test]
+fn tex_ligatures_are_kept_apart_in_text() {
+	let options = Options::default();
+	for (input, latex) in
+		[("text(a--b)", r"\text{a-{}-b}"), ("text(a---b)", r"\text{a-{}-{}-b}"), ("text(a''b)", r"\text{a'{}'b}")]
+	{
+		let t = translate(input, AsciiMath, Latex, &options);
+		assert_eq!((t.text(), codes(&t)), (latex, vec![]), "{input}");
+		let back = parse(latex, Latex, &options);
+		assert!(back.tree().same_structure(parse(input, AsciiMath, &options).tree()), "{latex}");
+		assert!(back.diagnostics.is_empty(), "{latex}: {:?}", back.diagnostics);
+	}
 }
