@@ -1302,7 +1302,11 @@ impl<'a> Parser<'a> {
 			self.sink.diag(DiagnosticCode::PartialToken, name, message);
 			return Last::Many(Vec::new(), name);
 		};
-		let NodeKind::Row(mut items) = row.kind else { unreachable!("an argument is a row") };
+		let mut items = match row.kind {
+			NodeKind::Row(items) => items,
+			// An argument is a row, unless the backstop in `Sink::node_with` made it unparsed text, which is then its one item.
+			kind => vec![Node { id: row.id, kind }],
+		};
 		let mut others = false;
 		for item in &mut items {
 			let styled = match &item.kind {
