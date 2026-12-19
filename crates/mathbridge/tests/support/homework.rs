@@ -260,13 +260,13 @@ pub const KNOWN: &[Known] = &[
 		latex: r"\text{H}_2\text{O}",
 		notation: Some(Notation::Nemeth),
 		failure: Failure::Written,
-		why: "a word of one letter with a subscript is written so that the subscript is read as on nothing",
+		why: "a word of one letter is the braille of that letter",
 	},
 	Known {
 		latex: r"\text{H}_2\text{O}",
 		notation: Some(Notation::Nemeth),
 		failure: Failure::ReadOtherwise,
-		why: "a word of one letter with a subscript is written so that the subscript is read as on nothing",
+		why: "a word of one letter is the braille of that letter",
 	},
 	Known {
 		latex: r"\text{H}_2\text{O}",

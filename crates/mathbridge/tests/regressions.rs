@@ -2812,3 +2812,23 @@ fn a_name_of_several_letters_in_latex() {
 	let t = translate(r"\operatorname{Va", Latex, MathMl, &options);
 	assert_eq!(codes(&t)[0], DiagnosticCode::PartialToken);
 }
+
+/// Dots 5-6 before a letter that has scripts of its own is the English-letter indicator, as in `⠰⠠⠓⠰⠆` for H₂, and not a left subscript with nothing after it. It is a left subscript when the level comes back to the baseline for a base after it.
+#[test]
+fn a_letter_with_its_own_scripts_takes_the_english_letter_indicator() {
+	let options = Options::default();
+	let read = |braille: &str| parse(braille, Notation::Nemeth, &options).tree().to_string();
+	assert_eq!(read("⠰⠠⠓⠰⠆"), r#"(row (scripts (id "H") (sub (row (num "2")))))"#);
+	assert_eq!(read("⠰⠍⠘⠆"), r#"(row (scripts (id "m") (sup (row (num "2")))))"#);
+	assert_eq!(read("⠰⠠⠓⠰⠝⠐⠬⠭"), r#"(row (scripts (id "H") (sub (row (id "n")))) (op "+") (id "x"))"#);
+	assert_eq!(
+		read("⠰⠭⠰⠰⠽⠐⠝"),
+		r#"(row (scripts (row) (sub (row (scripts (id "x") (sub (row (id "y"))))))) (id "n"))"#
+	);
+	assert_eq!(read("⠰⠝⠘⠗⠐⠠⠉"), r#"(row (scripts (row) (sub (row (id "n"))) (sup (row (id "r")))) (id "C"))"#);
+	// Spaces around a comparison or an ellipsis inside the scripts keep their level, and the base comes after them.
+	assert_eq!(
+		read("⠰⠭⠰⠰⠽⠀⠰⠰⠨⠅⠀⠵⠐⠝"),
+		r#"(row (scripts (row) (sub (row (scripts (id "x") (sub (row (id "y") (op "=") (id "z"))))))) (id "n"))"#
+	);
+}

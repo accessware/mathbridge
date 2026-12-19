@@ -57,8 +57,12 @@ impl<'a> Parser<'a> {
 		);
 		if self.cell(i) == Some(nem::SUBSCRIPT) && letter_position {
 			let letter = if self.cell(i + 1) == Some(nem::DOT6) { i + 2 } else { i + 1 };
-			// A single letter is followed by a space or by punctuation. If the level changes straight after the letter, this cell is a subscript indicator with nothing before it: a left subscript (Rule 14.5).
-			let single = !matches!(self.cell(letter + 1), Some(nem::SUPERSCRIPT | nem::SUBSCRIPT | nem::DOT5));
+			// A single letter is followed by a space or by punctuation, or has scripts of its own, as a unit does (`;m^2`) or a chemical element (`;,h;2`). This cell is a subscript indicator with nothing before it, a left subscript (Rule 14.5), only if the level comes back to the baseline for a base after it: a subscript straight after the letter never does.
+			let single = match self.cell(letter + 1) {
+				Some(nem::DOT5) => false,
+				Some(nem::SUPERSCRIPT | nem::SUBSCRIPT) => !self.base_follows(letter + 1),
+				_ => true,
+			};
 			if single && self.cell(letter).and_then(letters::cell_letter).is_some() {
 				let owner = self.top().id;
 				self.sink.seg(self.span(i, i + 1), owner, Part::Extra, "English-letter indicator");
@@ -93,6 +97,44 @@ impl<'a> Parser<'a> {
 		self.context = Context::Other;
 		self.stated = Some(j);
 		j
+	}
+
+	/// True if the baseline indicator, followed by an operand, comes before the scripts that begin at `i` end at a space, as it does after left scripts, before their base. Only so far is looked, so that each such cell costs at most that.
+	fn base_follows(&self, i: usize) -> bool {
+		const FAR: usize = 64;
+		let end = self.cells.len().min(i + FAR);
+		let mut j = i;
+		// After a space that restates a level, before a comparison in the scripts, the space after the comparison leaves the level as it is (Rule 14.8.7).
+		let mut restated = false;
+		while j < end {
+			if self.is_blank(j) {
+				let mut k = j + 1;
+				while self.level_step(k).is_some() {
+					k += 1;
+				}
+				if k > j + 1 {
+					restated = true;
+					j = k;
+				} else if restated || self.ellipsis_at(j + 1) {
+					// Rule 14.8.6: the spaces around an ellipsis keep the level too.
+					restated = false;
+					j += 1;
+				} else {
+					return false;
+				}
+				continue;
+			}
+			// A comparison may hold dot 5, as `⠌⠐⠅` does.
+			if let Some(sign) = self.comparison_sign(j) {
+				j += sign.braille.len();
+				continue;
+			}
+			if self.cell(j) == Some(nem::DOT5) && self.operand_follows(j + 1) {
+				return true;
+			}
+			j += 1;
+		}
+		false
 	}
 
 	/// True if the cell at `i` can begin an operand: it is not the end, a space, a sign of operation or comparison, or something that closes or divides a construct.
