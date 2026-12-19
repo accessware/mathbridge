@@ -20,10 +20,40 @@ const MATHML = "http://www.w3.org/1998/Math/MathML";
 const ATTRIBUTES = new Set(["accent", "accentunder", "display", "fence", "form", "linethickness", "lspace", "mathvariant", "movablelimits", "rspace", "separator", "stretchy"]);
 
 let editor;
+/** Set once the editor has failed. Nothing more is asked of it, since after an error in WebAssembly every call fails. */
+let stopped = false;
 /** The box that was edited last, which the notes and the preview are about. */
 let edited = "print";
 let timer;
 let said = "";
+
+/** Says that the editor stopped, and leaves the texts where they can be read and copied. */
+function broken(error) {
+	console.error(error);
+	if (stopped) return;
+	stopped = true;
+	clearTimeout(timer);
+	for (const box of Object.values(boxes)) box.readOnly = true;
+	for (const id of ["code", "print-notation", "example", "load"]) $(id).disabled = true;
+	showReport();
+	$("failed").textContent =
+		"The editor stopped because of an error in it. What you typed is still in the boxes, and can be copied, " +
+		"or shared with the link button. Reload the page to go on editing. Reporting the problem helps fix it.";
+	$("failed").hidden = false;
+}
+
+/** Listens for `type` on `target`, and stops the editor if `handler` fails, at once or later. */
+function on(target, type, handler) {
+	target.addEventListener(type, (event) => {
+		if (stopped) return;
+		try {
+			const result = handler(event);
+			if (result instanceof Promise) result.catch(broken);
+		} catch (error) {
+			broken(error);
+		}
+	});
+}
 
 function say(message) {
 	clearTimeout(timer);
@@ -81,8 +111,17 @@ function showNotes() {
 
 function link() {
 	// The print under the name of its notation. The braille only if it is not just the translation, which makes most links much shorter.
-	const values = new URLSearchParams({ code: editor.code(), [editor.print()]: boxes.print.value });
-	if (!editor.braille_follows()) values.set("braille", boxes.braille.value);
+	// Read from the page and not from the editor, so that it can still be made after the editor has stopped.
+	const values = new URLSearchParams({ code: $("code").value, [$("print-notation").value]: boxes.print.value });
+	let follows = false;
+	if (!stopped) {
+		try {
+			follows = editor.braille_follows();
+		} catch (error) {
+			broken(error);
+		}
+	}
+	if (!follows) values.set("braille", boxes.braille.value);
 	return `${location.origin}${location.pathname}#${values}`;
 }
 
@@ -92,9 +131,9 @@ function showReport() {
 		"",
 		"",
 		"",
-		`Braille code: ${editor.code()}`,
+		`Braille code: ${$("code").value}`,
 		`Braille: ${boxes.braille.value}`,
-		`${PRINT_NAMES[editor.print()]}: \`${boxes.print.value}\``,
+		`${PRINT_NAMES[$("print-notation").value]}: \`${boxes.print.value}\``,
 		`Link: ${link()}`,
 	];
 	$("report").href = `https://github.com/accessware/mathbridge/issues/new?${new URLSearchParams({ body: body.join("\n") })}`;
@@ -163,17 +202,17 @@ function travel(side, step) {
 
 function connect(side) {
 	const box = boxes[side];
-	box.addEventListener("input", (event) => {
+	on(box, "input", (event) => {
 		if (!event.isComposing) take(side);
 	});
-	box.addEventListener("compositionend", () => take(side));
-	box.addEventListener("beforeinput", (event) => {
+	on(box, "compositionend", () => take(side));
+	on(box, "beforeinput", (event) => {
 		const step = { historyUndo: () => editor.undo(), historyRedo: () => editor.redo() }[event.inputType];
 		if (!step) return;
 		event.preventDefault();
 		travel(side, step);
 	});
-	box.addEventListener("keydown", (event) => {
+	on(box, "keydown", (event) => {
 		if (event.isComposing || event.altKey) return;
 		const command = event.ctrlKey || event.metaKey;
 		const key = event.key.toLowerCase();
@@ -193,12 +232,12 @@ function connect(side) {
 function connectSixKeys() {
 	const keys = new SixKeys();
 	const box = boxes.braille;
-	box.addEventListener("keydown", (event) => {
+	on(box, "keydown", (event) => {
 		if (!$("six-keys").checked || event.ctrlKey || event.metaKey || event.altKey) return;
 		// Any other letter or sign would be one of ASCII braille.
 		if (keys.press(event.code) || (event.key.length === 1 && event.key !== " ")) event.preventDefault();
 	});
-	box.addEventListener("keyup", (event) => {
+	on(box, "keyup", (event) => {
 		const cell = keys.release(event.code);
 		if (cell === null) return;
 		box.setRangeText(cell, box.selectionStart, box.selectionEnd, "end");
@@ -232,17 +271,17 @@ async function start() {
 	connect("braille");
 	connect("print");
 	connectSixKeys();
-	$("code").addEventListener("change", () => {
+	on($("code"), "change", () => {
 		edited = "print";
 		editor.set_code($("code").value);
 		update("merged");
 	});
-	$("print-notation").addEventListener("change", () => {
+	on($("print-notation"), "change", () => {
 		edited = "braille";
 		editor.set_print($("print-notation").value);
 		update("merged");
 	});
-	$("load").addEventListener("click", () => {
+	on($("load"), "click", () => {
 		edited = "print";
 		// The examples are written in LaTeX.
 		editor.set_latex($("example").value);
@@ -258,7 +297,7 @@ async function start() {
 			say("The browser did not allow copying. The link is in the address bar.");
 		}
 	});
-	addEventListener("hashchange", restoreFromLink);
+	on(window, "hashchange", restoreFromLink);
 	for (const id of ["code", "print-notation", "braille", "print", "example", "load", "copy"]) $(id).disabled = false;
 	update("none");
 	restoreFromLink();
@@ -266,6 +305,9 @@ async function start() {
 
 start().catch((error) => {
 	console.error(error);
-	$("failed").textContent = "The editor could not be loaded. It needs a browser with WebAssembly.";
+	$("failed").textContent =
+		typeof WebAssembly === "undefined"
+			? "The editor could not be loaded. It needs a browser with WebAssembly."
+			: "The editor could not be loaded. Reload the page to try again.";
 	$("failed").hidden = false;
 });

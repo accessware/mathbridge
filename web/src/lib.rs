@@ -2,6 +2,8 @@
 //!
 //! The page has two texts of one expression: the braille, in Nemeth or UEB, and the print, in LaTeX, AsciiMath, UnicodeMath, MathML, or Office Math. Positions in them are counted as JavaScript counts them, in UTF-16 units.
 
+use std::collections::VecDeque;
+
 use mathbridge::{
 	Change, DiagnosticClass, Linked, Notation, OffsetUnit, Options, Side, parse,
 	text::{convert_offset, floor_char_boundary},
@@ -15,7 +17,7 @@ const MAX_HISTORY: usize = 500;
 #[wasm_bindgen]
 pub struct Editor {
 	linked: Linked,
-	past: Vec<Linked>,
+	past: VecDeque<Linked>,
 	future: Vec<Linked>,
 }
 
@@ -70,14 +72,14 @@ impl Editor {
 	/// Two empty texts. `code` is `nemeth` or `ueb`, and `print` is `latex`, `asciimath`, `unicodemath`, `mathml`, or `omml`.
 	#[wasm_bindgen(constructor)]
 	pub fn new(code: &str, print: &str) -> Editor {
-		Editor { linked: linked(code, print), past: Vec::new(), future: Vec::new() }
+		Editor { linked: linked(code, print), past: VecDeque::new(), future: Vec::new() }
 	}
 
 	fn remember(&mut self) {
 		self.future.clear();
-		self.past.push(self.linked.clone());
+		self.past.push_back(self.linked.clone());
 		if self.past.len() > MAX_HISTORY {
-			self.past.remove(0);
+			self.past.pop_front();
 		}
 	}
 
@@ -144,7 +146,7 @@ impl Editor {
 
 	/// Takes back the last change. False if there is none.
 	pub fn undo(&mut self) -> bool {
-		let Some(before) = self.past.pop() else { return false };
+		let Some(before) = self.past.pop_back() else { return false };
 		self.future.push(std::mem::replace(&mut self.linked, before));
 		true
 	}
@@ -152,7 +154,7 @@ impl Editor {
 	/// Makes the last change that was taken back again. False if there is none.
 	pub fn redo(&mut self) -> bool {
 		let Some(after) = self.future.pop() else { return false };
-		self.past.push(std::mem::replace(&mut self.linked, after));
+		self.past.push_back(std::mem::replace(&mut self.linked, after));
 		true
 	}
 
