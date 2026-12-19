@@ -2,6 +2,8 @@
 //!
 //! Each entry is the subject and the LaTeX.
 
+use mathbridge::Notation;
+
 pub const HOMEWORK: &[(&str, &str)] = &[
 	// Arithmetic and pre-algebra.
 	("arithmetic", r"3+4\times 5=23"),
@@ -174,15 +176,131 @@ pub const HOMEWORK: &[(&str, &str)] = &[
 	("science", r"\omega=2\pi f"),
 ];
 
-/// Entries of [`HOMEWORK`] that do not come back as they were, each with why. The test checks that each still does not, so that this list is kept up to date when one is fixed.
-pub const KNOWN: &[(&str, &str)] = &[
-	(r"2:3=8:12", "a colon may be a ratio sign or punctuation, and is reported as ambiguous"),
-	(
-		r"\sigma=\sqrt{\frac{\sum(x-\mu)^2}{N}}",
-		"a summation sign with nothing over or under it is the braille of a capital sigma",
-	),
-	(r"E(X)=\sum xP(x)", "a summation sign with nothing over or under it is the braille of a capital sigma"),
-	(r"\neg(p\wedge q)", "the Nemeth Code has no sign for ¬"),
-	(r"\Delta T=25^\circ\text{C}", "in UEB, a word of one letter is the braille of that letter"),
-	(r"\text{H}_2\text{O}", "a word of one letter with a subscript is read back as something else"),
+/// The ways entries of [`HOMEWORK`] do not come back as they were, each by notation and kind, with why. The test checks that each still fails so, so that this list is kept up to date when one is fixed, and that nothing else fails, in these expressions too.
+pub const KNOWN: &[Known] = &[
+	Known {
+		latex: r"2:3=8:12",
+		notation: None,
+		failure: Failure::Read,
+		why: "a colon may be a ratio sign or punctuation, and is reported as ambiguous",
+	},
+	Known {
+		latex: r"\sigma=\sqrt{\frac{\sum(x-\mu)^2}{N}}",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::Written,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"\sigma=\sqrt{\frac{\sum(x-\mu)^2}{N}}",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::ReadOtherwise,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"\sigma=\sqrt{\frac{\sum(x-\mu)^2}{N}}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::Written,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"\sigma=\sqrt{\frac{\sum(x-\mu)^2}{N}}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::ReadOtherwise,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"E(X)=\sum xP(x)",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::Written,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"E(X)=\sum xP(x)",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::ReadOtherwise,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"E(X)=\sum xP(x)",
+		notation: Some(Notation::Ueb),
+		failure: Failure::Written,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"E(X)=\sum xP(x)",
+		notation: Some(Notation::Ueb),
+		failure: Failure::ReadOtherwise,
+		why: "a summation sign with nothing over or under it is the braille of a capital sigma",
+	},
+	Known {
+		latex: r"\neg(p\wedge q)",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::Written,
+		why: "the Nemeth Code has no sign for ¬, and it is left out",
+	},
+	Known {
+		latex: r"\neg(p\wedge q)",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::ReadOtherwise,
+		why: "the Nemeth Code has no sign for ¬, and it is left out",
+	},
+	Known {
+		latex: r"\Delta T=25^\circ\text{C}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::Written,
+		why: "in UEB, a word of one letter is the braille of that letter",
+	},
+	Known {
+		latex: r"\Delta T=25^\circ\text{C}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::ReadOtherwise,
+		why: "in UEB, a word of one letter is the braille of that letter",
+	},
+	Known {
+		latex: r"\text{H}_2\text{O}",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::Written,
+		why: "a word of one letter with a subscript is written so that the subscript is read as on nothing",
+	},
+	Known {
+		latex: r"\text{H}_2\text{O}",
+		notation: Some(Notation::Nemeth),
+		failure: Failure::ReadOtherwise,
+		why: "a word of one letter with a subscript is written so that the subscript is read as on nothing",
+	},
+	Known {
+		latex: r"\text{H}_2\text{O}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::Written,
+		why: "in UEB, a word of one letter is the braille of that letter",
+	},
+	Known {
+		latex: r"\text{H}_2\text{O}",
+		notation: Some(Notation::Ueb),
+		failure: Failure::ReadOtherwise,
+		why: "in UEB, a word of one letter is the braille of that letter",
+	},
 ];
+
+/// How an expression fails.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code, reason = "each test binary that includes this module uses some of it")]
+pub enum Failure {
+	/// The LaTeX is read with a diagnostic.
+	Read,
+	/// Writing it in the notation reports something.
+	Written,
+	/// What was written is read back as another tree.
+	ReadOtherwise,
+	/// What was written is read back as the same tree, with a diagnostic.
+	ReadWithNotes,
+}
+
+/// An expression that is known to fail in one notation in one way, and why.
+#[allow(dead_code, reason = "each test binary that includes this module uses some of it")]
+pub struct Known {
+	pub latex: &'static str,
+	pub notation: Option<Notation>,
+	pub failure: Failure,
+	pub why: &'static str,
+}

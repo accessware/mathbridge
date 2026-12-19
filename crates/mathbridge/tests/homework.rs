@@ -3,7 +3,7 @@
 #[path = "support/homework.rs"]
 mod homework;
 
-use homework::{HOMEWORK, KNOWN};
+use homework::{Failure, HOMEWORK, KNOWN};
 use mathbridge::{Notation, Options, parse, translate};
 
 const NOTATIONS: [Notation; 7] = [
@@ -16,62 +16,76 @@ const NOTATIONS: [Notation; 7] = [
 	Notation::UnicodeMath,
 ];
 
-/// Each is read without a problem, written in every notation without a problem, and read back from each as the same tree.
+/// Each is read without a problem, written in every notation without a problem, and read back from each as the same tree. What is known to fail is listed by expression, notation, and the way it fails, so that a new failure of a listed expression is still caught.
 #[test]
 fn homework_goes_through_every_notation_and_back() {
 	let options = Options::default();
-	let mut failures = Vec::new();
+	let mut unexpected = Vec::new();
+	let mut met = vec![false; KNOWN.len()];
 	for &(subject, latex) in HOMEWORK {
-		let known = KNOWN.iter().any(|&(entry, _)| entry == latex);
-		let before = failures.len();
-		check(subject, latex, &options, &mut failures);
-		if known {
-			if failures.len() == before {
-				failures.push(format!("{subject}: {latex} is listed as known, but comes back as it was"));
-			} else {
-				failures.truncate(before);
+		for failure in check(latex, &options) {
+			let known = KNOWN.iter().position(|known| {
+				known.latex == latex && known.notation == failure.notation && known.failure == failure.kind
+			});
+			match known {
+				Some(at) => met[at] = true,
+				None => unexpected.push(format!("{subject}: {}", failure.message)),
 			}
 		}
 	}
-	for &(latex, _) in KNOWN {
-		if !HOMEWORK.iter().any(|&(_, entry)| entry == latex) {
-			failures.push(format!("{latex} is listed as known, but is not homework"));
+	for (known, met) in KNOWN.iter().zip(met) {
+		if !met {
+			let in_notation = known.notation.map_or(String::new(), |n| format!(" in {n:?}"));
+			unexpected.push(format!(
+				"{}{in_notation} is listed as known to fail as {:?}, but does not",
+				known.latex, known.failure
+			));
 		}
 	}
-	assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+	assert!(unexpected.is_empty(), "{} failures:\n{}", unexpected.len(), unexpected.join("\n"));
 }
 
-fn check(subject: &str, latex: &str, options: &Options, failures: &mut Vec<String>) {
+/// One way an expression failed.
+struct Found {
+	/// The notation it failed in, or `None` if it was not read as LaTeX.
+	notation: Option<Notation>,
+	kind: Failure,
+	message: String,
+}
+
+fn check(latex: &str, options: &Options) -> Vec<Found> {
+	let mut found = Vec::new();
 	let print = parse(latex, Notation::Latex, options);
 	if !print.diagnostics.is_empty() {
-		failures.push(format!("{subject}: {latex} was read with {:?}", messages(&print.diagnostics)));
-		return;
+		let message = format!("{latex} was read with {:?}", messages(&print.diagnostics));
+		found.push(Found { notation: None, kind: Failure::Read, message });
+		return found;
 	}
 	for notation in NOTATIONS {
 		let t = translate(latex, Notation::Latex, notation, options);
+		let mut fail = |kind, message| found.push(Found { notation: Some(notation), kind, message });
 		if !t.rendered().diagnostics.is_empty() {
-			failures.push(format!(
-				"{subject}: {latex} in {notation:?} is {:?}, with {:?}",
-				t.text(),
-				messages(&t.rendered().diagnostics)
-			));
+			let written = messages(&t.rendered().diagnostics);
+			fail(Failure::Written, format!("{latex} in {notation:?} is {:?}, with {written:?}", t.text()));
 		}
 		let back = parse(t.text(), notation, options);
 		if !back.tree().same_structure(print.tree()) {
-			failures.push(format!(
-				"{subject}: {latex} in {notation:?} is {:?}, which is read as {}, not {}",
+			let message = format!(
+				"{latex} in {notation:?} is {:?}, which is read as {}, not {}",
 				t.text(),
 				back.tree(),
 				print.tree()
-			));
+			);
+			fail(Failure::ReadOtherwise, message);
 		} else if !back.diagnostics.is_empty() {
-			failures.push(format!(
-				"{subject}: {latex} in {notation:?} is {:?}, which is read with {:?}",
-				t.text(),
-				messages(&back.diagnostics)
-			));
+			let read = messages(&back.diagnostics);
+			fail(
+				Failure::ReadWithNotes,
+				format!("{latex} in {notation:?} is {:?}, which is read with {read:?}", t.text()),
+			);
 		}
 	}
+	found
 }
 
 fn messages(diagnostics: &[mathbridge::Diagnostic]) -> Vec<String> {
