@@ -72,6 +72,8 @@ pub(crate) enum CommandKind {
 	Spacing,
 	/// `\mathbf` and its like, which put the letters of their one argument in a typeface.
 	Face(Face),
+	/// `\operatorname`, whose one argument is a name of several letters, as in `\operatorname{Var}`.
+	OperatorName,
 	/// `\mathrm`: upright letters, which are a word or a unit if there are several and nothing else, as in `\mathrm{cm}`, and plain letters otherwise, as in `\mathrm{d}x` and `\mathrm{H_2O}`.
 	Upright,
 }
@@ -351,6 +353,7 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("mathscr", CommandKind::Face(Face::Script)),
 	("mathfrak", CommandKind::Face(Face::Fraktur)),
 	("mathsf", CommandKind::Face(Face::SansSerif)),
+	("operatorname", CommandKind::OperatorName),
 	("mathrm", CommandKind::Upright),
 	("mathup", CommandKind::Upright),
 	("frac", CommandKind::Fraction),

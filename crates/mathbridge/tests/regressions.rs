@@ -2798,3 +2798,17 @@ fn hidden_text_in_office_math_is_reported_under_any_prefix() {
 		assert_eq!((t.text(), codes(&t)), (r"\sqrt{x}", vec![]), "{prefix}");
 	}
 }
+
+/// A name of several letters, as in `<mi>Var</mi>`, is written `\operatorname{Var}` in LaTeX, and that is read as the same name again.
+#[test]
+fn a_name_of_several_letters_in_latex() {
+	let options = Options::default();
+	let t = translate("<math><mi>Var</mi><mo>(</mo><mi>X</mi><mo>)</mo></math>", MathMl, Latex, &options);
+	assert_eq!((t.text(), codes(&t)), (r"\operatorname{Var}(X)", vec![]));
+	let back = translate(r"\operatorname{Var}(X)", Latex, MathMl, &options);
+	assert!(back.text().contains("<mi>Var</mi>"), "{}", back.text());
+	assert!(back.parsed().diagnostics.is_empty(), "{:?}", back.parsed().diagnostics);
+	// Unfinished, it is waiting for the rest.
+	let t = translate(r"\operatorname{Va", Latex, MathMl, &options);
+	assert_eq!(codes(&t)[0], DiagnosticCode::PartialToken);
+}

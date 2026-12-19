@@ -682,6 +682,7 @@ impl<'a> Parser<'a> {
 						}
 						return Piece::One(node);
 					}
+					Some(CommandKind::OperatorName) => return Piece::One(self.operator_name(span)),
 					Some(CommandKind::Accent(place, sign)) => {
 						return Piece::One(self.accent(span, place, sign, stop, depth));
 					}
@@ -1335,6 +1336,30 @@ impl<'a> Parser<'a> {
 		let Some(inside) = rest.strip_prefix('{') else { return false };
 		let word = inside.split('}').next().unwrap_or_default();
 		inside.len() > word.len() && word.len() >= 2 && word.bytes().all(|b| b.is_ascii_alphabetic())
+	}
+
+	/// `\operatorname{...}`: a name of letters, which is one identifier, as a multi-letter `<mi>` in MathML is.
+	fn operator_name(&mut self, command: Span) -> Node {
+		let rest = &self.text[command.end..];
+		let open = command.end + (rest.len() - rest.trim_start().len());
+		let inside = self.text[open..].strip_prefix('{').unwrap_or_default();
+		let letters = inside.bytes().take_while(u8::is_ascii_alphabetic).count();
+		let word = &inside[..letters];
+		if letters > 0 && inside[letters..].starts_with('}') {
+			let span = Span::new(command.start, open + 1 + letters + 1);
+			let node = self.leaf(NodeKind::Identifier(word.to_string()), span, "function name");
+			if sym::takes_limits(word) {
+				self.takes_limits = Some(node.id);
+			}
+			return node;
+		}
+		if self.text[open..].starts_with('{') && letters == inside.len() {
+			let span = Span::new(command.start, self.text.len());
+			let message = "this name is not closed yet".to_string();
+			return self.unknown(span, DiagnosticCode::PartialToken, message);
+		}
+		let message = "\\operatorname is supported only with a name of letters in braces after it".to_string();
+		self.unknown(command, DiagnosticCode::UnsupportedConstruct, message)
 	}
 
 	/// `\mathbf` and its like, or with no face, `\mathrm` around something other than a word.

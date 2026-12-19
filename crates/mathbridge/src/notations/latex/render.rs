@@ -280,6 +280,11 @@ impl Renderer {
 					}
 					None => self.problem(node, format!("{text:?} is not a letter and was left out")),
 				},
+				// A name of several letters, which is upright as a function name is.
+				None if text.bytes().all(|b| b.is_ascii_alphabetic()) => {
+					self.put(&format!("\\operatorname{{{text}}}"), node.id, Part::Atom, "function name");
+					self.after_function = true;
+				}
 				None => self.problem(node, format!("the multi-letter name {text:?} is not supported and was left out")),
 			},
 			NodeKind::Text(text) => self.text(node, text, text_spaces),
