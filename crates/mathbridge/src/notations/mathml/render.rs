@@ -288,7 +288,12 @@ impl Renderer {
 			}
 			NodeKind::Unknown { notation, text } => {
 				// What could not be read is shown as it was written, in the element MathML provides for reporting errors.
-				self.tag("<merror>", node.id);
+				// Which notation it is in, so that it can be read as that again. `data-` attributes are MathML Core's own.
+				let open = match notation {
+					Notation::MathMl => "<merror>".to_string(),
+					_ => format!("<merror data-notation=\"{}\">", notation.name()),
+				};
+				self.tag(&open, node.id);
 				self.token("mtext", text, node.id, Part::Atom, "unrecognized");
 				self.tag("</merror>", node.id);
 				let message =

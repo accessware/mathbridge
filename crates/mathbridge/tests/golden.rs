@@ -455,7 +455,12 @@ const fn asciimath(
 /// With the default settings: braille is left as far as it was typed, LaTeX has its braces closed, and MathML is always well formed.
 const PARTIAL: &[Partial] = &[
 	// LaTeX being typed: a fraction, one keystroke group at a time.
-	latex(r"\fra", "", r"<math><merror><mtext>\fra</mtext></merror></math>", &[Incomplete, Unsupported]),
+	latex(
+		r"\fra",
+		"",
+		r#"<math><merror data-notation="latex"><mtext>\fra</mtext></merror></math>"#,
+		&[Incomplete, Unsupported],
+	),
 	latex(r"\frac", "?", "<math><mfrac><mrow></mrow><mrow></mrow></mfrac></math>", &[Incomplete]),
 	latex(r"\frac{", "?", "<math><mfrac><mrow></mrow><mrow></mrow></mfrac></math>", &[Incomplete]),
 	latex(r"\frac{1", "?1", "<math><mfrac><mn>1</mn><mrow></mrow></mfrac></math>", &[Incomplete]),
@@ -475,7 +480,12 @@ const PARTIAL: &[Partial] = &[
 	latex("1+", "#1+", "<math><mn>1</mn><mo>+</mo></math>", &[Incomplete]),
 	latex("2x+", "#2x+", "<math><mn>2</mn><mi>x</mi><mo>+</mo></math>", &[Incomplete]),
 	latex("(1,", "(1,", "<math><mrow><mo>(</mo><mn>1</mn><mo>,</mo></mrow></math>", &[Incomplete]),
-	latex(r"\si", "", r"<math><merror><mtext>\si</mtext></merror></math>", &[Incomplete, Unsupported]),
+	latex(
+		r"\si",
+		"",
+		r#"<math><merror data-notation="latex"><mtext>\si</mtext></merror></math>"#,
+		&[Incomplete, Unsupported],
+	),
 	// One unfinished construct inside another.
 	latex(
 		r"\frac{1}{\sqrt{x",
@@ -485,7 +495,7 @@ const PARTIAL: &[Partial] = &[
 	),
 	// Not unfinished: wrong, or outside the subset.
 	latex("a+b)", "a+b)", "<math><mi>a</mi><mo>+</mo><mi>b</mi><mo>)</mo></math>", &[Malformed]),
-	latex(r"\foo", "", r"<math><merror><mtext>\foo</mtext></merror></math>", &[Unsupported]),
+	latex(r"\foo", "", r#"<math><merror data-notation="latex"><mtext>\foo</mtext></merror></math>"#, &[Unsupported]),
 	// Nemeth being typed.
 	nemeth("#", "", "<math></math>", &[Incomplete]),
 	nemeth("#1+", "1+", "<math><mn>1</mn><mo>+</mo></math>", &[Incomplete]),

@@ -251,13 +251,13 @@ The structures above, with nothing about fonts. A part that is missing is an emp
 
 Namespace prefixes are ignored. Character references (`&#x3B1;`, `&#945;`) and the entity names in the table in `mathml.rs` (the predefined XML entities and the names for the characters in this subset, and for large operators, calculus, brackets, and spaces) are decoded; a reference to a character that XML does not allow, such as `&#x1;`, is not. An attribute value may be in quotation marks or, as HTML allows, without them. All attributes other than the two on `<mfrac>` above are ignored, except `mathvariant` on `<mstyle>`. An element that is not supported is passed over up to its own end tag, though something in it is left open.
 
-Reported as unsupported: `<ms>`, `<mglyph>`, `<mfenced>`, `<menclose>`, `<merror>`, `<mtable>`, `<mtr>`, `<mlabeledtr>`, `<mtd>`, `<maction>`, and `<annotation>` and `<annotation-xml>` outside `<semantics>`. Any other element name is reported as unknown. Content MathML is not read.
+Reported as unsupported: `<ms>`, `<mglyph>`, `<mfenced>`, `<menclose>`, `<mtable>`, `<mtr>`, `<mlabeledtr>`, `<mtd>`, `<maction>`, and `<annotation>` and `<annotation-xml>` outside `<semantics>`. Any other element name is reported as unknown. Content MathML is not read. `<merror>` is reported too; where it holds only text and says, in `data-notation`, what notation that is in, as this crate writes it, it is read as that notation's text, so that LaTeX this crate could not read comes back through MathML as it was.
 
 The reader is tolerant: input may stop anywhere, including inside a tag. It is not a conforming XML parser (see `docs/limitations.md`).
 
 ### Written
 
-Always well formed. The root is `<math>` with the MathML namespace (an option turns the attribute off). An element that was not read is written again as it was, with its prefix left off, its attribute values in quotation marks, and its text escaped; if that cannot be done, it is shown inside `<merror>`. A character that XML does not allow is written as U+FFFD, and reported. A group is `<mrow><mo>(</mo>...<mo>)</mo></mrow>`. A part that is missing is written as an empty `<mrow>`. Words that are a function name, such as `sec` for seconds, are written `<mtext mathvariant="normal">`, so that they are not read as the name.
+Always well formed. The root is `<math>` with the MathML namespace (an option turns the attribute off). An element that was not read is written again as it was, with its prefix left off, its attribute values in quotation marks, and its text escaped; if that cannot be done, it is shown inside `<merror>`. So is what was not understood in another notation, with `data-notation` saying which. A character that XML does not allow is written as U+FFFD, and reported. A group is `<mrow><mo>(</mo>...<mo>)</mo></mrow>`. A part that is missing is written as an empty `<mrow>`. Words that are a function name, such as `sec` for seconds, are written `<mtext mathvariant="normal">`, so that they are not read as the name.
 
 ## Nemeth
 

@@ -2761,3 +2761,22 @@ fn tex_ligatures_are_kept_apart_in_text() {
 		assert!(back.diagnostics.is_empty(), "{latex}: {:?}", back.diagnostics);
 	}
 }
+
+/// What the MathML writer could not read, it shows in `<merror>` and says what notation it is in, and the MathML reader reads it as that notation's again: LaTeX's `\binom`, through MathML and back, is still there. An `<merror>` from elsewhere is reported and kept as it was.
+#[test]
+fn an_error_in_mathml_comes_back() {
+	let options = Options::default();
+	let mathml = translate(r"\binom{n}{k}+1", Latex, MathMl, &options);
+	assert!(
+		mathml.text().contains(r#"<merror data-notation="latex"><mtext>\binom</mtext></merror>"#),
+		"{}",
+		mathml.text()
+	);
+	let back = translate(mathml.text(), MathMl, Latex, &options);
+	assert!(back.text().starts_with(r"\binom"), "{}", back.text());
+	assert_eq!(translate(mathml.text(), MathMl, MathMl, &options).text(), mathml.text());
+	let other = "<math><merror><mtext>oops</mtext></merror><mi>x</mi></math>";
+	let t = translate(other, MathMl, MathMl, &options);
+	assert!(t.text().contains("<merror><mtext>oops</mtext></merror>"), "{}", t.text());
+	assert!(codes(&t).contains(&DiagnosticCode::UnsupportedConstruct));
+}

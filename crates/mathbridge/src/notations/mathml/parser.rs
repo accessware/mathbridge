@@ -449,6 +449,7 @@ impl<'a> Parser<'a> {
 				let items = self.multiscripts(from, id, owner, arguments, start, span, depth);
 				Argument { items, span, divides: false }
 			}
+			"merror" => self.error_element(attributes),
 			_ if UNSUPPORTED.contains(&local) => self
 				.skip_element(DiagnosticCode::UnsupportedConstruct, format!("the element <{name}> is not supported")),
 			_ => {
@@ -1028,6 +1029,42 @@ impl<'a> Parser<'a> {
 	}
 
 	/// Keeps the element whose start tag is the current token as an unknown node.
+	/// `<merror>`, which shows what a writer could not read. Where it is text that says what notation it is in, as this crate's writer says, it is that notation's again; anything else is reported as it is.
+	fn error_element(&mut self, attributes: &str) -> Argument {
+		let notation = xml::attribute(attributes, "data-notation").and_then(Notation::from_name);
+		let from = self.pos;
+		let span = self.skip_span();
+		let inside: Vec<Token> = self.tokens[from..self.pos]
+			.iter()
+			.map(|&(token, _)| token)
+			.filter(|token| !matches!(token, Token::Text(text) if text.trim().is_empty()))
+			.collect();
+		let text = match inside[..] {
+			[
+				_,
+				Token::Start { name: open, self_closing: false, .. },
+				Token::Text(raw),
+				Token::End { name: close },
+				Token::End { .. },
+			] if xml::local_name(open) == "mtext" && xml::local_name(close) == "mtext" => {
+				Some(xml::decode(raw, super::ENTITIES).0)
+			}
+			_ => None,
+		};
+		match (notation, text) {
+			(Some(notation), Some(text)) if notation != Notation::MathMl => {
+				let message =
+					format!("this was not understood as {notation} where it was written, and is kept as it was");
+				let node = self.sink.node(NodeKind::Unknown { notation, text }, span);
+				self.sink.seg(span, node.id, Part::Atom, "unrecognized");
+				self.sink
+					.diag_full(Diagnostic::new(DiagnosticCode::UnsupportedConstruct, span, message).with_node(node.id));
+				Argument { items: vec![node], span, divides: false }
+			}
+			_ => self.unknown(span, DiagnosticCode::UnsupportedConstruct, "the MathML shows an error here".to_string()),
+		}
+	}
+
 	fn skip_element(&mut self, code: DiagnosticCode, message: String) -> Argument {
 		let span = self.skip_span();
 		self.unknown(span, code, message)
