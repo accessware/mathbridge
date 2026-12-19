@@ -15,9 +15,25 @@ use mathbridge_fuzz::{
 };
 
 fn main() -> ExitCode {
-	let mut inputs: Vec<Vec<u8>> = std::env::args().skip(1).filter_map(|path| fs::read(path).ok()).collect();
-	inputs.sort_by_key(Vec::len);
+	let paths: Vec<String> = std::env::args().skip(1).collect();
+	if paths.is_empty() {
+		eprintln!("give the files to replay, as in: replay artifacts/*/*");
+		return ExitCode::FAILURE;
+	}
+	// A path that cannot be read is a failure, so that a glob that matched nothing, which the shell passes on as it is, is not a pass.
 	let mut failures = 0;
+	let mut inputs: Vec<Vec<u8>> = Vec::new();
+	for path in &paths {
+		match fs::read(path) {
+			Ok(input) => inputs.push(input),
+			Err(error) => {
+				eprintln!("{path}: {error}");
+				failures += 1;
+			}
+		}
+	}
+	inputs.sort_by_key(Vec::len);
+	let mut undecoded = 0;
 	for input in &inputs {
 		if let Some((braille, print, start, edits)) = decode_edits(input) {
 			println!("{braille} and {print} from {start:?}, {} edits", edits.len());
@@ -25,7 +41,11 @@ fn main() -> ExitCode {
 			failures += usize::from(result.is_err());
 			continue;
 		}
-		let Some((notation, options, text)) = decode(input) else { continue };
+		// Bytes the targets do not decode are what a fuzzer passes over too.
+		let Some((notation, options, text)) = decode(input) else {
+			undecoded += 1;
+			continue;
+		};
 		println!("{notation} {text:?}");
 		let result = panic::catch_unwind(|| {
 			check_everything(text, notation, &options);
@@ -39,6 +59,6 @@ fn main() -> ExitCode {
 		});
 		failures += usize::from(result.is_err());
 	}
-	println!("{} inputs, {failures} failures", inputs.len());
+	println!("{} inputs, {undecoded} not decoded, {failures} failures", inputs.len());
 	ExitCode::from(u8::from(failures > 0))
 }
