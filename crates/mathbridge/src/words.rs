@@ -3,7 +3,7 @@
 //! In print a typeface shows that `ft` is feet and not f times t. Braille has the same cells for both, so a reader goes by what is around them and by whether they spell something. The two lists here serve the second. They were drawn up for this crate from the words in the code book's examples, units of measurement, and words that are common in mathematics. They are not part of any braille code, and a reading that rests on them alone is reported as ambiguous.
 
 use crate::{
-	symbols::{FUNCTION_NAMES, MODULO, OperatorClass, operator_class},
+	symbols::{FUNCTION_NAMES, MODULO, OperatorClass, canonical_operator, operator_class},
 	tree::{Node, NodeKind},
 };
 
@@ -464,7 +464,17 @@ pub(crate) fn numeral_length(char_at: impl Fn(usize) -> Option<char>) -> usize {
 	len
 }
 
-/// The first character of `text` that the braille of a text is not written with, if there is one: anything but letters, digits, spaces, `. - ' , ; : ?`, and round and square brackets. A sign before a digit, as in `-5` and `.5`, may be a minus sign or a decimal point, and is one too. So is a mark inside a word, as in `a,b`, without `inner_marks`.
+/// True for a character that is a sign of operation or comparison wherever it is in a text, such as `=`, `<`, and `+`. A hyphen, a slash, a dot, and an asterisk can be something else.
+pub(crate) fn is_text_sign(c: char) -> bool {
+	let mut bytes = [0; 4];
+	let sign = canonical_operator(c.encode_utf8(&mut bytes));
+	!matches!(
+		c,
+		'-' | '/' | '\\' | '*' | '&' | '|' | '~' | '\u{B7}' | '\u{22C5}' | '\u{2215}' | '\u{2236}' | '\u{2237}'
+	) && matches!(operator_class(sign), OperatorClass::Sign | OperatorClass::Operation | OperatorClass::Comparison)
+}
+
+/// The first character of `text` that the braille of a text is not written with, if there is one: anything but letters, digits, spaces, `. - ' , ; : ?`, round and square brackets, signs, and the degree sign after a numeral. A point before a digit, as in `.5`, is one too, since it is a decimal point. So is a mark inside a word, as in `a,b`, without `inner_marks`, but not the colon of a time of day.
 pub(crate) fn not_written(text: &str, inner_marks: bool) -> Option<char> {
 	let mut before = ' ';
 	let mut in_numeral = 0;
@@ -479,12 +489,14 @@ pub(crate) fn not_written(text: &str, inner_marks: bool) -> Option<char> {
 		} else {
 			let written = match c {
 				'.' => !next.is_ascii_digit(),
-				'-' => before.is_ascii_alphanumeric() || !next.is_ascii_digit(),
 				',' | ';' | ':' | '?' => {
-					inner_marks || matches!(next, ' ' | ',' | ';' | ':' | '?' | '(' | ')' | '[' | ']')
+					inner_marks
+						|| (c == ':' && before.is_ascii_digit() && next.is_ascii_digit())
+						|| matches!(next, ' ' | ',' | ';' | ':' | '?' | '(' | ')' | '[' | ']')
 				}
-				' ' | '\'' | '(' | ')' | '[' | ']' => true,
-				_ => c.is_ascii_alphabetic(),
+				'\u{B0}' => before.is_ascii_digit(),
+				' ' | '-' | '\'' | '(' | ')' | '[' | ']' => true,
+				_ => c.is_ascii_alphabetic() || is_text_sign(c),
 			};
 			if !written {
 				return Some(c);
@@ -495,12 +507,17 @@ pub(crate) fn not_written(text: &str, inner_marks: bool) -> Option<char> {
 	None
 }
 
+/// Whether `text` begins with a hyphen that joins it to what is before it, as `-day` does and `-5 of them` does not.
+fn begins_with_hyphen(text: &str) -> bool {
+	text.strip_prefix('-').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
 /// Whether nothing comes between `before` and `after`, one of which is a numeral and the other a text, because they are one word: `1st`, `3-day`, and `type-2`.
 pub(crate) fn is_joined(before: &Node, after: &Node) -> bool {
 	match (&before.kind, &after.kind) {
 		(NodeKind::Number(numeral), NodeKind::Text(text)) => {
 			let end = text.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(text.len());
-			text.starts_with('-') || is_ordinal_ending(numeral, &text[..end])
+			begins_with_hyphen(text) || is_ordinal_ending(numeral, &text[..end])
 		}
 		(NodeKind::Text(text), NodeKind::Number(_)) => {
 			text.strip_suffix('-').is_some_and(|word| word.ends_with(|c: char| c.is_ascii_alphabetic()))
@@ -536,7 +553,7 @@ pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {
 	let after = items.get(i + 1).filter(|after| !is_joined(&items[i], after));
 	(
 		before.is_some_and(|n| (operand(n, OperatorClass::CloseQuote) && !is_text(n)) || mark(n))
-			&& !text.starts_with('-'),
+			&& !begins_with_hyphen(text),
 		after.is_some_and(|n| operand(n, OperatorClass::OpenQuote)),
 	)
 }

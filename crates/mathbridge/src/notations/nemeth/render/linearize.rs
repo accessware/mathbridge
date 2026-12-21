@@ -5,8 +5,8 @@ use super::{
 	Levels, Node, NodeId, NodeKind, Notation, OPERATION_SIGNS, OperatorClass, PREFIX_SIGNS, PUNCTUATION, Part, Place,
 	Sign, Slot, Step, Token, bars, compounds, core_sign, delimiter_for, ends_operand, faces, is_abbreviation,
 	is_accent, is_bar_group, is_function_name, is_function_word, is_grouped_number, is_joined, is_modified_numeral,
-	is_primes, is_text, is_unit_of_numeral, layers, leading_primes, letters, nem, not_written, numeral_length,
-	only_sign, operator_class, prime_count, sign_for, single_char, sym,
+	is_primes, is_text, is_text_sign, is_unit_of_numeral, layers, leading_primes, letters, nem, not_written,
+	numeral_length, only_sign, operator_class, prime_count, sign_for, single_char, sym,
 };
 
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
@@ -272,7 +272,8 @@ impl Linearizer {
 		let leading = &text[..text.len() - words.len()];
 		// Words are divided as they are written below, by single spaces, so that what is checked is what is written. A text is made with single spaces between its words, but a tree built by hand can have anything.
 		let other = not_written(words, false).map(|c| format!("{c:?}")).or_else(|| {
-			let written = |word: &str| word.contains(|c: char| c.is_ascii_alphanumeric());
+			let written =
+				|word: &str| word == "-" || word.contains(|c: char| c.is_ascii_alphanumeric() || is_text_sign(c));
 			words.split(' ').find(|word| !word.is_empty() && !written(word)).map(|word| format!("{word:?}"))
 		});
 		if let Some(what) = other {
@@ -301,6 +302,37 @@ impl Linearizer {
 				} else if rest.starts_with(|c| MARKS.contains(&c) || (!begins && c == '.')) {
 					self.marks(node, &rest[..1], from, level);
 					rest = &rest[1..];
+				} else if let Some(sign) = rest.chars().next().filter(|&c| {
+					// The hyphen of `-5` is a minus sign.
+					let after_word = word[..word.len() - rest.len()].ends_with(|c: char| c.is_ascii_alphanumeric());
+					is_text_sign(c) || (c == '-' && !after_word && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+				}) {
+					let after = &rest[sign.len_utf8()..];
+					// Rule 20.1.2: no space comes before a sign between two things. The one of `at -5` is not.
+					if begins && !after.is_empty() {
+						self.push(
+							Kind::BeforeWord { abbreviation: false },
+							Vec::new(),
+							level,
+							node.id,
+							Part::Extra,
+							"",
+						);
+					}
+					let first = self.tokens.len();
+					let mut place = Place::default();
+					place.after_operand = true;
+					self.operator(node, sym::canonical_operator(sign.encode_utf8(&mut [0; 4])), level, place);
+					for token in self.tokens[first..].iter_mut().filter(|token| token.part == Part::Atom) {
+						token.part = Part::Char(from as u32);
+					}
+					(lettered, after_numeral) = (false, false);
+					if !begins && after.is_empty() {
+						// The sign of `18+ years` is not between two things.
+						self.owed_word =
+							Some((level, node.id, Kind::AfterWord { abbreviation: false, function: false }));
+					}
+					rest = after;
 				} else if rest.starts_with(|c: char| c.is_ascii_digit()) {
 					let bytes = rest.as_bytes();
 					let (numeral, after) = rest.split_at(numeral_length(|k| bytes.get(k).map(|&b| char::from(b))));
@@ -314,13 +346,26 @@ impl Linearizer {
 							"",
 						);
 					}
-					self.push(Kind::Number, numeral_cells(numeral), level, node.id, Part::Char(from as u32), "digit");
+					let degree = after.strip_prefix(sym::DEGREE);
+					if degree.is_some() {
+						self.degrees(node, numeral, from, level);
+					} else {
+						self.push(
+							Kind::Number,
+							numeral_cells(numeral),
+							level,
+							node.id,
+							Part::Char(from as u32),
+							"digit",
+						);
+					}
 					self.owed_word = Some((level, node.id, Kind::AfterWord { abbreviation: false, function: false }));
-					after_numeral = !lettered;
+					after_numeral = !lettered && degree.is_none();
 					lettered = true;
-					rest = after;
+					rest = degree.unwrap_or(after);
 				} else {
-					let ends = |c: char| MARKS.contains(&c) || BRACKETS.contains(&c) || c.is_ascii_digit();
+					let ends =
+						|c: char| MARKS.contains(&c) || BRACKETS.contains(&c) || c.is_ascii_digit() || is_text_sign(c);
 					let body = &rest[..rest.find(ends).unwrap_or(rest.len())];
 					// `word(s)` is one word. But Rule 10.6.1 puts a space before the unit of `20yr` (Example 10-39).
 					let unit = after_numeral && is_unit_of_numeral(body.trim_end_matches('.'));
@@ -333,6 +378,28 @@ impl Linearizer {
 				}
 			}
 			at += word.len() + 1;
+		}
+	}
+
+	/// A numeral at `at` in a text, with a degree sign after it: what the same thing outside of a text is.
+	fn degrees(&mut self, node: &Node, numeral: &str, at: usize, level: LevelId) {
+		let part = |kind| Node { id: node.id, kind };
+		let ring = part(NodeKind::Row(vec![part(NodeKind::Operator(sym::RING.to_string()))]));
+		let base = Box::new(part(NodeKind::Number(numeral.to_string())));
+		let first = self.tokens.len();
+		self.node(
+			&part(NodeKind::Scripts { base, sub: None, sup: Some(Box::new(ring)), open: None }),
+			None,
+			level,
+			0,
+			1,
+		);
+		for token in &mut self.tokens[first..] {
+			token.part = match token.part {
+				Part::Char(k) => Part::Char(at as u32 + k),
+				Part::Atom => Part::Char((at + numeral.len()) as u32),
+				other => other,
+			};
 		}
 	}
 
@@ -371,7 +438,7 @@ impl Linearizer {
 		let abbreviation = is_abbreviation(word);
 		// A hyphen that begins it joins it to what it follows, as an ordinal ending is.
 		let joined = std::mem::take(&mut self.joined);
-		if !joined && !word.starts_with('-') {
+		if !joined && (word == "-" || !word.starts_with('-')) {
 			self.push(Kind::BeforeWord { abbreviation }, Vec::new(), level, node.id, Part::Extra, "");
 		}
 		let letter = may_be_single

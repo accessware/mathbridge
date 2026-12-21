@@ -3633,7 +3633,7 @@ fn brackets_and_degrees_in_a_text() {
 		("(4 of 6)", r"(4\text{ of }6)", "(4 of #6)", "\"<#d ( #f\">"),
 		("rate (per hour).", r"\text{rate }(\text{per hour}).", "rate (per hour)_4", "rate \"<p] h\\r\">4"),
 		("level [4]", r"\text{level }[4]", "level @(4@)", "level .<#d.>"),
-		("15° left", r"15^{\circ}\text{ left}", "#15^.*\"left", "#ae^j left"),
+		("15° left", r"15^{\circ}\text{ left}", "#15^.* left", "#ae^j left"),
 		("at 15°C.", r"\text{at }15^{\circ}C.", "at #15^.*\",c_4", "at #ae^j,c4"),
 		("(15 °F)", r"(15^{\circ}F)", "(15^.*\",f)", "\"<#ae^j,f\">"),
 		("turn 15°-25°", r"\text{turn }15^{\circ}\text{-}25^{\circ}", "turn #15^.*\"-25^.*", "turn #ae^j-#be^j"),
@@ -3745,10 +3745,59 @@ fn numerals_that_stay_in_a_text() {
 		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
 		check_everything(latex, Latex, &ascii());
 	}
-	// What may be a minus sign is still reported.
-	let latex = r"\text{at -7 or so}";
-	for notation in [Nemeth, Ueb] {
-		assert_eq!(translate(latex, Latex, notation, &ascii()).text(), "");
+}
+
+/// Signs in a text, as in `\text{if x = 7}` and `\text{-7 degrees}`, were left out of the braille with all of the text. They are the signs they are outside of it, and a letter next to one is a letter.
+#[test]
+fn signs_in_a_text() {
+	for (text, latex, nemeth, ueb) in [
+		("if x = 7", r"\text{if }x=7", "if x .k #7", "if ;x \"7 #g"),
+		("-7 degrees", r"-7\text{ degrees}", "-#7 degrees", "\"-#g degrees"),
+		("n=7, m=-8.", r"n=7,m=-8{.}", "n .k #7, m .k -#8_4", ";n \"7 #g1 ;m \"7 \"-#h4"),
+		(
+			"Gain = Sales - Costs",
+			r"\text{Gain}=\text{Sales}-\text{Costs}",
+			",gain .k ,sales-,costs",
+			";;,gain \"7 ;;,sales\"-,costs",
+		),
+		("pay = tips / hours", r"\text{pay}=\text{tips}/\text{hours}", "pay .k tips_/hours", "pay \"7 tips_/h\\rs"),
+		("7 × 8 cm", r"7\times8\text{ cm}", "#7@*8 cm", "#g\"8#h cm"),
+		("y² ≥ 7", r"y^2\ge7", "y^2 .1: #7", "y;9#b _@> #g"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &ascii());
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			check_everything(&input, notation, &ascii());
+		}
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
 	}
-	check_everything(latex, Latex, &ascii());
+}
+
+/// Braille has no space before a sign of operation, so a text such as `at -7 cm` is kept whole, and is written with the spaces it has.
+#[test]
+fn signs_that_stay_in_a_text() {
+	for (latex, nemeth, ueb) in [
+		(r"\text{at -7 cm}", "at -#7 cm", "at \"-#g cm"),
+		(r"\text{at -7°C}", "at -#7^.*\",c", "at \"-#g^j,c"),
+		(r"x\text{ -7 of them}", ";x -#7 of them", ";x \"-#g ( ;;them"),
+		(r"\text{7 - 8 cm}", "#7 - #8 cm", "#g - #h cm"),
+		(r"\text{16+ cm}", "#16+ cm", "#af\"6 cm"),
+		// Example 4-24 writes a time of day so.
+		(r"\text{at 7:45}", "at #7_3#45", "at #g3#de"),
+	] {
+		assert_eq!(translate(latex, Latex, Latex, &ascii()).text(), latex);
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
+		check_everything(latex, Latex, &ascii());
+	}
+	// A degree sign was taken for the ring of an operation, which has no space after it.
+	assert_eq!(translate(r"75^\circ\text{ angle}", Latex, Nemeth, &ascii()).text(), "#75^.* angle");
 }

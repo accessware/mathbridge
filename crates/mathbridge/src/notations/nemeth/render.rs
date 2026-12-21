@@ -37,7 +37,10 @@ use crate::{
 		prime_count, single_char,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
-	words::{is_abbreviation, is_function_word, is_joined, is_text, is_unit_of_numeral, not_written, numeral_length},
+	words::{
+		is_abbreviation, is_function_word, is_joined, is_text, is_text_sign, is_unit_of_numeral, not_written,
+		numeral_length,
+	},
 };
 mod emit;
 mod linearize;

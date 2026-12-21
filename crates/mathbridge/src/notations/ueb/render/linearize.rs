@@ -369,7 +369,7 @@ impl Linearizer {
 		}
 	}
 
-	fn operator(&mut self, node: &Node, op: &str) {
+	pub(super) fn operator(&mut self, node: &Node, op: &str) {
 		let id = node.id;
 		let class = operator_class(op);
 		if prime_count(op) > 0 {

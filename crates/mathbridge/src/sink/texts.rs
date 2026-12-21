@@ -13,7 +13,7 @@ use crate::{
 	symbols::{HYPHEN, MODULO, SLASH, canonical_operator, is_function_name, is_sign_identifier},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
-	words::{self, is_ordinal_ending, is_unit_of_numeral},
+	words::{self, is_ordinal_ending, is_text_sign, is_unit_of_numeral},
 };
 
 /// `°` DEGREE SIGN.
@@ -31,6 +31,8 @@ enum Kind {
 	Fraction,
 	/// A sign or a mark of punctuation.
 	Sign,
+	/// A sign of operation or comparison.
+	Operation,
 	/// The hyphen between two numerals.
 	Hyphen,
 	/// The `mod` of `(mod 7)`.
@@ -51,11 +53,13 @@ struct Piece {
 	sup: Option<(usize, usize)>,
 	/// Whether it is a square bracket.
 	square: bool,
+	/// Whether it is a sign that can be before a single thing, such as a minus sign.
+	unary: bool,
 }
 
 impl Piece {
 	fn new(kind: Kind, from: usize, to: usize) -> Self {
-		Piece { kind, at: (from, to), sub: None, sup: None, square: false }
+		Piece { kind, at: (from, to), sub: None, sup: None, square: false, unary: false }
 	}
 
 	fn bracket(kind: Kind, at: usize, c: char) -> Self {
@@ -79,7 +83,7 @@ impl Piece {
 	/// What it is to a text after it.
 	fn side(&self) -> Side {
 		match self.kind {
-			Kind::Words | Kind::Sign | Kind::Hyphen | Kind::Mod => Side::Apart,
+			Kind::Words | Kind::Sign | Kind::Operation | Kind::Hyphen | Kind::Mod => Side::Apart,
 			Kind::Open => Side::Opening,
 			_ => Side::Operand,
 		}
@@ -338,7 +342,7 @@ impl Sink<'_> {
 					Kind::Letter => (Part::Atom, "letter"),
 					Kind::Mod => (Part::Atom, "function name"),
 					Kind::Hyphen => (Part::Atom, "hyphen"),
-					Kind::Sign | Kind::Fraction => (Part::Atom, "sign"),
+					Kind::Sign | Kind::Operation | Kind::Fraction => (Part::Atom, "sign"),
 				};
 			} else {
 				segment.node = ids[ends[..ends.len() - 1].partition_point(|&end| end <= segment.span.start)];
@@ -367,7 +371,7 @@ impl Sink<'_> {
 				Kind::Words => NodeKind::Text(written),
 				Kind::Letter | Kind::Mod => NodeKind::Identifier(written),
 				Kind::Numeral => NodeKind::Number(written),
-				Kind::Sign => {
+				Kind::Sign | Kind::Operation => {
 					let sign = canonical_operator(&written).to_string();
 					if is_sign_identifier(&sign) { NodeKind::Identifier(sign) } else { NodeKind::Operator(sign) }
 				}
@@ -424,6 +428,10 @@ fn runs_into(pieces: &[Piece], before: Option<Side>, after: Option<Side>) -> boo
 	let runs = pieces.first().is_some_and(|first| match first.kind {
 		Kind::Words | Kind::Hyphen | Kind::Mod | Kind::Close => false,
 		// `2\text{H₂O}` is two of them.
+		// `x\text{ = 2}` is `x = 2`, but `x\text{ -2 of them}` is not a difference.
+		Kind::Operation => {
+			before == Some(Side::Operand) && first.unary && pieces.get(1).is_some_and(|next| next.at.0 == first.at.1)
+		}
 		Kind::Letter => before == Some(Side::Operand) && !pieces.iter().any(Piece::is_scripted),
 		// `x\text{ (if positive)}` is not `x(\text{if positive})`, which is a product or what a function applies to.
 		Kind::Open => before == Some(Side::Operand) && pieces.get(1).is_none_or(|next| next.kind != Kind::Mod),
@@ -439,12 +447,19 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 		return Some(vec![Piece::new(Kind::Hyphen, 0, 1)]);
 	}
 	let marks = |c: char| {
-		c.is_ascii_digit() || is_unit_sign(c) || script_char(c).is_some() || fraction_char(c).is_some() || is_bracket(c)
+		c.is_ascii_digit()
+			|| is_text_sign(c)
+			|| is_unit_sign(c)
+			|| script_char(c).is_some()
+			|| fraction_char(c).is_some()
+			|| is_bracket(c)
 	};
 	if !text.contains(marks) {
 		return None;
 	}
 	let chars: Vec<char> = text.chars().collect();
+	// Where there is a sign that can be nothing else, `-` and `/` are signs as well: `Profit = Revenue - Costs`.
+	let is_formula = chars.iter().any(|&c| is_text_sign(c));
 	let is_one_word = !chars.iter().any(|c| c.is_whitespace());
 	let mut pieces: Vec<Piece> = Vec::new();
 	let mut found = false;
@@ -492,9 +507,57 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 			from = to;
 			continue;
 		}
+		let after_sign = pieces.last().is_some_and(|last| last.kind == Kind::Operation);
+		if let Some(signs) = signs_in(word, is_formula) {
+			let unary = signs.len() > 1 && signs[0].kind == Kind::Operation && is_unary(word[0]);
+			let numeric = signs[0].is_numeric();
+			let fits = match pieces.last() {
+				None => true,
+				Some(last) if signs[0].kind != Kind::Operation => match last.kind {
+					Kind::Words => !last.is_scripted(),
+					Kind::Sign => !numeric || matches!(chars[last.at.0], ',' | ';' | '?'),
+					kind => matches!(kind, Kind::Open | Kind::Operation),
+				},
+				// Braille has no space before a sign of operation, and `at -5` has one.
+				Some(last) if unary => match last.kind {
+					Kind::Sign => matches!(chars[last.at.0], ',' | ';'),
+					kind => matches!(kind, Kind::Open | Kind::Operation),
+				},
+				Some(last) => last.kind != Kind::Operation,
+			};
+			if !fits {
+				return None;
+			}
+			if signs[0].kind == Kind::Operation && !letter_before_sign(&mut pieces, &chars) {
+				return None;
+			}
+			pieces.extend(signs.into_iter().map(|piece| piece.moved(from)));
+			pieces.extend(closing.iter().map(|piece| piece.moved(from)));
+			found = true;
+			from = to;
+			continue;
+		}
+		// The `x` of `2 = x` is a letter, but the `a` of `+ a tip` is a word.
+		if after_sign
+			&& let [c, mark @ ..] = word
+			&& c.is_ascii_alphabetic()
+			&& (mark.is_empty() || matches!(mark, [mark] if is_punctuation(*mark)))
+		{
+			let next = chars[to..].iter().find(|c| !c.is_whitespace());
+			let alone = !mark.is_empty() || !closing.is_empty() || next.is_none_or(|&c| c == '-' || is_text_sign(c));
+			if alone || !matches!(c, 'a' | 'A' | 'I') {
+				pieces.push(Piece::new(Kind::Letter, from, from + 1));
+				if !mark.is_empty() {
+					pieces.push(Piece::new(Kind::Sign, from + 1, from + 2));
+				}
+				pieces.extend(closing.iter().map(|piece| piece.moved(from)));
+				from = to;
+				continue;
+			}
+		}
 		let after_numeral = pieces.last().is_some_and(Piece::is_numeric);
 		// A slash in prose is only between units after a numeral, as in `at 60 km/h`.
-		let slash = is_one_word || after_numeral;
+		let slash = is_one_word || after_numeral || is_formula;
 		let parts = numeral_in(word)
 			.or_else(|| compound_in(word))
 			.or_else(|| mixed_in(word))
@@ -530,7 +593,8 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 					let point = last.kind == Kind::Sign && !matches!(chars[last.at.0], ',' | ';' | '?');
 					let mixed = last.kind == Kind::Numeral && !last.is_scripted() && part.kind == Kind::Fraction;
 					if point
-						|| (!matches!(last.kind, Kind::Words | Kind::Sign | Kind::Open | Kind::Mod) && !mixed)
+						|| (!matches!(last.kind, Kind::Words | Kind::Sign | Kind::Operation | Kind::Open | Kind::Mod)
+							&& !mixed)
 						|| last.kind == Kind::Words && last.is_scripted()
 					{
 						return None;
@@ -563,6 +627,90 @@ fn closing_brackets(word: &[char]) -> (&[char], Vec<Piece>) {
 		pieces.push(Piece::new(Kind::Sign, end, word.len()));
 	}
 	(&word[..end - closing], pieces)
+}
+
+/// True for a sign that a numeral can have.
+fn is_unary(c: char) -> bool {
+	matches!(c, '-' | '\u{2212}' | '+' | '\u{B1}' | '\u{2213}')
+}
+
+/// Makes the word at the end of `pieces` a letter if it is one letter, since a sign comes after it: the `x` of `if x = 2`. False if that letter would run into what is before it.
+fn letter_before_sign(pieces: &mut Vec<Piece>, chars: &[char]) -> bool {
+	let Some(&last) = pieces.last().filter(|last| last.kind == Kind::Words) else { return true };
+	let (start, end) = last.at;
+	let before = &chars[start..end - 1];
+	if !chars[end - 1].is_ascii_alphabetic() || before.last().is_some_and(|c| !c.is_whitespace()) {
+		return true;
+	}
+	let letter = Piece { kind: Kind::Letter, at: (end - 1, end), ..last };
+	pieces.pop();
+	if let Some(k) = before.iter().rposition(|c| !c.is_whitespace()) {
+		pieces.push(Piece::new(Kind::Words, start, start + k + 1));
+	}
+	let apart = pieces.last().is_none_or(|last| last.side() != Side::Operand);
+	pieces.push(letter);
+	apart
+}
+
+/// The pieces of `word`, if it is a sign, or things with signs between them or before them: `=`, `x=2`, `p<0.05`, `-5`, and `>10`. In a formula (`is_formula`), a hyphen and a slash on their own are signs.
+fn signs_in(word: &[char], is_formula: bool) -> Option<Vec<Piece>> {
+	let sign = |at: usize| Piece { unary: is_unary(word[at]), ..Piece::new(Kind::Operation, at, at + 1) };
+	match word {
+		[c] if is_text_sign(*c) || (is_formula && matches!(c, '-' | '/')) => return Some(vec![sign(0)]),
+		[c, _, ..] if is_text_sign(*c) || *c == '-' => {}
+		[_, rest @ ..] if rest.iter().any(|&c| is_text_sign(c)) => {}
+		_ => return None,
+	}
+	let body = word.len() - usize::from(word.last().is_some_and(|&c| is_punctuation(c)));
+	let mut pieces = Vec::new();
+	let mut at = 0;
+	loop {
+		// A sign between two things, or before the first.
+		if at > 0 || is_text_sign(word[at]) && !is_unary(word[at]) {
+			pieces.push(sign(at));
+			at += 1;
+		}
+		// A minus sign, or one like it, on what comes next.
+		if at < body && is_unary(word[at]) {
+			let next = word.get(at + 1);
+			if !next.is_some_and(|&c| c.is_ascii_digit() || matches!(c, '.' | '$')) {
+				return None;
+			}
+			pieces.push(sign(at));
+			at += 1;
+		}
+		let end = (at..body).find(|&k| is_text_sign(word[k])).unwrap_or(body);
+		pieces.extend(operand_in(&word[at..end])?.into_iter().map(|piece| piece.moved(at)));
+		at = end;
+		if at == body {
+			break;
+		}
+	}
+	if body < word.len() {
+		pieces.push(Piece::new(Kind::Sign, body, word.len()));
+	}
+	Some(pieces)
+}
+
+/// The pieces of `word`, which is next to a sign: a numeral, a letter, a word, a unit, or a name such as `x2`.
+fn operand_in(word: &[char]) -> Option<Vec<Piece>> {
+	if word.last().is_none_or(|&c| is_punctuation(c)) {
+		return None;
+	}
+	let letters = word.iter().all(char::is_ascii_alphabetic);
+	let whole = |kind| Some(vec![Piece::new(kind, 0, word.len())]);
+	if letters {
+		return whole(if word.len() == 1 { Kind::Letter } else { Kind::Words });
+	}
+	let mut pieces = numeral_in(word).or_else(|| mixed_in(word)).or_else(|| units_in(word, true))?;
+	if let [only] = pieces.as_mut_slice()
+		&& only.kind == Kind::Words
+		&& only.at.1 - only.at.0 == 1
+	{
+		// `x²=4`
+		only.kind = Kind::Letter;
+	}
+	Some(pieces)
 }
 
 /// What comes after the degree sign that `word` begins with, if that is one: the letter of a scale, as in `°C`, and a mark of punctuation.

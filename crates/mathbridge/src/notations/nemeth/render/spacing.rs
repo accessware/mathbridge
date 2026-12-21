@@ -134,6 +134,8 @@ fn is_sign(token: &Token, print: &str) -> bool {
 /// Whether a word has a space between it and `before`. Rule 10.6.1 puts one on either side of an abbreviation. Rule 10.6.2 excepts what applies to it, a slash, and a fraction line, and Rule 20.1.2 a word next to a sign of operation. A multiplication dot has no space after it: Rule 10.6.2 says so where the abbreviation "has no related value", and one after a dot never has.
 pub(super) fn space_before_word(before: &Token, abbreviation: bool) -> bool {
 	match before.kind {
+		// A ring that is a superscript is a degree sign, not an operation (Example 10-47).
+		Kind::Operation if before.level != BASELINE && is_sign(before, sym::RING) => true,
 		Kind::Sign => abbreviation,
 		Kind::Operation => {
 			abbreviation

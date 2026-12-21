@@ -11,20 +11,21 @@ use crate::{
 	symbols::{self as sym, OperatorClass, operator_class},
 	tree::{Node, NodeKind},
 	ueb::symbols::{self as ueb, BRACKETS, PUNCTUATION, sign_for},
-	words::{ends_in_text, is_abbreviation, is_text, not_written, numeral_length},
+	words::{ends_in_text, is_abbreviation, is_text, is_text_sign, not_written, numeral_length},
 };
 
 impl Linearizer {
 	pub(super) fn text(&mut self, node: &Node, text: &str) {
 		let other = not_written(text, true);
-		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphanumeric()) {
+		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphanumeric() || is_text_sign(c)) {
 			let what = other.map_or_else(|| "no letters".to_string(), |c| format!("{c:?}"));
 			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
 			return;
 		}
 		let joined = std::mem::take(&mut self.joined);
 		if !joined
-			&& text.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '(' | '['))
+			&& (text.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '(' | '['))
+				|| text.strip_prefix('-').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())))
 			&& self.last().is_some_and(Kind::is_operand)
 		{
 			// `Δspeed` has no space in GTM 1.7.9.
@@ -52,6 +53,23 @@ impl Linearizer {
 				continue;
 			}
 			i += 1;
+			if sym::DEGREE.starts_with(c) {
+				self.sign(Kind::Degree, &ueb::DEGREE, node.id, part);
+				continue;
+			}
+			// The hyphen of `-5` is a minus sign.
+			let before = i.checked_sub(2).map(|j| chars[j]);
+			let minus = c == '-'
+				&& chars.get(i).is_some_and(char::is_ascii_digit)
+				&& !before.is_some_and(|c| c.is_ascii_alphanumeric());
+			if minus || is_text_sign(c) {
+				let from = self.tokens.len();
+				self.operator(node, sym::canonical_operator(c.encode_utf8(&mut [0; 4])));
+				for token in self.tokens[from..].iter_mut().filter(|token| token.part == Part::Atom) {
+					token.part = part;
+				}
+				continue;
+			}
 			if let Some(letter) = letters::letter_spelling(c) {
 				let kind = Kind::Letter { greek: false, capital: letter.capital };
 				self.push(kind, vec![letter.cell], node.id, part, "text");
