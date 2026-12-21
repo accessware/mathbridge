@@ -3497,7 +3497,7 @@ fn numerals_in_a_text() {
 	// Print keeps the space after the mark.
 	assert_eq!(translate(r"\text{Part 7: measure}", Latex, AsciiMath, &options).text(), "\"Part \"7\":\"\" measure\"");
 	// What would run together with a numeral beside it, and digits in a word, are kept as they are.
-	for text in ["4rd", "x5", "5-", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
+	for text in ["4rd", "x5", "5-", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "2 (3)", "(4 of 6", "the °C"] {
 		let input = format!(r"\text{{{text}}}");
 		let parsed = parse(&input, Latex, &options);
 		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
@@ -3611,4 +3611,76 @@ fn numerals_with_a_hyphen_between_them() {
 	// It is not lost between letters either.
 	assert_eq!(translate(r"a\text{-}b", Latex, Nemeth, &ascii()).text(), "a-b");
 	check_everything(r"a\text{-}b", Latex, &ascii());
+}
+
+/// Brackets and a degree sign in a text, as in `\text{(4 of 6)}` and `\text{15° north}`, were left out of the braille with all of the text. They are the same as outside of it.
+#[test]
+fn brackets_and_degrees_in_a_text() {
+	for (text, latex, nemeth, ueb) in [
+		("(4 of 6)", r"(4\text{ of }6)", "(4 of #6)", "\"<#d ( #f\">"),
+		("rate (per hour).", r"\text{rate }(\text{per hour}).", "rate (per hour)_4", "rate \"<p] h\\r\">4"),
+		("level [4]", r"\text{level }[4]", "level @(4@)", "level .<#d.>"),
+		("15° left", r"15^{\circ}\text{ left}", "#15^.*\"left", "#ae^j left"),
+		("at 15°C.", r"\text{at }15^{\circ}C.", "at #15^.*\",c_4", "at #ae^j,c4"),
+		("(15 °F)", r"(15^{\circ}F)", "(15^.*\",f)", "\"<#ae^j,f\">"),
+		("turn 15°-25°", r"\text{turn }15^{\circ}\text{-}25^{\circ}", "turn #15^.*\"-25^.*", "turn #ae^j-#be^j"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &ascii());
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			check_everything(&input, notation, &ascii());
+		}
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
+	}
+	// The two brackets can be in different texts, and one with no other leaves its own text whole.
+	for (latex, tree) in [
+		(r"\text{(so }x\text{)}", r#"(row (group "(" (row (text "so") (id "x")) ")"))"#),
+		(
+			r"\text{[(so }x\text{)] or}",
+			r#"(row (group "[" (row (group "(" (row (text "so") (id "x")) ")")) "]") (text "or"))"#,
+		),
+		(r"\text{(so }x\text{] (4)}", r#"(row (text "(so") (id "x") (text "] (4)"))"#),
+		(r"\text{(so }x,\text{(4)}", r#"(row (text "(so") (id "x") (op ",") (group "(" (row (num "4")) ")"))"#),
+		(r"\text{(4 m)}^2", r#"(row (scripts (text "(4 m)") (sup (row (num "2")))))"#),
+	] {
+		assert_eq!(parse(latex, Latex, &ascii()).tree().to_string(), tree, "{latex}");
+		check_everything(latex, Latex, &ascii());
+	}
+	// `(mod 7)` is what `\pmod` gives, also after a letter.
+	for (text, latex) in
+		[(r"a\equiv b\text{ (mod 7)}", r"a\equiv b\pmod{7}"), (r"a\equiv b\text{ (mod n)}", r"a\equiv b\pmod{n}")]
+	{
+		assert_eq!(translate(text, Latex, Latex, &ascii()).text(), latex);
+		check_everything(text, Latex, &ascii());
+	}
+}
+
+/// Words in brackets after an operand stay in the text, since `x(\text{if so})` would be a product, and the braille has the brackets and the spaces around them. So do brackets inside a word.
+#[test]
+fn brackets_that_stay_in_a_text() {
+	for (latex, nemeth, ueb) in [
+		(r"x\text{ (if larger)}", ";x (if larger)", ";x \"<if ;;larger\">"),
+		(r"x\text{ (if larger) and }y", ";x (if larger) and ;y", ";;;x \"<if larger\"> and y;'"),
+		(r"\text{result(s)}", "result(s)", "result\"<s\">"),
+		(r"\text{a) result}", "a) result", "a\"> result"),
+	] {
+		let parsed = parse(latex, Latex, &ascii());
+		assert_eq!(translate(latex, Latex, Latex, &ascii()).text(), latex);
+		assert!(!parsed.tree().to_string().contains("(group"), "{latex}: {}", parsed.tree());
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
+		check_everything(latex, Latex, &ascii());
+	}
+	// A mark before a bracket, wherever it is in the text.
+	for latex in [r"\text{so ,(a}", r"\text{so .(a}", r"\text{,(so,;)., -(b)' ?[}", r"\text{(.a) ((}"] {
+		check_everything(latex, Latex, &ascii());
+	}
 }

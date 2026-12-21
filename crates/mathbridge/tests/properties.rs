@@ -171,6 +171,13 @@ const LATEX_PIECES: &[&str] = &[
 	r"\text{the 2nd 5-day, 2-to-1 type-3}",
 	"3\\text{rd}",
 	r"\text{-}",
+	r"\text{(2 of [3])}",
+	r"\text{at 20 °C (or 5°)}",
+	r"\text{(if }",
+	r"\text{ or)}",
+	r"\text{] so}",
+	r"\text{ (mod 7)}",
+	r"\text{ (if so,) a) word(s)}",
 	r"\text{pages 10-20, 80\%-½}",
 ];
 
@@ -310,6 +317,10 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"\"for 2½ days, 10³ m²: 5/6\"",
 	"\"the 2nd 5-day, 2-to-1 type-3\"",
 	"\"-\"",
+	"\"(2 of [3]) 20 °C\"",
+	"\"(if \"",
+	"\" or)\"",
+	"\" (so) word(s)\"",
 	"\"pages 10-20, $5-½\"",
 	"\"H₂O\"",
 ];

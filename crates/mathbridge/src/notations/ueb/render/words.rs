@@ -10,13 +10,13 @@ use crate::{
 	notations::ueb::contractions,
 	symbols::{self as sym, OperatorClass, operator_class},
 	tree::{Node, NodeKind},
-	ueb::symbols::{self as ueb, PUNCTUATION, sign_for},
+	ueb::symbols::{self as ueb, BRACKETS, PUNCTUATION, sign_for},
 	words::{ends_in_text, is_abbreviation, is_text},
 };
 
 impl Linearizer {
 	pub(super) fn text(&mut self, node: &Node, text: &str) {
-		let allowed = |c: char| c.is_ascii_alphabetic() || " .-',;:?".contains(c);
+		let allowed = |c: char| c.is_ascii_alphabetic() || " .-',;:?()[]".contains(c);
 		let other = text.chars().find(|&c| !allowed(c));
 		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphabetic()) {
 			let what = other.map_or_else(|| "no letters".to_string(), |c| format!("{c:?}"));
@@ -24,7 +24,10 @@ impl Linearizer {
 			return;
 		}
 		let joined = std::mem::take(&mut self.joined);
-		if !joined && text.starts_with(|c: char| c.is_ascii_alphabetic()) && self.last().is_some_and(Kind::is_operand) {
+		if !joined
+			&& text.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '(' | '['))
+			&& self.last().is_some_and(Kind::is_operand)
+		{
 			// `Δspeed` has no space in GTM 1.7.9.
 			let delta = self.tokens.last().is_some_and(|t| {
 				matches!(t.kind, Kind::Letter { greek: true, capital: true }) && t.cells == ueb::cells("d")
@@ -60,6 +63,9 @@ impl Linearizer {
 				self.push(Kind::Comma, vec![ueb::COMMA], node.id, part, "comma");
 			} else if let Some(sign) = sign_for(PUNCTUATION, c.encode_utf8(&mut [0; 4])) {
 				self.sign(Kind::Punctuation, sign, node.id, part);
+			} else if let Some(sign) = sign_for(BRACKETS, c.encode_utf8(&mut [0; 4])) {
+				let kind = if matches!(c, '(' | '[') { Kind::OpenBracket } else { Kind::CloseBracket };
+				self.sign(kind, sign, node.id, part);
 			} else if c == '-' {
 				self.push(Kind::Hyphen, vec![ueb::HYPHEN], node.id, part, "hyphen");
 			} else {
@@ -91,7 +97,7 @@ impl Linearizer {
 		}
 		let begins = match before {
 			None => self.last().is_none_or(|k| matches!(k, Kind::Space | Kind::OpenBracket | Kind::OpenQuote)),
-			Some(&c) => c == ' ',
+			Some(&c) => matches!(c, ' ' | '(' | '['),
 		};
 		let form = contractions::form(&word, begins)?;
 		let mut at = i;

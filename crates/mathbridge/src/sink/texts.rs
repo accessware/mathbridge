@@ -1,8 +1,8 @@
 //! Notation inside a text: units such as `m/s`, `kg·m`, and `m²`, chemical formulas such as `H₂O`, and numerals such as the one in `for 2 days`.
 //!
-//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{10-20}` is `10\text{-}20`, `\text{m²}` is `\text{m}^2`, and `\text{H₂O}` is `\mathrm{H_2O}`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
+//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{10-20}` is `10\text{-}20`, `\text{m²}` is `\text{m}^2`, `\text{H₂O}` is `\mathrm{H_2O}`, `\text{20°}` is `20^\circ`, and `\text{(so)}` is `(\text{so})`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
 //!
-//! What would not look the same in print is left as it is: letters and digits side by side, as in `x2`, two numerals side by side, and a numeral next to something outside of the text that it would run into. So is a slash in prose, as in `\text{if a/b then}`.
+//! What would not look the same in print is left as it is: letters and digits side by side, as in `x2`, two numerals side by side, a numeral next to something outside of the text that it would run into, and brackets after an operand, as in `x\text{ (if so)}`, which would be what is multiplied or what a function applies to. So is a slash in prose, as in `\text{if a/b then}`.
 
 use std::collections::HashMap;
 
@@ -10,11 +10,14 @@ use super::Sink;
 use crate::{
 	characters::{fraction_char, script_char, script_run},
 	map::Part,
-	symbols::{HYPHEN, SLASH, canonical_operator, is_sign_identifier},
+	symbols::{HYPHEN, MODULO, SLASH, canonical_operator, is_sign_identifier},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
 	words::is_ordinal_ending,
 };
+
+/// `°` DEGREE SIGN.
+const DEGREE_SIGN: char = '\u{B0}';
 
 /// What a piece of a text is.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -30,6 +33,12 @@ enum Kind {
 	Sign,
 	/// The hyphen between two numerals.
 	Hyphen,
+	/// The `mod` of `(mod 7)`.
+	Mod,
+	/// A bracket at the beginning of a word.
+	Open,
+	/// A bracket at the end of a word.
+	Close,
 }
 
 /// A piece of a text. Places are in characters, from the first up to the one after the last.
@@ -40,11 +49,17 @@ struct Piece {
 	/// Where the characters are that are a subscript and a superscript on it. The first is before the second or after it.
 	sub: Option<(usize, usize)>,
 	sup: Option<(usize, usize)>,
+	/// Whether it is a square bracket.
+	square: bool,
 }
 
 impl Piece {
 	fn new(kind: Kind, from: usize, to: usize) -> Self {
-		Piece { kind, at: (from, to), sub: None, sup: None }
+		Piece { kind, at: (from, to), sub: None, sup: None, square: false }
+	}
+
+	fn bracket(kind: Kind, at: usize, c: char) -> Self {
+		Piece { square: matches!(c, '[' | ']'), ..Self::new(kind, at, at + 1) }
 	}
 
 	fn is_scripted(&self) -> bool {
@@ -57,6 +72,19 @@ impl Piece {
 	}
 
 	/// Whether it is digits, so that it would run into a numeral beside it.
+	fn is_bracket(&self) -> bool {
+		matches!(self.kind, Kind::Open | Kind::Close)
+	}
+
+	/// What it is to a text after it.
+	fn side(&self) -> Side {
+		match self.kind {
+			Kind::Words | Kind::Sign | Kind::Hyphen | Kind::Mod => Side::Apart,
+			Kind::Open => Side::Opening,
+			_ => Side::Operand,
+		}
+	}
+
 	fn is_numeric(&self) -> bool {
 		matches!(self.kind, Kind::Numeral | Kind::Fraction)
 	}
@@ -66,6 +94,62 @@ impl Piece {
 		let on = |(from, to): (usize, usize)| (from + by, to + by);
 		Piece { at: on(self.at), sub: self.sub.map(on), sup: self.sup.map(on), ..self }
 	}
+}
+
+/// What a text is divided into, and where the segment of each of its characters is that has one.
+struct Division {
+	pieces: Vec<Piece>,
+	places: HashMap<usize, usize>,
+}
+
+/// The items of a row that is being divided, inside the brackets that are open.
+struct Items {
+	items: Vec<Node>,
+	open: Vec<Group>,
+}
+
+/// A bracket of a text whose other one is still to come.
+struct Group {
+	id: NodeId,
+	open: String,
+	span: Span,
+	/// The items before it.
+	before: Vec<Node>,
+}
+
+/// What is next to a text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+	/// Something that a numeral or a bracket does not run into.
+	Apart,
+	/// A point, which before a digit is a decimal point.
+	Point,
+	/// A bracket that opens.
+	Opening,
+	Operand,
+}
+
+fn side(node: &Node) -> Side {
+	match &node.kind {
+		NodeKind::Operator(op) if op == "." => Side::Point,
+		NodeKind::Text(_) | NodeKind::Operator(_) => Side::Apart,
+		_ => Side::Operand,
+	}
+}
+
+/// How many brackets are open at once in `pieces`, or `None` if they are not in pairs.
+fn deepest_bracket<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Option<usize> {
+	let mut open = Vec::new();
+	let mut deepest = 0;
+	for piece in pieces {
+		match (piece.kind, piece.square) {
+			(Kind::Open, square) => open.push(square),
+			(Kind::Close, square) if open.pop() != Some(square) => return None,
+			_ => {}
+		}
+		deepest = deepest.max(open.len());
+	}
+	open.is_empty().then_some(deepest)
 }
 
 impl Sink<'_> {
@@ -85,93 +169,155 @@ impl Sink<'_> {
 		for child in node.children_mut() {
 			self.split_texts_in(child, level + 1, by_node);
 		}
-		let NodeKind::Row(items) = &mut node.kind else { return };
-		if !items.iter().any(is_divided) {
-			return;
+		if let NodeKind::Row(items) = &mut node.kind
+			&& items.iter().any(is_divided)
+		{
+			let divisions = self.divisions(items, level, by_node);
+			let mut row = Items { items: Vec::with_capacity(items.len()), open: Vec::new() };
+			for (item, division) in std::mem::take(items).into_iter().zip(divisions) {
+				match division {
+					Some(division) => self.divide(item, division, &mut row, by_node),
+					None => row.items.push(item),
+				}
+			}
+			debug_assert!(row.open.is_empty(), "a bracket in a text has no other");
+			*items = row.items;
 		}
+		self.measure(node);
+	}
+
+	/// How each of `items`, a row that is the `level`th node from the root down, is divided, if it is.
+	fn divisions(&self, items: &[Node], level: usize, by_node: &HashMap<NodeId, Vec<usize>>) -> Vec<Option<Division>> {
 		// A unit with a script is three levels: the scripts, the row of the script, and what is in that. On the scripts of a text that has some already, it is one more.
 		let fits = level + 4 <= self.max_height;
-		let mut rest = std::mem::take(items).into_iter().peekable();
-		while let Some(mut item) = rest.next() {
-			let (text, scripted) = match &mut item.kind {
-				NodeKind::Text(text) => (text, false),
-				NodeKind::Scripts { base, .. } if matches!(base.kind, NodeKind::Text(_)) => match &mut base.kind {
-					NodeKind::Text(text) => (text, true),
-					_ => unreachable!(),
-				},
-				_ => {
-					items.push(item);
-					continue;
-				}
+		let mut divisions: Vec<Option<Division>> = Vec::with_capacity(items.len());
+		for (i, item) in items.iter().enumerate() {
+			let (base, scripted) = match &item.kind {
+				NodeKind::Scripts { base, .. } => (&**base, true),
+				_ => (item, false),
 			};
+			let NodeKind::Text(text) = &base.kind else {
+				divisions.push(None);
+				continue;
+			};
+			let before = i.checked_sub(1).map(|j| match &divisions[j] {
+				Some(Division { pieces, .. }) => pieces.last().map_or(Side::Operand, Piece::side),
+				None => side(&items[j]),
+			});
 			// What is next to a script is not next to the text.
-			let after = if scripted { None } else { rest.peek() };
-			let pieces = pieces_in(text)
+			let after = if scripted { None } else { items.get(i + 1).map(side) };
+			let division = pieces_in(text)
 				.filter(|pieces| {
 					fits || !pieces.iter().any(|piece| piece.is_scripted() || piece.kind == Kind::Fraction)
 				})
-				.filter(|pieces| !runs_into(pieces, items.last(), after));
-			let Some(pieces) = pieces else {
-				items.push(item);
-				continue;
-			};
-			let text = std::mem::take(text);
-			match &mut item.kind {
-				NodeKind::Scripts { base, sub, sup, .. } => {
-					let mut nodes = self.pieces(base.id, text, &pieces, by_node);
-					// What a script is on is the last piece: the square in `m/s^2` is on the seconds.
-					let mut last = nodes.pop().expect("there is always a piece");
-					let start = self.span(last.id).start;
-					// A unit with a subscript takes a superscript from outside, and the other way round.
-					if let NodeKind::Scripts { base: inner, sub: own_sub, sup: own_sup, .. } = &mut last.kind
-						&& (own_sub.is_none() || sub.is_none())
-						&& (own_sup.is_none() || sup.is_none())
-					{
-						*sub = sub.take().or(own_sub.take());
-						*sup = sup.take().or(own_sup.take());
-						let empty = Node { id: inner.id, kind: NodeKind::Row(Vec::new()) };
-						last = std::mem::replace(&mut **inner, empty);
-					}
-					**base = last;
-					items.extend(nodes);
-					// If the text could not be divided, all of it is still there.
-					let id = item.id.0 as usize;
-					self.spans[id].start = self.spans[id].start.max(start);
-					items.push(item);
-				}
-				_ => items.extend(self.pieces(item.id, text, &pieces, by_node)),
-			}
+				// The script would be on what is in the brackets.
+				.filter(|pieces| !scripted || pieces.last().is_none_or(|piece| piece.kind != Kind::Close))
+				.filter(|pieces| !runs_into(pieces, before, after))
+				.and_then(|pieces| self.division(base.id, pieces, by_node));
+			divisions.push(division);
+		}
+		self.pair_brackets(items, &mut divisions, level);
+		divisions
+	}
+
+	/// Keeps whole the texts in `divisions` with a bracket that has no other. The two can be in different texts, as in `\text{(if }x\text{)}`, but where one in the row has no other, only those in the same text are a pair.
+	fn pair_brackets(&self, items: &[Node], divisions: &mut [Option<Division>], level: usize) {
+		let brackets = |division: &Division| division.pieces.iter().any(Piece::is_bracket);
+		if !divisions.iter().flatten().any(brackets) {
+			return;
+		}
+		// A group is two levels: itself, and the row in it. The scripts of a unit are three, and one more on those of a text.
+		let tallest = items.iter().map(|item| self.height(item)).fold(4, usize::max);
+		let fits = |deepest: usize| level + 2 * deepest + tallest <= self.max_height;
+		let all = divisions.iter().flatten().flat_map(|division| &division.pieces);
+		if deepest_bracket(all).is_some_and(fits) {
+			return;
+		}
+		for division in divisions {
+			let whole = |division: &mut Division| !deepest_bracket(&division.pieces).is_some_and(fits);
+			division.take_if(|division| brackets(division) && whole(division));
 		}
 	}
 
-	/// The text `text` of node `id`, as the nodes of its `pieces`. The first keeps `id`, and each takes the segments of its own characters. If one of the characters that is no letter has no segment of its own, the text is kept whole.
-	fn pieces(
-		&mut self,
-		id: NodeId,
-		text: String,
-		pieces: &[Piece],
-		by_node: &HashMap<NodeId, Vec<usize>>,
-	) -> Vec<Node> {
-		let whole = self.span(id);
-		let own: &[usize] = by_node.get(&id).map_or(&[], Vec::as_slice);
+	/// Puts `item`, which is a text or has one as the base of its scripts, into `row` as the pieces it is divided into.
+	fn divide(&mut self, mut item: Node, division: Division, row: &mut Items, by_node: &HashMap<NodeId, Vec<usize>>) {
+		match &mut item.kind {
+			NodeKind::Text(text) => {
+				let text = std::mem::take(text);
+				self.pieces(item.id, &text, &division, row, by_node);
+			}
+			NodeKind::Scripts { base, sub, sup, .. } => {
+				let NodeKind::Text(text) = &mut base.kind else { unreachable!("only a text is divided") };
+				let text = std::mem::take(text);
+				self.pieces(base.id, &text, &division, row, by_node);
+				// What a script is on is the last piece: the square in `m/s^2` is on the seconds.
+				let mut last = row.items.pop().expect("there is always a piece");
+				let start = self.span(last.id).start;
+				// A unit with a subscript takes a superscript from outside, and the other way round.
+				if let NodeKind::Scripts { base: inner, sub: own_sub, sup: own_sup, .. } = &mut last.kind
+					&& (own_sub.is_none() || sub.is_none())
+					&& (own_sup.is_none() || sup.is_none())
+				{
+					*sub = sub.take().or(own_sub.take());
+					*sup = sup.take().or(own_sup.take());
+					let empty = Node { id: inner.id, kind: NodeKind::Row(Vec::new()) };
+					last = std::mem::replace(&mut **inner, empty);
+				}
+				**base = last;
+				let id = item.id.0 as usize;
+				self.spans[id].start = self.spans[id].start.max(start);
+				self.measure(&item);
+				row.items.push(item);
+			}
+			_ => unreachable!("only a text is divided"),
+		}
+	}
+
+	/// The division of the text of node `id` into `pieces`, or `None` if one of the characters that is no letter has no segment of its own.
+	fn division(&self, id: NodeId, pieces: Vec<Piece>, by_node: &HashMap<NodeId, Vec<usize>>) -> Option<Division> {
 		// Where the segment of each character is that has one.
-		let places: HashMap<usize, usize> = own
+		let places: HashMap<usize, usize> = by_node
+			.get(&id)?
 			.iter()
 			.filter_map(|&at| match self.segments[at].part {
 				Part::Char(k) => Some((k as usize, at)),
 				_ => None,
 			})
 			.collect();
+		// The space of `20 °C`, which is between the numeral and what is on it, needs none.
 		let has_places = |piece: &Piece| {
-			let mut needed =
-				if piece.kind == Kind::Words { piece.at.1 - 1..piece.end() } else { piece.at.0..piece.end() };
-			places.contains_key(&piece.at.0) && needed.all(|k| places.contains_key(&k))
+			let start = if piece.kind == Kind::Words { piece.at.1 - 1 } else { piece.at.0 };
+			let needed = [Some((piece.at.0, piece.at.0 + 1)), Some((start, piece.at.1)), piece.sub, piece.sup];
+			needed.into_iter().flatten().all(|(from, to)| (from..to).all(|k| places.contains_key(&k)))
 		};
-		if !pieces.iter().all(has_places) {
-			return vec![self.node_with(id, NodeKind::Text(text), whole)];
-		}
+		pieces.iter().all(has_places).then_some(Division { pieces, places })
+	}
+
+	/// Puts the text `text` of node `id` into `row` as the nodes of its pieces. The first keeps `id`, and each takes the segments of its own characters. What is between two brackets is in a group.
+	fn pieces(
+		&mut self,
+		id: NodeId,
+		text: &str,
+		Division { pieces, places }: &Division,
+		row: &mut Items,
+		by_node: &HashMap<NodeId, Vec<usize>>,
+	) {
+		let whole = self.span(id);
+		let own: &[usize] = by_node.get(&id).map_or(&[], Vec::as_slice);
 		let chars: Vec<char> = text.chars().collect();
-		let ids: Vec<NodeId> = (0..pieces.len()).map(|n| if n == 0 { id } else { self.fresh() }).collect();
+		// Both brackets are the group.
+		let mut open: Vec<NodeId> = row.open.iter().map(|group| group.id).collect();
+		let mut first = Some(id);
+		let mut ids = Vec::with_capacity(pieces.len());
+		for piece in pieces {
+			ids.push(match piece.kind {
+				Kind::Close => open.pop().expect("brackets are in pairs"),
+				_ => first.take().unwrap_or_else(|| self.fresh()),
+			});
+			if piece.kind == Kind::Open {
+				open.push(ids[ids.len() - 1]);
+			}
+		}
 		let span_of = |sink: &Self, k: usize| sink.segments[places[&k]].span;
 		// Where in the source each piece ends.
 		let ends: Vec<usize> = pieces.iter().map(|piece| span_of(self, piece.end() - 1).end).collect();
@@ -183,8 +329,14 @@ impl Sink<'_> {
 				segment.node = ids[n];
 				(segment.part, segment.label) = match pieces[n].kind {
 					Kind::Words => (Part::Char(char_index(k.saturating_sub(pieces[n].at.0))), segment.label),
-					Kind::Numeral => (Part::Char(char_index(k.saturating_sub(pieces[n].at.0))), "digit"),
+					// The space of `20 °C` is in the numeral with the degree sign on it.
+					Kind::Numeral => {
+						(Part::Char(char_index(k.min(pieces[n].at.1 - 1).saturating_sub(pieces[n].at.0))), "digit")
+					}
+					Kind::Open => (Part::Open, "left delimiter"),
+					Kind::Close => (Part::Close, "right delimiter"),
 					Kind::Letter => (Part::Atom, "letter"),
+					Kind::Mod => (Part::Atom, "function name"),
 					Kind::Hyphen => (Part::Atom, "hyphen"),
 					Kind::Sign | Kind::Fraction => (Part::Atom, "sign"),
 				};
@@ -192,7 +344,6 @@ impl Sink<'_> {
 				segment.node = ids[ends[..ends.len() - 1].partition_point(|&end| end <= segment.span.start)];
 			}
 		}
-		let mut nodes = Vec::with_capacity(pieces.len());
 		for (n, piece) in pieces.iter().enumerate() {
 			let start = if n == 0 { whole.start } else { span_of(self, piece.at.0).start };
 			let end = if n + 1 == pieces.len() { whole.end } else { ends[n] };
@@ -200,8 +351,21 @@ impl Sink<'_> {
 			let own_end = if piece.is_scripted() { span_of(self, piece.at.1 - 1).end } else { end };
 			let span = Span::new(start, own_end);
 			let kind = match piece.kind {
+				Kind::Open => {
+					let items = std::mem::take(&mut row.items);
+					row.open.push(Group { id: ids[n], open: written, span, before: items });
+					continue;
+				}
+				Kind::Close => {
+					let group = row.open.pop().expect("brackets are in pairs");
+					let items = std::mem::replace(&mut row.items, group.before);
+					let body = self.node(NodeKind::Row(items), Span::new(group.span.end, span.start));
+					let kind = NodeKind::Group { open: group.open, body: Box::new(body), close: Some(written) };
+					row.items.push(self.node_with(group.id, kind, Span::new(group.span.start, span.end)));
+					continue;
+				}
 				Kind::Words => NodeKind::Text(written),
-				Kind::Letter => NodeKind::Identifier(written),
+				Kind::Letter | Kind::Mod => NodeKind::Identifier(written),
 				Kind::Numeral => NodeKind::Number(written),
 				Kind::Sign => {
 					let sign = canonical_operator(&written).to_string();
@@ -214,28 +378,27 @@ impl Sink<'_> {
 					let mark = self.mark();
 					let node = self.fraction_char(Some(ids[n]), chars[piece.at.0], at, 0);
 					self.replace_segments(mark, [place]);
-					nodes.extend(node);
+					row.items.extend(node);
 					continue;
 				}
 			};
 			let mut node = self.node_with(ids[n], kind, span);
 			if piece.is_scripted() {
-				let mut row = |place: Option<(usize, usize)>| {
+				let mut script = |place: Option<(usize, usize)>| {
 					place.map(|(from, to)| {
 						let of: Vec<(Span, char)> = (from..to).map(|k| (span_of(self, k), chars[k])).collect();
 						let mark = self.mark();
-						let row = self.script_row(&of, None);
+						let script = self.script_row(&of, None);
 						self.replace_segments(mark, (from..to).map(|k| places[&k]));
-						Box::new(row)
+						Box::new(script)
 					})
 				};
-				let (sub, sup) = (row(piece.sub), row(piece.sup));
+				let (sub, sup) = (script(piece.sub), script(piece.sup));
 				let kind = NodeKind::Scripts { base: Box::new(node), sub, sup, open: None };
 				node = self.node(kind, Span::new(start, end));
 			}
-			nodes.push(node);
+			row.items.push(node);
 		}
-		nodes
 	}
 
 	/// Puts the segments from `mark` on in place of those at `places`, which are of the same text.
@@ -257,16 +420,15 @@ fn is_divided(node: &Node) -> bool {
 }
 
 /// Whether a numeral that `pieces` begin or end with would run into what is `before` or `after` the text, which the spaces of the text keep apart from it in print: `\text{Step 1 }x` is not `1x`.
-fn runs_into(pieces: &[Piece], before: Option<&Node>, after: Option<&Node>) -> bool {
-	let apart =
-		|node: Option<&Node>| node.is_none_or(|node| matches!(node.kind, NodeKind::Text(_) | NodeKind::Operator(_)));
-	// A point before a digit is a decimal point.
-	let point = matches!(before.map(|node| &node.kind), Some(NodeKind::Operator(op)) if op == ".");
-	let is_words = |piece: Option<&Piece>| {
-		piece.is_none_or(|piece| matches!(piece.kind, Kind::Words | Kind::Letter | Kind::Hyphen))
-	};
-	(!is_words(pieces.first()) && (point || !apart(before)))
-		|| (pieces.last().is_some_and(Piece::is_numeric) && !apart(after))
+fn runs_into(pieces: &[Piece], before: Option<Side>, after: Option<Side>) -> bool {
+	let runs = pieces.first().is_some_and(|first| match first.kind {
+		Kind::Words | Kind::Letter | Kind::Hyphen | Kind::Mod | Kind::Close => false,
+		// `x\text{ (if positive)}` is not `x(\text{if positive})`, which is a product or what a function applies to.
+		Kind::Open => before == Some(Side::Operand) && pieces.get(1).is_none_or(|next| next.kind != Kind::Mod),
+		_ => matches!(before, Some(Side::Operand | Side::Point)),
+	});
+	let last = pieces.last().is_some_and(|last| last.is_numeric() || last.kind == Kind::Close);
+	runs || (last && !matches!(after, None | Some(Side::Apart | Side::Point)))
 }
 
 /// The pieces of `text`, if there is notation in it: anything but words.
@@ -274,8 +436,9 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 	if text == "-" {
 		return Some(vec![Piece::new(Kind::Hyphen, 0, 1)]);
 	}
-	let marks =
-		|c: char| c.is_ascii_digit() || is_unit_sign(c) || script_char(c).is_some() || fraction_char(c).is_some();
+	let marks = |c: char| {
+		c.is_ascii_digit() || is_unit_sign(c) || script_char(c).is_some() || fraction_char(c).is_some() || is_bracket(c)
+	};
 	if !text.contains(marks) {
 		return None;
 	}
@@ -289,8 +452,44 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 			from += 1;
 			continue;
 		}
+		if matches!(chars[from], '(' | '[') {
+			// `2 (3)` is not `2(3)`.
+			if pieces.last().is_some_and(|last| last.side() == Side::Operand) {
+				return None;
+			}
+			pieces.push(Piece::bracket(Kind::Open, from, chars[from]));
+			found = true;
+			from += 1;
+			continue;
+		}
 		let to = from + chars[from..].iter().take_while(|c| !c.is_whitespace()).count();
-		let word = &chars[from..to];
+		let (word, closing) = closing_brackets(&chars[from..to]);
+		// `word(s)` and `f(x)` stay as they are.
+		if word.iter().any(|&c| is_bracket(c)) {
+			return None;
+		}
+		// `(mod 7)` and `(mod n)` are what `\pmod` writes.
+		let mod_part = match pieces.last().map(|last| last.kind) {
+			Some(Kind::Open) if word.iter().copied().eq(MODULO.chars()) => Some(Kind::Mod),
+			Some(Kind::Mod) if matches!(word, [c] if c.is_ascii_alphabetic()) => Some(Kind::Letter),
+			_ => None,
+		};
+		if let Some(kind) = mod_part {
+			pieces.push(Piece::new(kind, from, from + word.len()));
+			pieces.extend(closing.iter().map(|piece| piece.moved(from)));
+			from = to;
+			continue;
+		}
+		// The degree sign of `20 °C` is on the numeral.
+		if let Some(degree) = degree_in(word)
+			&& let Some(numeral) = pieces.last_mut().filter(|last| last.kind == Kind::Numeral && !last.is_scripted())
+		{
+			numeral.sup = Some((from, from + 1));
+			pieces.extend(degree.into_iter().map(|piece| piece.moved(from)));
+			pieces.extend(closing.iter().map(|piece| piece.moved(from)));
+			from = to;
+			continue;
+		}
 		let after_numeral = pieces.last().is_some_and(Piece::is_numeric);
 		// A slash in prose is only between units after a numeral, as in `at 60 km/h`.
 		let slash = is_one_word || after_numeral;
@@ -301,12 +500,13 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 			parts.push(Piece::new(Kind::Sign, unit.len(), word.len()));
 			Some(parts)
 		});
-		if parts.is_none() && !word.iter().any(|c| c.is_alphanumeric()) {
+		if parts.is_none() && !word.is_empty() && !word.iter().any(|c| c.is_alphanumeric()) {
 			// A sign among words, as in `2 - 3 days`. What it is there is not known.
 			return None;
 		}
 		found |= parts.is_some();
-		for part in parts.unwrap_or_else(|| vec![Piece::new(Kind::Words, 0, word.len())]) {
+		let whole = || if word.is_empty() { Vec::new() } else { vec![Piece::new(Kind::Words, 0, word.len())] };
+		for part in parts.unwrap_or_else(whole) {
 			let part = part.moved(from);
 			match pieces.last_mut() {
 				// Words side by side are one text.
@@ -319,7 +519,7 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 					let point = last.kind == Kind::Sign && !matches!(chars[last.at.0], ',' | ';' | '?');
 					let mixed = last.kind == Kind::Numeral && !last.is_scripted() && part.kind == Kind::Fraction;
 					if point
-						|| (last.kind != Kind::Words && last.kind != Kind::Sign && !mixed)
+						|| (!matches!(last.kind, Kind::Words | Kind::Sign | Kind::Open | Kind::Mod) && !mixed)
 						|| last.kind == Kind::Words && last.is_scripted()
 					{
 						return None;
@@ -329,9 +529,47 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 				_ => pieces.push(part),
 			}
 		}
+		found |= !closing.is_empty();
+		pieces.extend(closing.iter().map(|piece| piece.moved(from)));
 		from = to;
 	}
 	found.then_some(pieces)
+}
+
+fn is_bracket(c: char) -> bool {
+	matches!(c, '(' | ')' | '[' | ']')
+}
+
+/// `word` without the brackets at the end of it, and those, with the mark of punctuation after them if there is one.
+fn closing_brackets(word: &[char]) -> (&[char], Vec<Piece>) {
+	let end = word.len() - usize::from(word.last().is_some_and(|&c| is_punctuation(c)));
+	let closing = word[..end].iter().rev().take_while(|c| matches!(c, ')' | ']')).count();
+	if closing == 0 {
+		return (word, Vec::new());
+	}
+	let mut pieces: Vec<Piece> = (end - closing..end).map(|k| Piece::bracket(Kind::Close, k, word[k])).collect();
+	if end < word.len() {
+		pieces.push(Piece::new(Kind::Sign, end, word.len()));
+	}
+	(&word[..end - closing], pieces)
+}
+
+/// What comes after the degree sign that `word` begins with, if that is one: the letter of a scale, as in `°C`, and a mark of punctuation.
+fn degree_in(word: &[char]) -> Option<Vec<Piece>> {
+	let mut pieces = Vec::new();
+	let mut at = usize::from(word.first() == Some(&DEGREE_SIGN));
+	if at == 0 {
+		return None;
+	}
+	if matches!(word.get(at), Some('C' | 'F')) {
+		pieces.push(Piece::new(Kind::Letter, at, at + 1));
+		at += 1;
+	}
+	if word.get(at).is_some_and(|&c| is_punctuation(c)) {
+		pieces.push(Piece::new(Kind::Sign, at, at + 1));
+		at += 1;
+	}
+	(at == word.len()).then_some(pieces)
 }
 
 /// The signs that stand between units.
@@ -343,7 +581,7 @@ fn is_punctuation(c: char) -> bool {
 	matches!(c, ',' | ';' | ':' | '.' | '?')
 }
 
-/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, and `20%`, with or without a mark of punctuation after it. `x2` is not.
+/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, `20°`, `20°C`, and `20%`, with or without a mark of punctuation after it. `x2` is not.
 fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 	let mut pieces = Vec::new();
 	let mut at = 0;
@@ -368,6 +606,10 @@ fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 		let numeral = pieces.last_mut()?;
 		*(if superscript { &mut numeral.sup } else { &mut numeral.sub }) = Some((at, to));
 		at = to;
+	} else if word.get(at) == Some(&DEGREE_SIGN) {
+		pieces.last_mut()?.sup = Some((at, at + 1));
+		pieces.extend(degree_in(&word[at..])?.into_iter().map(|piece| piece.moved(at)));
+		return Some(pieces);
 	} else if word.get(at) == Some(&'/') {
 		let below = numeral_length(&word[at + 1..]);
 		if below == 0 {

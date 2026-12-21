@@ -267,12 +267,21 @@ impl Linearizer {
 	fn text(&mut self, node: &Node, text: &str, level: LevelId) {
 		// Marks of punctuation go before all of it or after a word.
 		const MARKS: [char; 4] = [',', ';', ':', '?'];
+		const BRACKETS: [char; 4] = ['(', ')', '[', ']'];
 		let words = text.trim_start_matches(MARKS);
 		let leading = &text[..text.len() - words.len()];
 		// Words are divided as they are written below, by single spaces, so that what is checked is what is written. A text is made with single spaces between its words, but a tree built by hand can have anything.
 		for word in words.split(' ').filter(|word| !word.is_empty()) {
 			let body = word.trim_end_matches(MARKS);
-			let other = body.chars().find(|c| !(c.is_ascii_alphabetic() || matches!(c, '.' | '-' | '\'')));
+			let other = body
+				.char_indices()
+				.find(|&(i, c)| {
+					// A mark can be before a bracket, as in `(so,)`.
+					let mark = MARKS.contains(&c)
+						&& body[i + 1..].starts_with(|next| MARKS.contains(&next) || BRACKETS.contains(&next));
+					!(c.is_ascii_alphabetic() || matches!(c, '.' | '-' | '\'') || BRACKETS.contains(&c) || mark)
+				})
+				.map(|(_, c)| c);
 			if other.is_some() || !body.contains(|c: char| c.is_ascii_alphabetic()) {
 				let what = other.map_or_else(|| format!("{word:?}"), |c| format!("{c:?}"));
 				self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
@@ -283,14 +292,50 @@ impl Linearizer {
 		let mut at = leading.len();
 		let in_phrase = words.trim().contains(' ');
 		for word in words.split(' ') {
-			let body = word.trim_end_matches(MARKS);
-			if !body.is_empty() {
+			let mut rest = word;
+			let mut lettered = false;
+			while !rest.is_empty() {
+				let from = at + word.len() - rest.len();
+				let begins = rest.len() == word.len();
+				if !begins {
+					// No space comes before the bracket of `word(s)`, or after it.
+					self.owed_word = None;
+				}
 				self.settle_function_space();
-				self.word(node, body, at, level, in_phrase);
-				self.marks(node, &word[body.len()..], at + body.len(), level);
+				if rest.starts_with(BRACKETS) {
+					let (bracket, after) = rest.split_at(1);
+					self.bracket(node, bracket, from, level, begins);
+					rest = after;
+				} else if rest.starts_with(|c| MARKS.contains(&c) || (!begins && c == '.')) {
+					self.marks(node, &rest[..1], from, level);
+					rest = &rest[1..];
+				} else {
+					let body =
+						&rest[..rest.find(|c| MARKS.contains(&c) || BRACKETS.contains(&c)).unwrap_or(rest.len())];
+					// `word(s)` is one word.
+					self.joined |= lettered;
+					lettered = true;
+					self.word(node, body, from, level, in_phrase);
+					rest = &rest[body.len()..];
+				}
 			}
 			at += word.len() + 1;
 		}
+	}
+
+	/// A bracket at `at` in a text. With `begins` it is the first character of a word.
+	fn bracket(&mut self, node: &Node, bracket: &str, at: usize, level: LevelId, begins: bool) {
+		let Some(sign) = delimiter_for(bracket) else { return };
+		let part = Part::Char(at as u32);
+		if !matches!(bracket, "(" | "[") {
+			self.sign(Kind::CloseGroup, sign, level, node.id, part);
+			self.owed_word = Some((level, node.id, Kind::AfterWord { abbreviation: false, function: false }));
+			return;
+		}
+		if begins {
+			self.push(Kind::BeforeWord { abbreviation: false }, Vec::new(), level, node.id, Part::Extra, "");
+		}
+		self.sign(Kind::OpenGroup, sign, level, node.id, part);
 	}
 
 	/// Marks of punctuation that begin at `at` in a text.
@@ -316,8 +361,9 @@ impl Linearizer {
 		if !joined && !word.starts_with('-') {
 			self.push(Kind::BeforeWord { abbreviation }, Vec::new(), level, node.id, Part::Extra, "");
 		}
-		let letter =
-			word.trim_end_matches('.').len() == 1 && !(word == "a" || (in_phrase && matches!(word, "A" | "I")));
+		let letter = !joined
+			&& word.trim_end_matches('.').len() == 1
+			&& !(word == "a" || (in_phrase && matches!(word, "A" | "I")));
 		// Rule 5.3.2: in an abbreviation two capitalization indicators apply to all the letters after them, up to a sign that is not a letter.
 		let mut cells = Vec::with_capacity(word.len() + 2);
 		let mut rest = word;

@@ -5,7 +5,7 @@
 use crate::{
 	map::Part,
 	sink::Sink,
-	symbols::{OperatorClass, canonical_operator, is_primes, operator_class},
+	symbols::{DEGREE, OperatorClass, RING, canonical_operator, is_primes, operator_class},
 	text::Span,
 	tree::{Node, NodeId, NodeKind, Slot},
 };
@@ -161,6 +161,8 @@ impl Sink<'_> {
 			if digits == 0 {
 				let (kind, label) = if c.is_ascii_alphabetic() {
 					(NodeKind::Identifier(c.to_string()), "letter")
+				} else if DEGREE.starts_with(c) {
+					(NodeKind::Operator(RING.to_string()), "degree sign")
 				} else {
 					(NodeKind::Operator(canonical_operator(&c.to_string()).to_string()), "operator")
 				};
