@@ -67,6 +67,7 @@ The tree records what is written, not what it means. It has eleven kinds of node
 | `Operator` | A sign of operation or comparison, or a delimiter with no partner. |
 | `Group` | An opening delimiter, a body, and a closing delimiter if there is one. |
 | `Fraction` | A numerator, a denominator if there is one yet, and whether it was closed. |
+| `Stack` | One thing over another with no line between them: what is above, what is below if there is anything yet, and whether it was closed. A binomial coefficient is a `Group` in parentheses with only this in it. |
 | `Radical` | An optional index, a radicand, and whether it was closed. |
 | `Scripts` | A base with a subscript, a superscript, or both, and which of them is still open, if one is. An empty base means scripts on the left of the next item in the row. |
 | `Modified` | A base with something directly under it, over it, or both, and which part of it is still open, if one is. |
@@ -138,7 +139,7 @@ Parsing and rendering never fail; they report. A `Diagnostic` has a code, a mess
 |---|---|---|
 | `Incomplete` | Correct so far; something is still to come. | `\frac{1}{`, `x^`, a lone numeric indicator. |
 | `Ambiguous` | The input has more than one reading and one was chosen. | A Nemeth radical sign with no termination indicator yet. |
-| `Unsupported` | Valid notation outside the supported subset, or output that will be read as something else. | `<mtable>`, a Nemeth binomial coefficient, `\oint`; `=` alone in Nemeth, which reads as kappa. |
+| `Unsupported` | Valid notation outside the supported subset, or output that will be read as something else. | `<mtable>`, a Nemeth arrow with a hook, `\cancel`; `=` alone in Nemeth, which reads as kappa. |
 | `Malformed` | The notation's own rules are broken. | A closing parenthesis with nothing to close, a closing indicator at the wrong level. |
 
 Diagnostics come from three places: the parser (things only it can see, such as a misplaced indicator), the shared tree analysis (missing parts and operands), and the renderer (things the target notation cannot write, class `Unsupported`, code `NotRepresentable`; and, from reading back what it wrote, things that will be read as something else, class `Unsupported`, code `ReadOtherwise`: the output is not faithful, and that is the library's shortcoming, not the input's). A renderer that leaves something out always says so.

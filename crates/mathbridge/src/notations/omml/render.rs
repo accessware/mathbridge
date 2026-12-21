@@ -366,8 +366,11 @@ impl Renderer {
 				self.part("e", body, id, height + 1);
 				self.tag("</m:d>", id, Part::Close);
 			}
-			NodeKind::Fraction { numerator, denominator, .. } => {
-				self.tag("<m:f>", id, Part::Open);
+			NodeKind::Fraction { numerator, denominator, .. }
+			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
+				let line = matches!(node.kind, NodeKind::Fraction { .. });
+				let head = if line { "<m:f>" } else { "<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr>" };
+				self.tag(head, id, Part::Open);
 				self.part("num", numerator, id, height + 1);
 				match denominator {
 					Some(denominator) => self.part("den", denominator, id, height + 1),

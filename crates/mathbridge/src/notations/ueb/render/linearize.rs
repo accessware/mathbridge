@@ -226,6 +226,18 @@ impl Linearizer {
 					self.push(Kind::Close, vec![ueb::FRACTION_CLOSE], node.id, Part::Close, label);
 				}
 			}
+			NodeKind::Stack { upper, lower, closed } => {
+				// GTM 14.3.3, and GTM 11.5.3 for a binomial coefficient. The indicator joins the item before it to the one after it (GTM 14.3).
+				match upper.row_items() {
+					Some([only]) if is_item(only) => self.followed(true, |lin| lin.node(only, height + 2)),
+					_ => self.grouped(upper, node.id, Slot::Upper, height),
+				}
+				let items = lower.as_deref().and_then(Node::row_items).unwrap_or_default();
+				let item = items.is_empty() || matches!(items, [only] if is_item(only));
+				let closes = *closed || item || self.unclosed == Unclosed::Close;
+				self.incomplete |= !closed;
+				self.followed(*closed, |lin| lin.script_items(node.id, items, Slot::Lower, closes, height));
+			}
 			NodeKind::Radical { index, radicand, closed } => {
 				self.push(Kind::Open, vec![ueb::RADICAL_OPEN], node.id, Part::Open, "open radical");
 				if let Some(index) = index {
@@ -533,7 +545,7 @@ impl Linearizer {
 		// A base that is several items, or that has scripts these would seem to belong with, is made one item with braille grouping indicators. The GTM does that for what a bar covers (12.1).
 		let merges = match &base.kind {
 			NodeKind::Row(items) => !items.is_empty(),
-			NodeKind::Scripts { sup: None, .. } => true,
+			NodeKind::Scripts { sup: None, .. } | NodeKind::Stack { .. } => true,
 			NodeKind::Scripts { sup: Some(sup), .. } => sup.is_empty_row() || is_primes(sup) || is_degree(sup),
 			// GTM 12.2. A prime is a sign and not an indicator, but after an indicator and its item it would seem to belong to that.
 			NodeKind::Modified { under, over, .. } => {
@@ -612,6 +624,7 @@ pub(super) fn level(slot: Slot) -> (Vec<Cell>, &'static str) {
 	match slot {
 		Slot::Subscript => (vec![ueb::SUBSCRIPT], "subscript indicator"),
 		Slot::Under => (cells(ueb::DIRECTLY_BELOW), "directly below indicator"),
+		Slot::Lower => (vec![ueb::JUXTAPOSED], "vertical juxtaposition indicator"),
 		Slot::Over => (cells(ueb::DIRECTLY_ABOVE), "directly above indicator"),
 		_ => (vec![ueb::SUPERSCRIPT], "superscript indicator"),
 	}
@@ -662,7 +675,11 @@ fn is_item(node: &Node) -> bool {
 		NodeKind::Group { open, close, .. } => {
 			matches!((open.as_str(), close.as_deref()), ("(", Some(")")) | ("[", Some("]")) | ("{", Some("}")))
 		}
-		NodeKind::Row(_) | NodeKind::Scripts { .. } | NodeKind::Modified { .. } | NodeKind::Unknown { .. } => false,
+		NodeKind::Row(_)
+		| NodeKind::Stack { .. }
+		| NodeKind::Scripts { .. }
+		| NodeKind::Modified { .. }
+		| NodeKind::Unknown { .. } => false,
 	}
 }
 

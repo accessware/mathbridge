@@ -283,7 +283,8 @@ impl<'a> Parser<'a> {
 			return;
 		}
 		let start = out.len();
-		let fraction_line = |token: Token| matches!(token.kind, Kind::Char('/' | '\u{2044}'));
+		// `¦` puts one thing over another as `/` does, with no line.
+		let fraction_line = |token: Token| matches!(token.kind, Kind::Char('/' | '\u{2044}' | '\u{00A6}'));
 		if !fraction_line(token) && !self.starts_factor(token, stop, false) {
 			let from = self.sink.mark();
 			let node = self.sign(owner, token);
@@ -306,13 +307,25 @@ impl<'a> Parser<'a> {
 		self.operand(owner, stop, depth, out);
 		while fraction_line(self.peek_past_spaces()) {
 			self.skip_spaces(owner);
-			let mark = self.peek().span;
-			self.fraction(owner, start, mark, stop, depth, out);
+			let Token { kind, span: mark } = self.peek();
+			let line = kind != Kind::Char('\u{00A6}');
+			self.fraction(owner, start, mark, line, stop, depth, out);
 		}
 	}
 
-	/// The fraction line at `mark`, after the items from `start` on, which are what is over it. Fractions go from left to right, so that `a/b/c` has `a/b` over the second line.
-	fn fraction(&mut self, owner: NodeId, start: usize, mark: Span, stop: Stop, depth: usize, out: &mut Vec<Node>) {
+	/// The fraction line at `mark`, after the items from `start` on, which are what is over it. Fractions go from left to right, so that `a/b/c` has `a/b` over the second line. Without `line`, the mark is one that puts nothing between the two.
+	#[allow(clippy::too_many_arguments)]
+	fn fraction(
+		&mut self,
+		owner: NodeId,
+		start: usize,
+		mark: Span,
+		line: bool,
+		stop: Stop,
+		depth: usize,
+		out: &mut Vec<Node>,
+	) {
+		let (first, second) = if line { (Slot::Numerator, Slot::Denominator) } else { (Slot::Upper, Slot::Lower) };
 		// Fractions go to the left, so each line makes the numerator taller: a long run of them stops where the tree would be too tall.
 		let tall = out[start..].iter().any(|item| !self.sink.can_enclose(item, depth, false));
 		if depth >= self.sink.max_depth() || tall {
@@ -325,19 +338,23 @@ impl<'a> Parser<'a> {
 		let (numerator, _) = if numerator.is_empty() {
 			(self.sink.empty_row(mark.start), true)
 		} else {
-			self.part(id, [Part::Open, Part::After(Slot::Numerator)], numerator)
+			self.part(id, [Part::Open, Part::After(first)], numerator)
 		};
-		self.take(mark, id, Part::Before(Slot::Denominator), "fraction line");
+		self.take(mark, id, Part::Before(second), if line { "fraction line" } else { "stack mark" });
 		self.skip_spaces(id);
 		let mut below = Vec::new();
 		self.operand(id, stop, depth + 1, &mut below);
 		let (denominator, closed) = if below.is_empty() {
 			(self.sink.empty_row(self.pos), false)
 		} else {
-			self.part(id, [Part::Before(Slot::Denominator), Part::Close], below)
+			self.part(id, [Part::Before(second), Part::Close], below)
 		};
-		let kind =
-			NodeKind::Fraction { numerator: Box::new(numerator), denominator: Some(Box::new(denominator)), closed };
+		let (above, below) = (Box::new(numerator), Some(Box::new(denominator)));
+		let kind = if line {
+			NodeKind::Fraction { numerator: above, denominator: below, closed }
+		} else {
+			NodeKind::Stack { upper: above, lower: below, closed }
+		};
 		let node = self.sink.node_with(id, kind, Span::new(begin, self.pos));
 		let _ = owner;
 		out.push(self.sink.item(node, depth));
@@ -1220,11 +1237,11 @@ impl<'a> Parser<'a> {
 				return None;
 			}
 			Kind::Char(':') if self.text[..span.start].ends_with(' ') => self.operator(sym::RATIO, span, "operator"),
-			Kind::Char(c @ ('&' | '@' | '\u{00A6}' | '\u{24AE}')) => {
+			Kind::Char(c @ ('&' | '@' | '\u{24AE}')) => {
 				let message = match c {
 					'&' => "an alignment mark is supported only in a root's index",
 					'@' => "a new row is not supported, since matrices are not",
-					_ => "a stack without a fraction line is not supported",
+					_ => "a system of several rows is not supported",
 				};
 				self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
 			}

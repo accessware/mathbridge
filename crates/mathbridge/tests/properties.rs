@@ -50,6 +50,9 @@ const LATEX_PIECES: &[&str] = &[
 	"\\{",
 	"\\}",
 	"\\frac",
+	"\\binom",
+	"\\genfrac{}{}{0pt}{}",
+	"\\genfrac{",
 	"\\sqrt",
 	"\\left",
 	"\\right",
@@ -178,7 +181,7 @@ const UEB_PIECES: &[&str] = &[
 	"^", "^j", " ", "x", "y", "a", "b", "ab", "s9", "sin", "log", ">g", ".a", ".d", ".?", ",.s", "-", "!", "é", "=",
 	" _\\ ", " _\\ ", "^e", "^<", "@:", ".6", ".8", "@j", "^a", "^5", "^56", "@?", "@9", " @9 ", "@8", "@6", "\\",
 	"\\o", " ;\\o ", "\\[", "\\77o", "\\w", "r", "2", "3", "33", " 33 ", "8", "0", " 8", "0 ", "^8", "^0", ",8", ",0",
-	"_8", "_0", ",-", "\",-", "8;x0", "8rate0",
+	"_8", "_0", ",-", "\",-", "8;x0", "8rate0", "]",
 ];
 
 const ASCIIMATH_PIECES: &[&str] = &[
@@ -287,6 +290,7 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"`",
 	"sq",
 	"[1,2],[3,4]",
+	"((n),(k))",
 ];
 
 const MATHML_PIECES: &[&str] = &[
@@ -962,6 +966,37 @@ proptest! {
 	#[test]
 	fn written_and_read_back_is_the_same_tree(tree in tree()) {
 		check_read_back(&tree, &Options::default());
+	}
+
+	/// The same with one thing over another in the tree, in parentheses, other brackets, or none, whatever the two are.
+	#[test]
+	fn one_thing_over_another_is_read_back(
+		upper in row(expr()),
+		lower in row(expr()),
+		around in select(&[Some(("(", ")")), Some(("(", ")")), Some(("[", "]")), None][..]),
+		script in any::<bool>(),
+	) {
+		let mut b = TreeBuilder::new();
+		let (upper, lower) = (into_row(&mut b, &upper), into_row(&mut b, &lower));
+		// AsciiMath has this as a matrix, where a comma begins another column.
+		let comma = |node: &Node| matches!(&node.kind, NodeKind::Operator(op) if op == ",");
+		let columns = upper.iter().chain(&lower).any(comma);
+		let mut node = b.stack(upper, lower);
+		if let Some((open, close)) = around {
+			node = b.group(open, vec![node], close);
+		}
+		if script {
+			let sup = vec![b.number("2")];
+			node = b.scripts(node, SubSup::Sup(sup));
+		}
+		let (before, plus) = (b.identifier("x"), b.operator("+"));
+		let tree = b.row(vec![before, plus, node]);
+		check_read_back(&tree, &Options::default());
+		check_through_others(&tree, &Options::default());
+		let mut found = read_otherwise(&tree, &Options::default());
+		found.retain(|(notation, _)| !matches!(notation, Notation::Nemeth | Notation::Ueb | Notation::UnicodeMath));
+		found.retain(|(notation, _)| !(columns && *notation == Notation::AsciiMath));
+		prop_assert!(found.is_empty(), "{found:?}\n  from {tree}");
 	}
 
 	/// Every writer reads back what it wrote, and reports it if it would be read as something else. That must not hide a mistake in one: it is for trees that only odd input gives, and these are ordinary ones. Each braille code has a test of its own, and so does UnicodeMath, which still reports too many of these.

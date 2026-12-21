@@ -28,7 +28,7 @@ The six among the short inputs are two names for the asterisk, for which the ref
 
 ### Nemeth
 
-Over the 574 code-book examples and 85 further expressions, the two programs write the same braille for 530 of 659. Nineteen of the further expressions are the comma and function-name cases where the code book leaves the spacing or an indicator to judgement (see `docs/limitations.md`); MathCAT writes all of them the same way.
+Over the 577 code-book examples and 85 further expressions, the two programs write the same braille for 533 of 662. Nineteen of the further expressions are the comma and function-name cases where the code book leaves the spacing or an indicator to judgement (see `docs/limitations.md`); MathCAT writes all of them the same way.
 
 One hundred and twenty-four of the 129 differences are code-book examples, and in each the book agrees with this library:
 
@@ -62,8 +62,9 @@ Of the other five, one is a sum that begins with `◊`, after which MathCAT writ
 
 ### UEB
 
-Over the 154 examples from the UEB documents that are written exactly, and 561 further expressions (those of the Nemeth comparison), the two programs write the same braille for 551 of 715, and for 145 of the 154 published examples. The 164 differences are these:
+Over the 154 examples from the UEB documents that are written exactly, and 564 further expressions (those of the Nemeth comparison), the two programs write the same braille for 552 of 718, and for 145 of the 154 published examples. The 166 differences are these:
 
+- Binomial coefficients with more than one item in a part (2), as in `\binom{n+k}{k}`. This library puts grouping indicators around the part, since the vertical juxtaposition indicator joins only the items beside it (GTM 14.3). MathCAT puts none.
 - A degree sign with nothing before it (2), as in `°C`. This library writes the degree sign, as RUEB 3.11.1 does. The MathML has it as a script before the letter, and MathCAT writes a superscript ring.
 - Quotation marks (13). This library writes marks of one cell, as RUEB 7.6.1 does, and of two only where RUEB 7.6.7 and 7.6.8 ask for them. MathCAT writes two. Some of these expressions have an ellipsis or a full stop too.
 - Ellipses (5). This library puts a space on each side. MathCAT puts none.

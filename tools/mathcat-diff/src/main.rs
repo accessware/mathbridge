@@ -576,6 +576,12 @@ mod tests {
 	/// The same for UEB, with one reason for each group of expressions. One is a published example, the chemical equation. Most are judgements, which `docs/limitations.md` explains.
 	const UEB_DIFFERENCES: &[(&str, &[&str])] = &[
 		(
+			"Binomial coefficients with more than one item in a part. mathbridge puts grouping indicators around the \
+			 part, since the vertical juxtaposition indicator joins only the items beside it (GTM 14.3). MathCAT \
+			 puts none.",
+			&[r"\binom{n+k}{k}", r"\binom{g_j}{a_j}"],
+		),
+		(
 			"A degree sign with nothing before it. mathbridge writes the degree sign, as RUEB 3.11.1 does for \
 			 `°C`. The MathML has it as a script before the letter, and MathCAT writes a superscript ring.",
 			&[r"{}^\circ C", r"{}^\circ F"],

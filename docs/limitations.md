@@ -23,7 +23,8 @@ Not supported in any notation:
 - In UEB, a hat upside down, an arc under an expression or curving up, and horizontal braces and brackets. The GTM has no signs for them. They are reported and left out, and what they are over or under is kept.
 - Large operators other than the six, and integral signs other than the three, in `docs/coverage.md`, such as `∯` and `⨁`.
 - In Nemeth, a bar, an arrow, or a tilde directly over or under a sign of comparison, other than those that make `≤ ≥ ⊆ ⊇ ≅ ≦ ≧ ≲ ≳ ⫅ ⫆`, and a bar over or under `∪ ∩ ∧ ∨`. They make a new sign of comparison with it (Rules 20.4, 20.5, and 21.9). The writer writes a modifier and says that it is not right.
-- Binomial coefficients, and signs printed one on another (Rules 15.6 and 15.9).
+- In Nemeth, one thing over another with no line between them and no parentheses around them, as in `\genfrac{}{}{0pt}{}{a}{b}`. Rule 15.6 is only about binomial coefficients. The writer puts the second directly under the first and says that it is not right.
+- Signs printed one on another (Rule 15.9).
 - `\prescript` and `\sideset` in LaTeX. Left scripts are read and written as `{}_a^b x`.
 - Matrices, tables, aligned equations, and every spatial arrangement.
 - Typefaces other than bold, double-struck, script, Fraktur, and sans serif: italic as a distinction (Rule 7.4.3 and RUEB 9.1.1 leave it out, and so does the library), monospace, and two at once, such as bold Fraktur. Greek letters only in bold. Numerals only in bold, double-struck, and sans-serif type, which are all that Unicode has digits for (so not the script numeral of Example 7-8), and only all in one: a numeral with digits in two typefaces (Example 7-11) is read as two numerals. A UEB symbol indicator before a numeral of more than one digit sets only the first, and is reported. Words and expressions in a typeface (7-13 to 7-23), which take other indicators.

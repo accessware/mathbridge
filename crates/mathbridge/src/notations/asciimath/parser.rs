@@ -873,10 +873,11 @@ impl<'a> Parser<'a> {
 		self.sink.diag(DiagnosticCode::NestingTooDeep, span, message);
 	}
 
-	/// What brackets enclose, up to the right bracket. Says so if AsciiMath prints it as a matrix.
-	fn inside(&mut self, owner: NodeId, open: Span, depth: usize) -> (Vec<Node>, bool) {
+	/// What brackets enclose, up to the right bracket. Says so if AsciiMath prints it as a matrix. One of two rows with one entry in each is one thing over another, if the right bracket is `stacks`.
+	fn inside(&mut self, owner: NodeId, open: Span, depth: usize, stacks: Option<Symbol>) -> (Vec<Node>, bool) {
+		let from = self.sink.mark();
 		let outer = self.apart.remove(&owner);
-		let items = self.row(owner, Stop { close: true, bar: false }, depth + 1);
+		let mut items = self.row(owner, Stop { close: true, bar: false }, depth + 1);
 		let apart = self.apart.remove(&owner);
 		if outer {
 			self.apart.insert(owner);
@@ -888,12 +889,61 @@ impl<'a> Parser<'a> {
 		};
 		let matrices = &self.matrices;
 		let is_matrix = kind != Kind::End && !apart && are_rows(&items, close, &|node| matrices.contains(&node.id));
+		if is_matrix && stacks.is_some_and(|close| kind == Kind::Symbol(close)) && self.is_stack(&items) {
+			if stacks != Some(Symbol::CloseInvisible) {
+				let message = "read as one thing over another in parentheses, as in a binomial coefficient";
+				self.sink.diag_full(
+					Diagnostic::new(DiagnosticCode::AmbiguousSymbol, open.cover(span), message)
+						.with_alternatives(&["a column vector, which is not supported"]),
+				);
+			}
+			let (lower, comma, upper) = (items.pop(), items.pop(), items.pop());
+			let stack =
+				upper.zip(comma).zip(lower).map(|((upper, comma), lower)| self.stack(from, upper, &comma, lower));
+			return (stack.into_iter().collect(), true);
+		}
 		if is_matrix {
 			let message = "AsciiMath prints this as a matrix, which is not supported; it was read as the brackets and the \
 			               commas that it is written with";
 			self.sink.diag(DiagnosticCode::UnsupportedConstruct, open.cover(span), message);
 		}
 		(items, is_matrix)
+	}
+
+	/// True if `items`, which are the rows of a matrix, are two with one entry in each.
+	fn is_stack(&self, items: &[Node]) -> bool {
+		let one = |row: &Node| match &row.kind {
+			NodeKind::Group { body, .. } => {
+				let text = self.sink.text(self.sink.span(row.id));
+				let comma = |item: &Node| matches!(&item.kind, NodeKind::Operator(op) if op == sym::COMMA);
+				text.starts_with(['(', '['])
+					&& text.ends_with([')', ']'])
+					&& !body.row_items().is_some_and(|items| items.iter().any(comma))
+			}
+			_ => false,
+		};
+		matches!(items, [upper, _, lower] if one(upper) && one(lower))
+	}
+
+	/// The groups `upper` and `lower`, with a comma between them, as one over the other. The brackets and the comma are then part of that.
+	fn stack(&mut self, from: usize, upper: Node, comma: &Node, lower: Node) -> Node {
+		let id = self.sink.fresh();
+		let span = Span::new(self.sink.span(upper.id).start, self.sink.span(lower.id).end);
+		let comma = self.sink.span(comma.id);
+		self.sink.claim(from, comma, id, Part::Extra, "comma");
+		let mut row = |group: Node, [before, after]: [Part; 2]| {
+			let span = self.sink.span(group.id);
+			self.sink.claim(from, Span::new(span.start, span.start + 1), id, before, "left bracket");
+			self.sink.claim(from, Span::new(span.end - 1, span.end), id, after, "right bracket");
+			self.sink.reassign(from, group.id, id);
+			match group.kind {
+				NodeKind::Group { body, .. } => body,
+				kind => Box::new(Node { id: group.id, kind }),
+			}
+		};
+		let upper = row(upper, [Part::Before(Slot::Upper), Part::After(Slot::Upper)]);
+		let lower = Some(row(lower, [Part::Before(Slot::Lower), Part::Close]));
+		self.sink.node_with(id, NodeKind::Stack { upper, lower, closed: true }, span)
 	}
 
 	/// The sign for a right bracket that closes a visible one, if the tree has it.
@@ -909,7 +959,8 @@ impl<'a> Parser<'a> {
 		let id = self.sink.fresh();
 		self.take(open_span, id, Part::Open, "left bracket");
 		let start = self.pos;
-		let (items, is_matrix) = self.inside(id, open_span, depth);
+		let stacks = (open == "(").then_some(Symbol::Close(")"));
+		let (items, is_matrix) = self.inside(id, open_span, depth, stacks);
 		let Token { kind, span } = self.peek();
 		let close = Self::right_bracket(kind).map(str::to_string);
 		let end = self.pos;
@@ -930,7 +981,8 @@ impl<'a> Parser<'a> {
 	fn enclosed(&mut self, owner: NodeId, symbol: Symbol, open: Span, depth: usize) -> Last {
 		let mut all = Vec::new();
 		self.take(open, owner, Part::Extra, "left bracket");
-		let (items, _) = self.inside(owner, open, depth);
+		let stacks = (symbol == Symbol::OpenInvisible).then_some(Symbol::CloseInvisible);
+		let (items, _) = self.inside(owner, open, depth, stacks);
 		self.apart.insert(owner);
 		all.extend(items);
 		let Token { kind, span } = self.peek();
@@ -1019,7 +1071,7 @@ impl<'a> Parser<'a> {
 		}
 		self.take(span, id, open, "left bracket");
 		let start = self.pos;
-		let (mut items, _) = self.inside(id, span, depth);
+		let (mut items, _) = self.inside(id, span, depth, None);
 		let Token { kind, span } = self.peek();
 		if let Kind::Symbol(Symbol::RightSign(sign)) = kind {
 			let node = self.operator(sign, span, "right bracket");

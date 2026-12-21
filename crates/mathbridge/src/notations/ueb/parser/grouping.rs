@@ -84,7 +84,7 @@ impl Parser<'_> {
 		let content = self.here();
 		self.open.push(if sign.print == sym::OPEN_ANGLE { Open::Angle } else { Open::Bracket });
 		let items = self.row(row, depth + 1);
-		let body = Box::new(self.sink.node_with(row, NodeKind::Row(items), Span::new(content, self.here())));
+		let mut body = Box::new(self.sink.node_with(row, NodeKind::Row(items), Span::new(content, self.here())));
 		// What is open is still open here, for the closing angle bracket, which closes only one.
 		let found = self.close_at(self.pos);
 		self.open.pop();
@@ -96,6 +96,7 @@ impl Parser<'_> {
 			}
 			_ => None,
 		};
+		body.close_only_stack(close.is_some());
 		let kind = NodeKind::Group { open: sign.print.to_string(), body, close };
 		self.sink.node_with(id, kind, Span::new(start, self.here()))
 	}
@@ -177,8 +178,9 @@ impl Parser<'_> {
 		self.indicators(owner);
 		let modifies = self.modifies_at(self.pos);
 		let degree = self.matches(self.pos, ueb::DEGREE.braille);
-		let applies =
-			modifies || degree || [ueb::SUBSCRIPT, ueb::SUPERSCRIPT, ueb::PRIME].iter().any(|&c| self.at(self.pos, c));
+		let applies = modifies
+			|| degree
+			|| [ueb::SUBSCRIPT, ueb::SUPERSCRIPT, ueb::JUXTAPOSED, ueb::PRIME].iter().any(|&c| self.at(self.pos, c));
 		if applies && inside.len() != 1 {
 			let row = self.sink.node(NodeKind::Row(inside), span);
 			self.sealed = Some(row.id);
@@ -188,6 +190,8 @@ impl Parser<'_> {
 				self.modifier(items, false, depth);
 			} else if self.at(self.pos, ueb::PRIME) {
 				self.prime(items, false, depth);
+			} else if self.at(self.pos, ueb::JUXTAPOSED) {
+				self.stack(items, false, depth);
 			} else if degree {
 				self.degree(items, false, depth);
 			} else {

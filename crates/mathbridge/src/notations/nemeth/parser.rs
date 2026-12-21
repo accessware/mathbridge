@@ -216,6 +216,10 @@ enum FrameKind {
 		mixed: bool,
 		numerator: Option<Node>,
 	},
+	/// Collecting the lower part of a binomial coefficient, up to the parenthesis that closes the group it is in (Rule 15.6).
+	Stack {
+		upper: Node,
+	},
 	/// Collecting the index, after the index-of-radical indicator.
 	RadicalIndex {
 		order: usize,
@@ -1009,7 +1013,10 @@ impl<'a> Parser<'a> {
 		closed: bool,
 	) -> Node {
 		let content_end = content_end.max(frame.content_start);
-		let row = self.sink.node(NodeKind::Row(frame.items), Span::new(frame.content_start, content_end));
+		let mut row = self.sink.node(NodeKind::Row(frame.items), Span::new(frame.content_start, content_end));
+		if matches!(frame.kind, FrameKind::Group { .. }) {
+			row.close_only_stack(closed);
+		}
 		let kind = match frame.kind {
 			FrameKind::Root => return row,
 			FrameKind::Modifier(reading) => {
@@ -1030,6 +1037,9 @@ impl<'a> Parser<'a> {
 			}
 			FrameKind::Fraction { numerator: Some(numerator), .. } => {
 				NodeKind::Fraction { numerator: Box::new(numerator), denominator: Some(Box::new(row)), closed }
+			}
+			FrameKind::Stack { upper } => {
+				NodeKind::Stack { upper: Box::new(upper), lower: Some(Box::new(row)), closed }
 			}
 			FrameKind::RadicalIndex { .. } => {
 				let radicand = self.sink.empty_row(content_end);

@@ -714,6 +714,10 @@ impl<'a> Parser<'a> {
 						return Piece::One(self.unknown(span, DiagnosticCode::UnexpectedToken, message));
 					}
 					Some(CommandKind::Fraction) => return Piece::One(self.fraction(span, stop, depth)),
+					Some(CommandKind::Binomial) => {
+						return Piece::One(self.stack(span, span, Some(("(", ")")), stop, depth));
+					}
+					Some(CommandKind::GeneralFraction) => return Piece::One(self.general_fraction(span, stop, depth)),
 					Some(CommandKind::Modulus) => return Piece::One(self.modulus(span, stop, depth)),
 					Some(CommandKind::Root) => return Piece::One(self.root(span, stop, depth)),
 					Some(CommandKind::Not) => return Piece::One(self.negation(span)),
@@ -1336,23 +1340,108 @@ impl<'a> Parser<'a> {
 				"this is nested too deeply to be read".to_string(),
 			);
 		}
+		self.fraction_after(command, stop, depth)
+	}
+
+	/// A fraction whose two arguments come after `head`.
+	fn fraction_after(&mut self, head: Span, stop: Stop, depth: usize) -> Node {
 		let id = self.sink.fresh();
-		self.sink.seg(command, id, Part::Open, "fraction command");
-		self.pos = command.end;
-		let first = self.argument(id, Part::Before(Slot::Numerator), Part::After(Slot::Numerator), stop, depth);
-		let (numerator, denominator, closed) = match first {
-			None => (self.sink.empty_row(self.pos), None, false),
-			Some((numerator, false)) => (numerator, None, false),
-			Some((numerator, true)) => {
-				match self.argument(id, Part::Before(Slot::Denominator), Part::Close, stop, depth) {
-					None => (numerator, None, false),
-					Some((denominator, closed)) => (numerator, Some(denominator), closed),
-				}
-			}
-		};
+		self.sink.seg(head, id, Part::Open, "fraction command");
+		self.pos = head.end;
+		let (numerator, denominator, closed) =
+			self.two_arguments(id, [Slot::Numerator, Slot::Denominator], stop, depth);
 		let kind =
 			NodeKind::Fraction { numerator: Box::new(numerator), denominator: denominator.map(Box::new), closed };
-		self.sink.node_with(id, kind, Span::new(command.start, self.pos))
+		self.sink.node_with(id, kind, Span::new(head.start, self.pos))
+	}
+
+	/// Two arguments, for the parts `first` and `second` of `id`, and whether the second is finished.
+	fn two_arguments(
+		&mut self,
+		id: NodeId,
+		[first, second]: [Slot; 2],
+		stop: Stop,
+		depth: usize,
+	) -> (Node, Option<Node>, bool) {
+		match self.argument(id, Part::Before(first), Part::After(first), stop, depth) {
+			None => (self.sink.empty_row(self.pos), None, false),
+			Some((above, false)) => (above, None, false),
+			Some((above, true)) => match self.argument(id, Part::Before(second), Part::Close, stop, depth) {
+				None => (above, None, false),
+				Some((below, closed)) => (above, Some(below), closed),
+			},
+		}
+	}
+
+	/// The two arguments after `head`, which begins with `command`, one over the other with no line, in `delimiters` if there are any.
+	fn stack(&mut self, command: Span, head: Span, delimiters: Option<(&str, &str)>, stop: Stop, depth: usize) -> Node {
+		// The delimiters are a construct of their own.
+		let inner = depth + usize::from(delimiters.is_some());
+		if inner >= self.sink.max_depth() {
+			let message = "this is nested too deeply to be read".to_string();
+			return self.unknown(command, DiagnosticCode::NestingTooDeep, message);
+		}
+		let (outer, id) = (self.sink.fresh(), self.sink.fresh());
+		let owner = if delimiters.is_some() { outer } else { id };
+		self.sink.seg(head, owner, Part::Open, "command for one over another");
+		self.pos = head.end;
+		let (upper, lower, closed) = self.two_arguments(id, [Slot::Upper, Slot::Lower], stop, inner);
+		let kind = NodeKind::Stack { upper: Box::new(upper), lower: lower.map(Box::new), closed };
+		let start = if delimiters.is_some() { head.end } else { head.start };
+		let node = self.sink.node_with(id, kind, Span::new(start, self.pos));
+		let Some((open, close)) = delimiters else { return node };
+		let body = self.sink.node(NodeKind::Row(vec![node]), Span::new(head.end, self.pos));
+		let close = closed.then(|| close.to_string());
+		let kind = NodeKind::Group { open: open.to_string(), body: Box::new(body), close };
+		self.sink.node_with(outer, kind, Span::new(command.start, self.pos))
+	}
+
+	/// `\genfrac{(}{)}{0pt}{}{a}{b}`: the delimiters, how thick the line is, and the size, and then what is above and below. With a line of no thickness there is none, and with no thickness given it is an ordinary one.
+	fn general_fraction(&mut self, command: Span, stop: Stop, depth: usize) -> Node {
+		let text = self.text;
+		let mut end = command.end;
+		let mut settings = [""; 4];
+		for setting in &mut settings {
+			let rest = text[end..].trim_start();
+			let from = text.len() - rest.len();
+			let inside = rest.strip_prefix('{').and_then(|inside| {
+				let close = inside.char_indices().find(|&(i, c)| c == '}' && !inside[..i].ends_with('\\'))?.0;
+				Some(&inside[..close])
+			});
+			let Some(inside) = inside else {
+				let (code, message) = if rest.is_empty() || (rest.starts_with('{') && !rest.contains('}')) {
+					(DiagnosticCode::PartialToken, "\\genfrac has six arguments, which have not all come yet")
+				} else {
+					(
+						DiagnosticCode::UnsupportedConstruct,
+						"the first four arguments of \\genfrac are read only in braces",
+					)
+				};
+				return self.unknown(command, code, message.to_string());
+			};
+			*setting = inside.trim();
+			end = from + inside.len() + 2;
+		}
+		let head = Span::new(command.start, end);
+		let delimiters = match (settings[0], settings[1]) {
+			("" | ".", "" | ".") => Some(None),
+			("(", ")") => Some(Some(("(", ")"))),
+			("[", "]") => Some(Some(("[", "]"))),
+			("\\{", "\\}") => Some(Some(("{", "}"))),
+			_ => None,
+		};
+		let no_line = settings[2].trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse::<f64>() == Ok(0.0);
+		match delimiters {
+			Some(delimiters) if no_line => self.stack(command, head, delimiters, stop, depth),
+			Some(None) if settings[2].is_empty() && depth < self.sink.max_depth() => {
+				self.fraction_after(head, stop, depth)
+			}
+			_ => {
+				let message = "\\genfrac is read only with no line, in parentheses, brackets, braces, or nothing, or as an \
+				               ordinary fraction";
+				self.unknown(command, DiagnosticCode::UnsupportedConstruct, message.to_string())
+			}
+		}
 	}
 
 	fn modified(&mut self, from: usize, base: Node, place: Slot, row: Node, open: Option<Slot>, span: Span) -> Node {

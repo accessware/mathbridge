@@ -79,6 +79,8 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\left`, `\right` | A pair: `\left` begins a group that only its own `\right` closes, and a bracket inside pairs with another or with none, as in TeX. `.` is a delimiter that prints nothing, which the tree keeps as `""`: `\left\{ x \right.` is a brace closed by nothing. `\left. x^2 \right|_0^1` is `x^2` and a bar that carries the scripts, as without `\left.`. A `\right` with no `\left` sizes the delimiter after it. The writer uses them only where a delimiter prints nothing or something left open inside would take the closing one. |
 | `{ ... }` | Invisible grouping. It is kept only where it changes what a script attaches to. |
 | `\frac{}{}`, `\dfrac`, `\tfrac` | A fraction. The size variants are read as `\frac`. |
+| `\binom{}{}`, `\dbinom`, `\tbinom` | A binomial coefficient: a pair of parentheses with one thing over another in it. |
+| `\genfrac` | One thing over another with no line, if the thickness is zero, in parentheses, brackets, braces, or nothing. With no thickness and no delimiters it is a fraction. Any other is `unsupported`. |
 | `\sqrt{}`, `\sqrt[]{}` | A radical. |
 | `^`, `_` | Scripts. With nothing before them, as in `{}^{14}C`, they are left scripts of what comes next. |
 | `°`, `\degree` | A degree: `^\circ`, as it is written in TeX. After a sign of operation or comparison, as in `1+°C`, it is on nothing. |
@@ -133,6 +135,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `norm(x)` | Double vertical bars. |
 | `"___"` | A blank to be filled in: low lines in text, of any number. Outside text `_` begins a subscript. |
 | `a/b`, `frac(a)(b)` | A fraction. |
+| `((n),(k))`, `{:(n),(k):}` | A matrix of two rows with one entry in each: one thing over another, in parentheses or in nothing. In parentheses it is reported as `ambiguous`, since it may be a column vector. |
 | `sqrt x`, `root(3)(x)` | Radicals. |
 | `^`, `_`, `'` | Scripts and primes. A minus sign straight after `^`, `_`, or `/` goes with what follows it (`x^-1`). |
 | `°` | A degree: a ring in a superscript, which is written `^@`. After a sign of operation or comparison it is on nothing. |
@@ -166,6 +169,7 @@ UnicodeMath is the linear format of Word's equation editor, the text that is typ
 |---|---|
 | Letters and digits side by side | One operand. A space ends one, and is not printed. |
 | `a/b`, `⁄` | A fraction of the operands on each side. Brackets that are all there is of a part are not printed; two pairs leave one. Fractions go from left to right: `a/b/c` has `a/b` over the second line. |
+| `a¦b`, `\atop` | One thing over another with no line. `(n¦k)` is a binomial coefficient. |
 | `\/` | A solidus that is not a fraction line. |
 | `_`, `^` | Scripts. A script is an operand or what brackets hold; scripts go from right to left, so `a^b^c` is a to the b to the c. `a^b_c` is the same as `a_c^b`. A `,` or `.` with a letter or a digit after it belongs to a subscript, as in `a_i,j`. |
 | `_2^4 He`, `(_2^4)He` | Scripts on the left. |
@@ -212,7 +216,7 @@ Office Math, or OMML, is the XML in which Word keeps an equation: section 22.1 o
 | `<m:scr>` | Letters in double-struck, script, Fraktur, or sans-serif type. With bold as well, the bold is left out and reported; `monospace` is reported, and the letters read as plain. |
 | `<m:nor/>` | Words. |
 | `<m:lit/>` | The characters do not join a numeral or a name. |
-| `<m:f>` | A fraction, and with the type `lin` two things with a solidus between them. |
+| `<m:f>` | A fraction, with the type `noBar` one thing over another with no line, and with the type `lin` two things with a solidus between them. |
 | `<m:rad>` | A radical. It is a square root if the degree is hidden or not there. |
 | `<m:sSup>`, `<m:sSub>`, `<m:sSubSup>`, `<m:sPre>` | Scripts, on the right and on the left. |
 | `<m:nary>` | A large operator with its scripts or limits, and then what it applies to. Where the limits go, if it is not said, is beside an integral and over and under the rest. |
@@ -223,7 +227,7 @@ Office Math, or OMML, is the XML in which Word keeps an equation: section 22.1 o
 
 An element of Word's own in a formula is passed over if it marks a place (a bookmark or a comment). An insertion that is being tracked is read, and a deletion is left out and reported. Properties that only concern looks, such as fonts and alignment, are passed over silently.
 
-Kept and reported as unsupported: matrices, arrays of equations, boxes with lines, phantoms, and fractions with a slanted line or no line.
+Kept and reported as unsupported: matrices, arrays of equations, boxes with lines, phantoms, and fractions with a slanted line.
 
 ### Written
 
@@ -246,7 +250,7 @@ The structures above, with nothing about fonts. A part that is missing is an emp
 | `′`, `″`, `‴`, in `<mo>` | Primes: one, two, or three. After something, they are a superscript on it, as `<msup>` would make them. |
 | `〈 〉` and `〈 〉`, in `<mo>` | The angle brackets `⟨ ⟩`. Converters write these older ones, which Unicode has since told apart from those of mathematics. |
 | `°`, in `<mo>` or `<mi>`, and `º`, which converters use for it | A degree: a ring in a superscript on what is before it, as `<msup>` with `∘` is, or on nothing, also inside brackets. On its own, as a script, it is the ring. |
-| `<mfrac>` | A fraction. With `linethickness="0"` or `bevelled="true"` it is not a fraction with a horizontal line and is reported as unsupported. |
+| `<mfrac>` | A fraction. With `linethickness="0"` it is one thing over another with no line. With `bevelled="true"` it has a slanted line and is reported as unsupported. |
 | `<msqrt>`, `<mroot>` | A radical. |
 | `<msub>`, `<msup>`, `<msubsup>` | Scripts. |
 | `<mmultiscripts>`, with `<mprescripts/>` and `<none/>` | Scripts on either side. Several pairs on one side are scripts that are not simultaneous. A script that is an empty row is not there. |
@@ -321,6 +325,7 @@ The section given for each example is the section of the book it appears under, 
 | 15.2.2, 15.2.3 | The contracted form for a bar over or under one letter or digit, with scripts and primes after it, and inside a numeral. | 15-9 to 15-16, 15-18, 15-20 to 15-22, 15-24 to 15-31, 15-33, 3-99, 6-48, 8-15, 23-41 |
 | 15.3, 15.4 | Modifiers of the second and the third order; what is under before what is over. | 15-34 to 15-38 |
 | 15.5 | Two and three bars as one modifier. | 15-39 to 15-42 |
+| 15.6 | Binomial coefficients: the directly-under indicator between the two parts, in parentheses, at the level of the parentheses. | 15-43, 15-44, 19-38 |
 | 15.7 | The level of a modified expression in a script, stated again before the multipurpose indicator, and left as it was by the termination indicator. | 15-45, 15-46, 15-47 |
 | 15.11 and after | Arcs, arrows, carets, dots, and a question mark as modifiers; an arrow that is itself modified, uncontracted. | 15-53 to 15-59, 15-66, 15-70, 15-72, 15-80, 15-81, 17-61, 21-10; 15-71 and 15-82 to 15-84 (signs on their own, tested separately) |
 | 15.13.1 | Bars and dots over the digits of a decimal that recur. | 15-67 to 15-69, 15-75 to 15-78 |
@@ -387,7 +392,6 @@ These are in the book and outside the subset. The library recognises them well e
 |---|---|---|---|
 | A diagonal fraction line inside fraction indicators | 13.2.2 | Read as a horizontal line; `unsupported`, saying that the difference is not kept. | 13-6, 13-7, 13-9, 13-19, 13-21, 13-26 |
 | A script that may be a left script of what follows, or a later script of what came before | 14.5.2, 14.11.2, 24.1.d | Read as a left script; `ambiguous` | 14-34, 14-35, 14-103, 14-104, 14-105, 24-7, 24-8 |
-| Binomial coefficients | 15.6 | `unsupported` | 15-43, 15-44, 19-38 |
 | Arrows and lines with a dot at an end, over an expression | 15.11 | `unsupported` | 15-60, 15-61, 15-63, 15-64, 15-65 |
 | A letter used as a digit, and other braille that resembles supported braille | 3.6, and others | `unsupported`, and never `malformed` | 24-4 |
 | Other arrows: curved, bold, short, long, or with other heads | 22 | `unsupported` | 22-1, 22-2, 22-3, 22-17, 22-18, 22-22, 22-24 to 22-28, 22-31, 22-45, 22-50 |
@@ -458,6 +462,7 @@ Each example is written exactly as the document has it, and read back exactly, u
 | GTM 12.2 | Grouping indicators that show which of two indicators on one item applies first. | 2 |
 | GTM 11, 11.5.2 | The integral sign, unspaced, with its limits as a subscript and a superscript, and infinity. The closed integral `∮` of the GTM 11 list, which is no contraction and takes no grade 1 indicator. | 1 in GTM 1.7.3, 1 in 1.7.9, 1 in 3.1.3, and 2 read only |
 | GTM 13.3, 14.3.3, 3 | Arrows with half barbs (`⇀ ↽`), one over another with the vertical juxtaposition indicator (`⇋` is the GTM's example), with a straight tip at the tail (`↤`), and negated as the signs of GTM 3 are, as `∄` is. | Tested in `tests/regressions.rs` |
+| GTM 11.5.3, 14.3, 14.3.3 | Binomial coefficients, and one thing over another with nothing around it: the vertical juxtaposition indicator, with grouping indicators around more than one item on either side. | Tested in `tests/regressions.rs` |
 | GTM 14.3.1 | Signs of operation, letters, and numerals in a circle: the circle, the indicator for what it encloses, what it encloses, and the shape terminator before anything but a space. The circled plus is the GTM's; the others are put together the same way. | 1, and 1 spaced for clarity, read only |
 | GTM 11.3, 11.5.1, RUEB 2.6.3, 3.15 | Primes. | 2 read only |
 | RUEB 8.4, GTM 16.2 | Capitals: an indicator for one letter, and a word indicator for several side by side unless a script or a lower-case letter follows. | Through others |
@@ -475,7 +480,7 @@ Braille that lacks a grade 1 indicator it needs is read as mathematics, and repo
 
 | Tests | What they establish |
 |---|---|
-| `tests/nemeth_spec.rs` with `tests/support/code_book.rs` | Nemeth output and input agree with 544 rows from the code book, in both directions: 524 examples, some of them in parts. Eighteen more, each a sign on its own, do too, and 65 that are outside the subset or have more than one reading are reported the intended way. |
+| `tests/nemeth_spec.rs` with `tests/support/code_book.rs` | Nemeth output and input agree with 547 rows from the code book, in both directions: 527 examples, some of them in parts. Eighteen more, each a sign on its own, do too, and 62 that are outside the subset or have more than one reading are reported the intended way. |
 | `tests/ueb_spec.rs` with `tests/support/ueb_book.rs` | UEB output and input agree with 154 published examples in both directions. A test of its own checks the typefaces that the documents have no examples of. Three more do too, and are reported as having a second reading. Thirty-seven, whose grade 1 indicators or spaces are placed in some other way or whose function names are contracted as GTM 9 (2014) has them, are read the same. Ten in grade 1 already and nine signs with nothing after them are read as they should be, and 16 outside the subset are reported. That is 229 rows in all. |
 | `tests/asciimath_spec.rs` | The tables, examples, special cases, and grammar of the AsciiMath site are read as they say, and so are the rules found by reading the reference implementation. The comparison with that program's output, described in `docs/comparisons.md`, is not among the tests. |
 | `tests/omml_spec.rs` | Examples from ECMA-376, section 22.1, and its defaults, are read as they say; what is outside the subset is kept and reported; and the XML written for each structure is the intended one. |

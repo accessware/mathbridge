@@ -165,6 +165,30 @@ impl Renderer {
 		self.w.diag(DiagnosticCode::NotRepresentable, node.id, message);
 	}
 
+	/// The two arguments of a command for a fraction or for one thing over another, which are the parts `first` and `second` of `id`.
+	fn two_arguments(
+		&mut self,
+		id: NodeId,
+		[first, second]: [Slot; 2],
+		above: &Node,
+		below: Option<&Node>,
+		closed: bool,
+		height: usize,
+	) {
+		self.put("{", id, Part::Before(first), "left brace");
+		self.items(above, height + 1);
+		// With nothing after it, this brace can be left out, and has to be if it would close something in what is above.
+		let now = below.is_some() || !above.ends_open();
+		self.put_if(now, "}", id, Part::After(first), "right brace");
+		if below.is_some() || self.close_unclosed {
+			self.put("{", id, Part::Before(second), "left brace");
+			if let Some(below) = below {
+				self.items(below, height + 1);
+			}
+			self.put_if(closed, "}", id, Part::Close, "right brace");
+		}
+	}
+
 	fn items(&mut self, row: &Node, height: usize) {
 		match row.row_items() {
 			Some(items) => self.row(items, height + 1),
@@ -321,6 +345,16 @@ impl Renderer {
 					self.put("}", node.id, Part::Close, "right brace");
 					return;
 				}
+				let stack = body.only_stack().filter(|stack| close.is_some() != stack.ends_open());
+				if open == "("
+					&& close.as_deref().is_none_or(|close| close == ")")
+					&& let Some(Node { id, kind: NodeKind::Stack { upper, lower, closed } }) = stack
+				{
+					self.put("\\binom", node.id, Part::Open, "command for one over another");
+					let slots = [Slot::Upper, Slot::Lower];
+					self.two_arguments(*id, slots, upper, lower.as_deref(), *closed, height + 2);
+					return;
+				}
 				if sized {
 					let side = |sign: &str| match sign {
 						"" => Some("."),
@@ -371,18 +405,14 @@ impl Renderer {
 			}
 			NodeKind::Fraction { numerator, denominator, closed } => {
 				self.put("\\frac", node.id, Part::Open, "fraction command");
-				self.put("{", node.id, Part::Before(Slot::Numerator), "left brace");
-				self.items(numerator, height + 1);
-				// With nothing after it, this brace can be left out, and has to be if it would close something in the numerator.
-				let now = denominator.is_some() || !numerator.ends_open();
-				self.put_if(now, "}", node.id, Part::After(Slot::Numerator), "right brace");
-				if denominator.is_some() || self.close_unclosed {
-					self.put("{", node.id, Part::Before(Slot::Denominator), "left brace");
-					if let Some(denominator) = denominator {
-						self.items(denominator, height + 1);
-					}
-					self.put_if(*closed, "}", node.id, Part::Close, "right brace");
-				}
+				let slots = [Slot::Numerator, Slot::Denominator];
+				self.two_arguments(node.id, slots, numerator, denominator.as_deref(), *closed, height);
+			}
+			NodeKind::Stack { upper, lower, closed } => {
+				let command = "\\genfrac{}{}{0pt}{}";
+				self.put(command, node.id, Part::Open, "command for one over another");
+				let slots = [Slot::Upper, Slot::Lower];
+				self.two_arguments(node.id, slots, upper, lower.as_deref(), *closed, height);
 			}
 			NodeKind::Radical { index, radicand, closed } => {
 				self.put("\\sqrt", node.id, Part::Open, "root command");

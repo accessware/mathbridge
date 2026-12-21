@@ -404,12 +404,14 @@ impl<'a> Parser<'a> {
 						"this is nested too deeply to be read".to_string(),
 					);
 				}
+				let mut stacked = false;
 				if local == "mfrac" {
-					// Without its line, or with a slanted one, `<mfrac>` is different notation.
+					// Without its line `<mfrac>` is one thing over another, and with a slanted one it is different notation.
 					let no_line = xml::attribute(attributes, "linethickness").is_some_and(is_zero_length);
 					let bevelled = xml::attribute(attributes, "bevelled").is_some_and(|v| v.trim() == "true");
-					if no_line || bevelled {
-						let message = "an <mfrac> without a horizontal line is not supported".to_string();
+					stacked = no_line && !bevelled;
+					if bevelled {
+						let message = "an <mfrac> with a slanted line is not supported".to_string();
 						return self.skip_element(DiagnosticCode::UnsupportedConstruct, message);
 					}
 				}
@@ -421,7 +423,14 @@ impl<'a> Parser<'a> {
 				let has_flag = matches!(local, "mfrac" | "msqrt" | "mroot");
 				let closed = self.end(end, id, Part::Close, start, name, !has_flag);
 				let span = Span::new(start.start, self.offset());
-				let node = self.layout(local, from, id, arguments, closed, start, span, depth);
+				let node = match self.layout(local, from, id, arguments, closed, start, span, depth) {
+					Node { id, kind: NodeKind::Fraction { numerator: upper, denominator: lower, closed } }
+						if stacked =>
+					{
+						Node { id, kind: NodeKind::Stack { upper, lower, closed } }
+					}
+					node => node,
+				};
 				Argument { items: vec![node], span, divides: false }
 			}
 			"none" | "mprescripts" if self.open.last().is_some_and(|open| xml::local_name(open) == "mmultiscripts") => {

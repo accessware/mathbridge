@@ -88,7 +88,8 @@ impl Quotes<'_, '_> {
 				*op = settled;
 			}
 			NodeKind::Group { body, .. } => self.visit(body),
-			NodeKind::Fraction { numerator, denominator, .. } => {
+			NodeKind::Fraction { numerator, denominator, .. }
+			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 				self.visit(numerator);
 				denominator.iter_mut().for_each(|part| self.visit(part));
 			}

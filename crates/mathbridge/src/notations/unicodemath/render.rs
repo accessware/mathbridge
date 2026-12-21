@@ -192,7 +192,9 @@ fn is_bare(items: &[Node], place: Place) -> bool {
 	{
 		return false;
 	}
-	if place == Place::Numerator && matches!(items, [Node { kind: NodeKind::Fraction { .. }, .. }]) {
+	if place == Place::Numerator
+		&& matches!(items, [Node { kind: NodeKind::Fraction { .. } | NodeKind::Stack { .. }, .. }])
+	{
 		return true;
 	}
 	let mut start = 0;
@@ -340,7 +342,7 @@ impl Renderer {
 		for (i, item) in items.iter().enumerate() {
 			self.text_spaces = printed_spaces(items, i);
 			let scripts_on_nothing = matches!(&item.kind, NodeKind::Scripts { base, .. } if base.is_empty_row());
-			let fraction = matches!(item.kind, NodeKind::Fraction { .. });
+			let fraction = matches!(item.kind, NodeKind::Fraction { .. } | NodeKind::Stack { .. });
 			// A fraction line or a script would take what is before it. And scripts right after a sign are on the sign.
 			let after_sign = i > 0 && matches!(items[i - 1].kind, NodeKind::Operator(_));
 			// `.5` after a script would be part of it.
@@ -441,22 +443,20 @@ impl Renderer {
 					self.put(close, node.id, Part::Close, "right bracket");
 				}
 			}
-			NodeKind::Fraction { numerator, denominator, closed } => {
-				self.part(
-					numerator,
-					Place::Numerator,
-					true,
-					node.id,
-					[Part::Open, Part::After(Slot::Numerator)],
-					height,
-				);
-				self.put("/", node.id, Part::Before(Slot::Denominator), "fraction line");
+			NodeKind::Fraction { numerator, denominator, closed }
+			| NodeKind::Stack { upper: numerator, lower: denominator, closed } => {
+				let line = matches!(node.kind, NodeKind::Fraction { .. });
+				let (first, second) =
+					if line { (Slot::Numerator, Slot::Denominator) } else { (Slot::Upper, Slot::Lower) };
+				let (mark, label) = if line { ("/", "fraction line") } else { ("\u{A6}", "stack mark") };
+				self.part(numerator, Place::Numerator, true, node.id, [Part::Open, Part::After(first)], height);
+				self.put(mark, node.id, Part::Before(second), label);
 				if let Some(denominator) = denominator {
-					let parts = [Part::Before(Slot::Denominator), Part::Close];
+					let parts = [Part::Before(second), Part::Close];
 					self.part(denominator, Place::Operand, *closed, node.id, parts, height);
 				} else if self.close_unclosed {
 					// No denominator yet, which closed is an empty one, as an empty denominator is written.
-					self.put("(", node.id, Part::Before(Slot::Denominator), "left parenthesis");
+					self.put("(", node.id, Part::Before(second), "left parenthesis");
 					self.put(")", node.id, Part::Close, "right parenthesis");
 				}
 				self.reach = true;

@@ -62,9 +62,9 @@ pub enum DiagnosticCode {
 	UnclosedDelimiter,
 	/// An operator or relation has nothing on a side where it needs something.
 	MissingOperand,
-	/// A fraction has an empty numerator.
+	/// A fraction has an empty numerator, or nothing is above in a stack.
 	MissingNumerator,
-	/// A fraction has no denominator, or an empty one.
+	/// A fraction has no denominator, or an empty one, or nothing is below in a stack.
 	MissingDenominator,
 	/// A radical has nothing under it.
 	MissingRadicand,

@@ -52,6 +52,8 @@ pub(crate) const SUBSCRIPT: Cell = Cell::ascii(b'5');
 pub(crate) const SUPERSCRIPT: Cell = Cell::ascii(b'9');
 pub(crate) const GROUPING_OPEN: Cell = Cell::ascii(b'<');
 pub(crate) const GROUPING_CLOSE: Cell = Cell::ascii(b'>');
+/// The vertical juxtaposition indicator, between one thing and what is printed below it (GTM 14.3.3).
+pub(crate) const JUXTAPOSED: Cell = Cell::ascii(b']');
 /// Prime (GTM 11).
 pub(crate) const PRIME: Cell = Cell::ascii(b'7');
 /// Factorial sign (GTM 11).

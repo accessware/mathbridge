@@ -289,8 +289,14 @@ impl Parser<'_> {
 
 		let depth = self.stack.len() - 1;
 		// `(g;j"%a;j")` (Example 15-44): nothing but a return to the baseline, and nothing after that for anything to be under.
+		let ended = self.termination_first(i + 1);
 		let frame = self.top();
-		if frame.markers.iter().all(|marker| marker.baseline && marker.at >= frame.items.len()) {
+		// `(x;j"+1%k)`: with no termination indicator to come, what comes is the lower part of a binomial coefficient.
+		let binomial = cell == Some(nem::UNDER)
+			&& matches!(frame.kind, FrameKind::Group { open } if open.print == "(")
+			&& frame.markers.iter().all(|marker| marker.baseline)
+			&& !ended;
+		if binomial || frame.markers.iter().all(|marker| marker.baseline && marker.at >= frame.items.len()) {
 			return self.modifier_of_nothing(i);
 		}
 		let markers = &mut self.top().markers;
@@ -347,17 +353,38 @@ impl Parser<'_> {
 
 	/// A directly-over or directly-under indicator that no expression was announced for.
 	fn modifier_of_nothing(&mut self, i: usize) -> usize {
-		let in_parentheses = self.stack.last().is_some_and(
-			|top| matches!(top.kind, FrameKind::Group { open } if open.print == "(" && !top.items.is_empty()),
-		);
-		if self.cell(i) == Some(nem::UNDER) && in_parentheses {
-			let message = "a binomial coefficient (Nemeth Rule 15.6) is not supported".to_string();
-			return self.unknown(i, i + 1, DiagnosticCode::UnsupportedConstruct, message);
+		if self.cell(i) == Some(nem::UNDER)
+			&& let Some(index) = self.stack.iter().rposition(|frame| !frame.is_script() && !frame.may_be_single_bar())
+			&& matches!(self.stack[index].kind, FrameKind::Group { open } if open.print == "(")
+		{
+			return self.binomial(i, index);
 		}
 		let end = (i + 1..self.cells.len().min(i + FAR)).find(|&j| self.cell(j) == Some(nem::TERMINATION));
 		let message = "an expression with something over or under it has the multipurpose indicator before it (Nemeth \
 		               Rule 15.2.1), and there is none here";
 		self.unknown(i, end.map_or(i + 1, |end| end + 1), DiagnosticCode::MissingIndicator, message.to_string())
+	}
+
+	/// The directly-under indicator at `i`, in the parentheses of the frame at `index` (Rule 15.6): what is in them so far is the upper part of a binomial coefficient, and what comes next the lower part.
+	fn binomial(&mut self, i: usize, index: usize) -> usize {
+		let span = self.span(i, i + 1);
+		self.unwind_to(index, span);
+		let depth = self.stack.len() - 1;
+		if !self.can_push() || !self.stack[index].items.iter().all(|item| self.sink.can_enclose(item, depth, false)) {
+			return self.too_deep(i, i + 1);
+		}
+		let frame = self.top();
+		frame.markers.clear();
+		// Its parts are not the items of a list (Rule 3.5.1).
+		frame.rules_out_list = true;
+		let items = std::mem::take(&mut frame.items);
+		let start = frame.content_start;
+		let upper = self.sink.node(NodeKind::Row(items), Span::new(start, span.start.max(start)));
+		let id = self.sink.fresh();
+		self.sink.seg(span, id, Part::Before(Slot::Lower), "directly-under indicator");
+		self.stack.push(Frame::new(FrameKind::Stack { upper }, id, start, span.end));
+		self.context = Context::Open;
+		i + 1
 	}
 
 	/// The termination indicator at `i`, for the frame at `index`.

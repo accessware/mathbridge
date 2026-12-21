@@ -459,6 +459,12 @@ impl Renderer {
 			NodeKind::Fraction { numerator, denominator, closed } => {
 				self.fraction(node.id, numerator, denominator.as_deref(), *closed, height);
 			}
+			NodeKind::Stack { .. } => {
+				// AsciiMath looks for a matrix in invisible brackets too.
+				self.open("{:", node.id, Part::Extra, "invisible bracket");
+				self.stack(node, height);
+				self.close(":}", node.id, Part::Extra, "invisible bracket");
+			}
 			NodeKind::Radical { index, radicand, closed } => {
 				// With nothing after it, the bracket after the index can be left out, and has to be if it would close something in it.
 				let mut now = true;
@@ -574,6 +580,24 @@ impl Renderer {
 		self.wrote_quoted();
 	}
 
+	/// One thing over another, which AsciiMath has as a matrix of two rows: `(n),(k)`, for the brackets around it to make one. A comma in either would begin another column, which reading it back finds.
+	fn stack(&mut self, node: &Node, height: usize) {
+		let NodeKind::Stack { upper, lower, closed } = &node.kind else { return };
+		let id = node.id;
+		if !closed && !self.close_unclosed {
+			self.problem(node, "AsciiMath has no way to show that this is not finished".to_string());
+		}
+		self.open("(", id, Part::Before(Slot::Upper), "left bracket");
+		self.inside(upper, ")", height + 1);
+		self.close(")", id, Part::After(Slot::Upper), "right bracket");
+		self.put(",", id, Part::Extra, "comma");
+		self.open("(", id, Part::Before(Slot::Lower), "left bracket");
+		if let Some(lower) = lower {
+			self.inside(lower, ")", height + 1);
+		}
+		self.close(")", id, Part::Close, "right bracket");
+	}
+
 	fn group(&mut self, node: &Node, open: &str, body: &Node, close: Option<&str>, place: Place, height: usize) {
 		let items = body.row_items().unwrap_or_default();
 		let is_bracket = |sign: &str| sym::is_open_delimiter(sign) || sym::is_close_delimiter(sign);
@@ -616,6 +640,15 @@ impl Renderer {
 				Some(_) => self.close(")", node.id, Part::Close, "right bracket"),
 				None => self.owed.push((":}", node.id, Part::Extra, "invisible bracket")),
 			}
+			return;
+		}
+		if open == "("
+			&& close.is_none_or(|close| close == ")")
+			&& let Some(stack) = body.only_stack()
+		{
+			self.open("(", node.id, Part::Open, "left bracket");
+			self.stack(stack, height + 2);
+			self.close(")", node.id, Part::Close, "right bracket");
 			return;
 		}
 		match open {
@@ -710,7 +743,7 @@ impl Renderer {
 		let primed = leading_primes(sup_items) > 0;
 		// What a script can follow is one letter, one sign, or one thing in brackets.
 		let apart = match &base.kind {
-			NodeKind::Row(_) | NodeKind::Scripts { .. } | NodeKind::Fraction { .. } => true,
+			NodeKind::Row(_) | NodeKind::Scripts { .. } | NodeKind::Fraction { .. } | NodeKind::Stack { .. } => true,
 			NodeKind::Operator(op) if prime_count(op) > 0 => true,
 			NodeKind::Modified { .. } => is_limits(base) || ends_in_brace(base),
 			_ => has_limits(base) && (sub.is_some() || !primed),

@@ -455,7 +455,8 @@ fn matrices() {
 	let options = Options::default();
 	for input in [
 		"[[a,b],[c,d]]",
-		"((a),(b))",
+		"[[a],[b]]",
+		"((a),(b),(c))",
 		"[[a,b,|,c],[d,e,|,f]]",
 		"{(2x,+,17y,=,23),(x,-,y,=,5):}",
 		"[(a,b),(c,d)]",

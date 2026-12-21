@@ -47,6 +47,9 @@ fn contained_order(node: &Node, budget: usize) -> Option<usize> {
 		NodeKind::Operator(op) if op == sym::SLASH => Some(0),
 		NodeKind::Row(items) => items.iter().filter_map(|n| contained_order(n, budget)).max(),
 		NodeKind::Group { body, .. } => contained_order(body, budget),
+		NodeKind::Stack { upper, lower, .. } => {
+			[Some(upper), lower.as_ref()].into_iter().flatten().filter_map(|n| contained_order(n, budget)).max()
+		}
 		NodeKind::Radical { index, radicand, .. } => {
 			index.iter().map(|i| i.as_ref()).chain([radicand.as_ref()]).filter_map(|n| contained_order(n, budget)).max()
 		}
@@ -72,7 +75,9 @@ fn ends_in_empty_script(node: &Node, budget: usize) -> bool {
 	let Some(budget) = budget.checked_sub(1) else { return false };
 	let goes_on = match &node.kind {
 		NodeKind::Row(_) | NodeKind::Group { close: None, .. } => true,
-		NodeKind::Fraction { closed, .. } | NodeKind::Radical { closed, .. } => !closed,
+		NodeKind::Fraction { closed, .. } | NodeKind::Stack { closed, .. } | NodeKind::Radical { closed, .. } => {
+			!closed
+		}
 		// Primes are written before a subscript.
 		NodeKind::Scripts { sub, sup, .. }
 			if [sup.as_ref().filter(|sup| !is_primes(sup)), sub.as_ref()]
@@ -124,6 +129,8 @@ fn is_enclosed_list(open: &str, body: &Node, budget: usize) -> bool {
 }
 
 pub(super) struct Linearizer {
+	/// What is written next is all there is in parentheses, and is one thing over another: a binomial coefficient.
+	pub(super) binomial: bool,
 	/// The encoding braille input is read in, if one was given.
 	pub(super) input: Option<BrailleEncoding>,
 	pub(super) tokens: Vec<Token>,
@@ -349,7 +356,13 @@ impl Linearizer {
 		// But a bar after an operand could be a single one, which holds nothing.
 		let encloses = match &node.kind {
 			NodeKind::Group { open, .. } => open != sym::BAR || !self.place.after_operand,
-			kind => matches!(kind, NodeKind::Fraction { .. } | NodeKind::Radical { .. } | NodeKind::Modified { .. }),
+			kind => matches!(
+				kind,
+				NodeKind::Fraction { .. }
+					| NodeKind::Stack { .. }
+					| NodeKind::Radical { .. }
+					| NodeKind::Modified { .. }
+			),
 		};
 		if encloses {
 			self.in_function_script = false;
@@ -500,6 +513,8 @@ impl Linearizer {
 				}
 				self.list_row = is_enclosed_list(open, body, self.max_height);
 				self.place = Place::inside(open);
+				let round = open == "(" && close.as_deref().is_none_or(|close| close == ")");
+				self.binomial = round && body.only_stack().is_some();
 				self.slot(body, level, radicals, height + 1);
 				self.list_row = false;
 				if let Some(close) = close.as_ref().filter(|close| !close.is_empty()) {
@@ -551,6 +566,29 @@ impl Linearizer {
 						"closing fraction indicator",
 					);
 				}
+			}
+			NodeKind::Stack { upper, lower, .. } if std::mem::take(&mut self.binomial) => {
+				// Rule 15.6.
+				self.doubtful = true;
+				self.place = Place::inside("(");
+				self.slot(upper, level, radicals, height + 1);
+				let part = Part::Before(Slot::Lower);
+				self.push(Kind::CloseIndicator, vec![nem::UNDER], level, node.id, part, "directly-under indicator");
+				if let Some(lower) = lower {
+					self.slot(lower, level, radicals, height + 1);
+				}
+			}
+			NodeKind::Stack { upper, lower, .. } => {
+				let message = "Nemeth has a way to write one thing over another only in parentheses (Rule 15.6); it was \
+				               written as the upper one with the lower one directly under it";
+				self.problems.push((DiagnosticCode::NotRepresentable, node.id, message.to_string()));
+				let base = match upper.row_items() {
+					Some([only]) => only.clone(),
+					_ => upper.as_ref().clone(),
+				};
+				let under = lower.clone().unwrap_or_else(|| Box::new(Node::new(node.id, NodeKind::Row(Vec::new()))));
+				let kind = NodeKind::Modified { base: Box::new(base), under: Some(under), over: None, open: None };
+				self.modified(&Node::new(node.id, kind), None, level, radicals, height, place);
 			}
 			NodeKind::Radical { index, radicand, closed } => {
 				// Rule 16.3: a radical inside another takes one order-of-radical indicator per level of nesting, before the index-of-radical indicator if there is one, otherwise before the radical sign, and again before the termination indicator.

@@ -192,8 +192,11 @@ impl Renderer {
 				}
 				self.tag("</mrow>", node.id);
 			}
-			NodeKind::Fraction { numerator, denominator, .. } => {
-				self.w.push("<mfrac>", node.id, Part::Open, "start tag");
+			NodeKind::Fraction { numerator, denominator, .. }
+			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
+				let line = matches!(node.kind, NodeKind::Fraction { .. });
+				let start = if line { "<mfrac>" } else { "<mfrac linethickness=\"0\">" };
+				self.w.push(start, node.id, Part::Open, "start tag");
 				self.argument(numerator, height + 1);
 				match denominator {
 					Some(denominator) => self.argument(denominator, height + 1),

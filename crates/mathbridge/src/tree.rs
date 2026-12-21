@@ -7,7 +7,7 @@
 //! # Shape
 //!
 //! * The root is always a [`NodeKind::Row`].
-//! * Every child slot that can hold a sequence (numerator, denominator, radicand, index, group body, subscript, superscript) holds a `Row`, even when it has one item or none.
+//! * Every child slot that can hold a sequence (numerator, denominator, the two parts of a stack, radicand, index, group body, subscript, superscript) holds a `Row`, even when it has one item or none.
 //! * A `Row` never directly contains another `Row`. Invisible grouping (`{...}` in LaTeX, `<mrow>` in MathML) is flattened, because it has no printed form.
 //! * The base of a [`NodeKind::Scripts`] is the single item the scripts attach to. It is a `Row` only when that row is empty (nothing to attach to) or has several items (an invisible group such as `{ab}^2`). The base of a [`NodeKind::Modified`] is the same.
 //! * Things printed one farther out than another, over or under the same expression, are nested [`NodeKind::Modified`] nodes, the nearest innermost, with what is over and what is under at the same remove in the same node. So unless something in it is unclosed, the base of such a node is another one only if that has something on each side that the outer one does.
@@ -98,6 +98,15 @@ pub enum NodeKind {
 		/// False if the input ended inside the fraction.
 		closed: bool,
 	},
+	/// One thing printed over another with no line between them. In parentheses it is a binomial coefficient, which is a [`NodeKind::Group`] that holds this and nothing else: the parentheses are printed, and so they are in the tree.
+	Stack {
+		/// What is above. Always a `Row`.
+		upper: Box<Node>,
+		/// What is below. `None` if the input ended before it began. Always a `Row` when present.
+		lower: Option<Box<Node>>,
+		/// False if the input ended inside the stack.
+		closed: bool,
+	},
 	/// A radical with a vinculum.
 	Radical {
 		/// The index (the `3` of a cube root), if one is written. Always a `Row` when present.
@@ -152,6 +161,10 @@ pub enum Slot {
 	Numerator,
 	/// The denominator of a [`NodeKind::Fraction`].
 	Denominator,
+	/// What is above in a [`NodeKind::Stack`].
+	Upper,
+	/// What is below in a [`NodeKind::Stack`].
+	Lower,
 	/// The index of a [`NodeKind::Radical`].
 	Index,
 	/// The radicand of a [`NodeKind::Radical`].
@@ -182,6 +195,23 @@ impl Node {
 		}
 	}
 
+	/// The stack that is all of this row, if one is. In parentheses that is a binomial coefficient.
+	pub(crate) fn only_stack(&self) -> Option<&Node> {
+		match self.row_items() {
+			Some([only @ Node { kind: NodeKind::Stack { .. }, .. }]) => Some(only),
+			_ => None,
+		}
+	}
+
+	/// Says whether the stack that is all of this row, if one is, is finished. Braille has no closing sign for one, so in a group that is for the group's closing sign to say.
+	pub(crate) fn close_only_stack(&mut self, now: bool) {
+		if let NodeKind::Row(items) = &mut self.kind
+			&& let [Node { kind: NodeKind::Stack { lower: Some(_), closed, .. }, .. }] = items.as_mut_slice()
+		{
+			*closed = now;
+		}
+	}
+
 	/// True if this is a row with no items.
 	pub fn is_empty_row(&self) -> bool {
 		matches!(&self.kind, NodeKind::Row(items) if items.is_empty())
@@ -202,6 +232,11 @@ impl Node {
 				if let Some(d) = denominator {
 					v.push((Some(Slot::Denominator), d.as_ref()));
 				}
+				v
+			}
+			NodeKind::Stack { upper, lower, .. } => {
+				let mut v = vec![(Some(Slot::Upper), upper.as_ref())];
+				v.extend(lower.iter().map(|n| (Some(Slot::Lower), n.as_ref())));
 				v
 			}
 			NodeKind::Radical { index, radicand, .. } => {
@@ -241,7 +276,8 @@ impl Node {
 			| NodeKind::Operator(_)
 			| NodeKind::Unknown { .. } => Vec::new(),
 			NodeKind::Group { body, .. } => vec![body],
-			NodeKind::Fraction { numerator, denominator, .. } => {
+			NodeKind::Fraction { numerator, denominator, .. }
+			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 				[Some(numerator), denominator.as_mut()].into_iter().flatten().map(Box::as_mut).collect()
 			}
 			NodeKind::Radical { index, radicand, .. } => {
@@ -293,7 +329,9 @@ impl Node {
 		match &self.kind {
 			NodeKind::Row(items) => items.last().is_some_and(Node::ends_open),
 			NodeKind::Group { close, .. } => close.is_none(),
-			NodeKind::Fraction { closed, .. } | NodeKind::Radical { closed, .. } => !closed,
+			NodeKind::Fraction { closed, .. } | NodeKind::Stack { closed, .. } | NodeKind::Radical { closed, .. } => {
+				!closed
+			}
 			NodeKind::Scripts { sub, sup, open, .. } => {
 				open.is_some() || sup.as_ref().or(sub.as_ref()).is_some_and(|last| last.ends_open())
 			}
@@ -327,6 +365,10 @@ impl Node {
 				NodeKind::Fraction { numerator: an, denominator: ad, closed: ac },
 				NodeKind::Fraction { numerator: bn, denominator: bd, closed: bc },
 			) => ac == bc && an.same_structure(bn) && opt(ad, bd),
+			(
+				NodeKind::Stack { upper: au, lower: al, closed: ac },
+				NodeKind::Stack { upper: bu, lower: bl, closed: bc },
+			) => ac == bc && au.same_structure(bu) && opt(al, bl),
 			(
 				NodeKind::Radical { index: ai, radicand: ar, closed: ac },
 				NodeKind::Radical { index: bi, radicand: br, closed: bc },
@@ -371,6 +413,14 @@ impl Node {
 						slot_is_row("denominator", d)?;
 					} else if *closed {
 						return Err(format!("Fraction {} is closed but has no denominator", n.id.0));
+					}
+				}
+				NodeKind::Stack { upper, lower, closed } => {
+					slot_is_row("upper part", upper)?;
+					if let Some(lower) = lower {
+						slot_is_row("lower part", lower)?;
+					} else if *closed {
+						return Err(format!("Stack {} is closed but has no lower part", n.id.0));
 					}
 				}
 				NodeKind::Radical { index, radicand, .. } => {
@@ -473,6 +523,10 @@ impl Node {
 					}
 					s
 				}
+				NodeKind::Stack { lower, closed, .. } => {
+					let part = if lower.is_none() { " (no lower part yet)" } else { "" };
+					format!("stack{part}{}", if *closed { "" } else { " (unclosed)" })
+				}
 				NodeKind::Radical { closed, .. } => {
 					if *closed {
 						"radical".to_string()
@@ -505,6 +559,8 @@ impl Slot {
 			Slot::Body => "body",
 			Slot::Numerator => "numerator",
 			Slot::Denominator => "denominator",
+			Slot::Upper => "upper",
+			Slot::Lower => "lower",
 			Slot::Index => "index",
 			Slot::Radicand => "radicand",
 			Slot::Base => "base",
@@ -552,6 +608,14 @@ impl fmt::Display for Node {
 					f.write_str(" unclosed")?;
 				}
 				f.write_str(")")
+			}
+			NodeKind::Stack { upper, lower, closed } => {
+				write!(f, "(stack {upper} ")?;
+				match lower {
+					Some(lower) => write!(f, "{lower}")?,
+					None => f.write_str("none")?,
+				}
+				f.write_str(if *closed { ")" } else { " unclosed)" })
 			}
 			NodeKind::Radical { index, radicand, closed } => {
 				match index {
@@ -705,6 +769,13 @@ impl TreeBuilder {
 		let numerator = Box::new(self.row(numerator));
 		let denominator = Some(Box::new(self.row(denominator)));
 		self.node(NodeKind::Fraction { numerator, denominator, closed: true })
+	}
+
+	/// One thing over another with no line between them. A binomial coefficient is this in parentheses: `b.group("(", vec![stack], ")")`.
+	pub fn stack(&mut self, upper: Vec<Node>, lower: Vec<Node>) -> Node {
+		let upper = Box::new(self.row(upper));
+		let lower = Some(Box::new(self.row(lower)));
+		self.node(NodeKind::Stack { upper, lower, closed: true })
 	}
 
 	/// A complete square root.

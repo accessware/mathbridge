@@ -44,7 +44,7 @@ impl Linearizer {
 		let grouped = !modifiers.is_empty()
 			&& match &base.kind {
 				NodeKind::Row(items) => !items.is_empty(),
-				NodeKind::Scripts { .. } | NodeKind::Modified { .. } => true,
+				NodeKind::Stack { .. } | NodeKind::Scripts { .. } | NodeKind::Modified { .. } => true,
 				// A mark is over one symbol, and a name is several.
 				NodeKind::Identifier(text) => marked && is_function_name(text),
 				NodeKind::Text(_) => super::words::is_long_text(base),

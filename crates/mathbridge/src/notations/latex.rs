@@ -48,6 +48,10 @@ pub(crate) enum CommandKind {
 	Close(&'static str),
 	/// `\frac` and its size variants.
 	Fraction,
+	/// `\binom` and its size variants: its two arguments one over the other in parentheses.
+	Binomial,
+	/// `\genfrac`, whose first four arguments say what delimiters and what line a fraction has.
+	GeneralFraction,
 	/// `\vert`, `\lvert`, and `\rvert`.
 	Bar(&'static str, Side),
 	/// `\sqrt`.
@@ -370,6 +374,10 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("frac", CommandKind::Fraction),
 	("dfrac", CommandKind::Fraction),
 	("tfrac", CommandKind::Fraction),
+	("binom", CommandKind::Binomial),
+	("dbinom", CommandKind::Binomial),
+	("tbinom", CommandKind::Binomial),
+	("genfrac", CommandKind::GeneralFraction),
 	("sqrt", CommandKind::Root),
 	("text", CommandKind::Text),
 	("textrm", CommandKind::Text),

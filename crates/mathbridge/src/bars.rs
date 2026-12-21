@@ -249,7 +249,8 @@ pub(crate) fn settle(node: &mut Node, in_braces: bool, doubtful: &mut Vec<Diagno
 			items.iter_mut().for_each(|item| settle(item, false, doubtful, span));
 		}
 		NodeKind::Group { open, body, .. } => settle(body, open == "{", doubtful, span),
-		NodeKind::Fraction { numerator, denominator, .. } => {
+		NodeKind::Fraction { numerator, denominator, .. }
+		| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 			settle(numerator, false, doubtful, span);
 			denominator.iter_mut().for_each(|part| settle(part, false, doubtful, span));
 		}
@@ -305,7 +306,8 @@ pub(crate) fn settle_colons(
 			}
 		}
 		NodeKind::Group { open, body, .. } => visit(body, open == "{"),
-		NodeKind::Fraction { numerator, denominator, .. } => {
+		NodeKind::Fraction { numerator, denominator, .. }
+		| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 			visit(numerator, false);
 			denominator.iter_mut().for_each(|part| visit(part, false));
 		}
@@ -392,7 +394,8 @@ pub(crate) fn lost_in_print(tree: &Node) -> Vec<Diagnostic> {
 				}
 				(base.as_ref(), false)
 			}
-			NodeKind::Fraction { numerator, denominator, .. } => {
+			NodeKind::Fraction { numerator, denominator, .. }
+			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 				let items = denominator.as_deref().and_then(Node::row_items).unwrap_or_default();
 				single_bars(items, false).iter().for_each(|&(i, meant, _)| check(&items[i], meant));
 				(numerator.as_ref(), false)

@@ -14,6 +14,7 @@ impl Parser<'_> {
 		}
 		let (what, contraction, label) = match slot {
 			Slot::Subscript => ("a subscript indicator", "en", "subscript indicator"),
+			Slot::Lower => ("a vertical juxtaposition indicator", "er", "vertical juxtaposition indicator"),
 			Slot::Under => ("", "", "directly below indicator"),
 			Slot::Over => ("", "", "directly above indicator"),
 			_ => ("a superscript indicator", "in", "superscript indicator"),
@@ -84,6 +85,45 @@ impl Parser<'_> {
 			_ => true,
 		};
 		if carries && !after_space { items.pop() } else { None }
+	}
+
+	/// Reads the vertical juxtaposition indicator and what comes after it, which is below the last of `items` (GTM 14.3.3).
+	pub(super) fn stack(&mut self, items: &mut Vec<Node>, after_space: bool, depth: usize) {
+		let start = self.here();
+		let upper = if after_space { None } else { items.pop() };
+		let fits = upper.as_ref().is_none_or(|item| self.sink.can_enclose(item, depth, false));
+		if depth >= self.sink.max_depth() || !fits {
+			items.extend(upper);
+			self.begin_symbol();
+			let node = self.too_deep(1);
+			self.put_back(items, node);
+			return;
+		}
+		if let Some(upper) = &upper {
+			let several = matches!(upper.kind, NodeKind::Scripts { .. } | NodeKind::Modified { .. });
+			if several && self.sealed != Some(upper.id) {
+				let message = "read as below all of the expression, which should then have braille grouping indicators \
+				               around it (GTM 14.3)";
+				let span = self.span(self.pos, self.pos + 1);
+				self.sink.diag(DiagnosticCode::MissingIndicator, span, message);
+			}
+		}
+		let span = upper.as_ref().map_or(Span::empty(start), |upper| self.sink.span(upper.id));
+		let upper = match upper {
+			Some(row @ Node { kind: NodeKind::Row(_), .. }) => row,
+			upper => self.sink.node(NodeKind::Row(upper.into_iter().collect()), span),
+		};
+		let id = self.sink.fresh();
+		let (lower, unclosed) = self.level_and_item(id, Slot::Lower, depth);
+		if let Some(opening) = unclosed {
+			self.unclosed_grouping(opening);
+		}
+		let closed = unclosed.is_none() && !lower.is_empty_row();
+		let kind = NodeKind::Stack { upper: Box::new(upper), lower: Some(Box::new(lower)), closed };
+		let node = self.sink.node_with(id, kind, Span::new(span.start, self.here()));
+		let node = self.sink.item(node, depth);
+		self.sealed = None;
+		items.push(node);
 	}
 
 	pub(super) fn script(&mut self, items: &mut Vec<Node>, after_space: bool, depth: usize) {

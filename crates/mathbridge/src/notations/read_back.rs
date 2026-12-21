@@ -93,7 +93,8 @@ fn settle_as_printed(node: &mut Node) {
 			*items = out;
 		}
 		NodeKind::Group { body, .. } => settle_as_printed(body),
-		NodeKind::Fraction { numerator, denominator, .. } => {
+		NodeKind::Fraction { numerator, denominator, .. }
+		| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
 			settle_as_printed(numerator);
 			denominator.iter_mut().for_each(|part| settle_as_printed(part));
 		}
@@ -435,7 +436,9 @@ fn is_closed(tree: &Node) -> bool {
 	tree.walk(&mut |node| {
 		finished &= match &node.kind {
 			NodeKind::Group { close, .. } => close.is_some(),
-			NodeKind::Fraction { denominator, closed, .. } => *closed && denominator.is_some(),
+			NodeKind::Fraction { denominator, closed, .. } | NodeKind::Stack { lower: denominator, closed, .. } => {
+				*closed && denominator.is_some()
+			}
 			NodeKind::Radical { closed, .. } => *closed,
 			NodeKind::Scripts { open, .. } => open.is_none(),
 			NodeKind::Modified { open, .. } => open.is_none(),
@@ -497,6 +500,8 @@ fn outline(node: &Node, notation: Notation, out: &mut Vec<(String, NodeId)>, ski
 			close => format!("group {open}{}", close.unwrap_or("?")),
 		},
 		NodeKind::Fraction { denominator, closed, .. } => format!("fraction {} {closed}", denominator.is_some()),
+		// Braille has no closing sign for one, and has the indicator that comes between the parts in any case.
+		NodeKind::Stack { .. } => "stack".to_string(),
 		NodeKind::Radical { index, closed, .. } => format!("radical {} {closed}", index.is_some()),
 		// Nor has Nemeth a sign that closes a script.
 		NodeKind::Scripts { sub, sup, .. } if notation == Notation::Nemeth => {
@@ -509,6 +514,9 @@ fn outline(node: &Node, notation: Notation, out: &mut Vec<(String, NodeId)>, ski
 	};
 	out.push((head, node.id));
 	node.children().iter().for_each(|(_, child)| outline(child, notation, out, skip));
+	if matches!(node.kind, NodeKind::Stack { lower: None, .. }) {
+		out.extend([("row".to_string(), node.id), ("end".to_string(), node.id)]);
+	}
 	out.push(("end".to_string(), node.id));
 }
 

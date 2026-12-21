@@ -208,6 +208,7 @@ struct Token {
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 	let split = double_bars::split(tree);
 	let mut lin = Linearizer {
+		binomial: false,
 		input: options.nemeth.input,
 		tokens: Vec::new(),
 		levels: Levels::new(),

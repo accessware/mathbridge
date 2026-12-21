@@ -210,6 +210,7 @@ pub const EXAMPLES: &[(&str, &str, &str)] = &[
 	("19-11", r"\langle a,b\rangle", "..(a, b..)"),
 	("19-36", r"(\frac{x+y}{u+v})^2", "(?x+y/u+v#)^2"),
 	("19-37", r"a=[\frac{b}{c+\frac{d}{e}}]", "a .k `(,?b,/c+?d/e#,#`)"),
+	("19-38", r"\binom{n+k}{k}", "(n+k%k)"),
 	("19-39", r"\sqrt{\sqrt{x}}", ">.>x.}}"),
 	// Rule 20: signs of operation.
 	("20-1", "x=-y", "x .k -y"),
@@ -540,6 +541,8 @@ pub const EXAMPLES: &[(&str, &str, &str)] = &[
 	("15-40", r"\overline{\overline{\underline{\underline{x}}}}", r#""x%::<::]"#),
 	("15-41", r"\overline{\underline{\underline{x}}}", r#""x%::<:]"#),
 	("15-42", r"\underline{\underline{\underline{x}}}", r#""x%:::]"#),
+	("15-43", r"\binom{n}{k}", "(n%k)"),
+	("15-44", r"\binom{g_j}{a_j}", r#"(g;j"%a;j")"#),
 	("15-45", r"A_{\tilde{x}}", r#",a;"x<`:]"#),
 	("15-46", r"A_{\tilde{x}+\tilde{y}}", r#",a;"x<`:]+;"y<`:]"#),
 	("15-47", r"A_{\bar{x}+\bar{y}}", ",a;x:+y:"),
@@ -697,9 +700,6 @@ pub const DIAGONAL_FRACTIONS: &[(&str, &str, &str)] = &[
 
 /// Examples of constructs outside the subset whose cells could be taken for something inside it. They must be reported as unsupported and must not be reported as mistakes in the braille.
 pub const LOOKALIKES: &[(&str, &str, &str)] = &[
-	("15-43", "(n%k)", "a binomial coefficient"),
-	("15-44", r#"(g;j"%a;j")"#, "a binomial coefficient"),
-	("19-38", "(n+k%k)", "a binomial coefficient"),
 	("15-60", r#"",a,b<$[33*]"#, "an arrow with a dot for a right end, over letters"),
 	("15-61", r#"",a,b<$*33*]"#, "a line with a dot at each end, over letters"),
 	("15-63", r#"",a,b<$*33]"#, "a line with a dot at the left end, over letters"),

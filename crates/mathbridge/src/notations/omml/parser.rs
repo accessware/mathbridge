@@ -662,9 +662,9 @@ impl<'a> Parser<'a> {
 		// What kind it is decides what the parts are.
 		let kind = self.peek_properties();
 		let is = |value| kind.is("type", value);
-		if is("noBar") || is("skw") {
-			let what = if is("noBar") { "with no line" } else { "with a slanted line" };
-			let message = format!("a fraction {what} is not supported");
+		let stacked = is("noBar");
+		if is("skw") {
+			let message = "a fraction with a slanted line is not supported".to_string();
 			items.push(self.skip_element(DiagnosticCode::UnsupportedConstruct, message));
 			return;
 		}
@@ -687,7 +687,11 @@ impl<'a> Parser<'a> {
 		let numerator = self.part(numerator, parts.head.end);
 		let denominator = denominator.map(|part| Box::new(self.part(Some(part), parts.span.end)));
 		let closed = parts.closed && denominator.is_some();
-		let kind = NodeKind::Fraction { numerator: Box::new(numerator), denominator, closed };
+		let kind = if stacked {
+			NodeKind::Stack { upper: Box::new(numerator), lower: denominator, closed }
+		} else {
+			NodeKind::Fraction { numerator: Box::new(numerator), denominator, closed }
+		};
 		let node = self.sink.node_with(id, kind, parts.span);
 		self.push(node, depth, items);
 		items.append(&mut parts.strays);

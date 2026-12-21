@@ -156,7 +156,7 @@ impl Linked {
 		// After `\frac`, go past the brace as well.
 		if left.is_some_and(|s| s.part == Part::Open)
 			&& let Some(next) = that.segments.iter().find(|s| s.span.start == mapped.offset)
-			&& let Part::Before(Slot::Numerator | Slot::Index | Slot::Radicand | Slot::Base) = next.part
+			&& let Part::Before(Slot::Numerator | Slot::Upper | Slot::Index | Slot::Radicand | Slot::Base) = next.part
 		{
 			mapped.offset = next.span.end;
 		}
@@ -335,6 +335,7 @@ fn key(kind: &NodeKind, part: Part) -> Key {
 		NodeKind::Operator(text) => ("operator", Some(text)),
 		NodeKind::Group { open, close, .. } => ("group", if part == Part::Open { Some(open) } else { close.as_ref() }),
 		NodeKind::Fraction { .. } => ("fraction", None),
+		NodeKind::Stack { .. } => ("stack", None),
 		NodeKind::Radical { .. } => ("radical", None),
 		NodeKind::Scripts { .. } => ("scripts", None),
 		NodeKind::Modified { .. } => ("modified", None),

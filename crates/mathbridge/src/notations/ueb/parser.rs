@@ -417,6 +417,8 @@ impl Parser<'_> {
 				spaced_word = true;
 			} else if self.at(self.pos, ueb::SUBSCRIPT) || self.at(self.pos, ueb::SUPERSCRIPT) {
 				self.script(&mut items, after_space, depth);
+			} else if self.at(self.pos, ueb::JUXTAPOSED) {
+				self.stack(&mut items, after_space, depth);
 			} else if self.at(self.pos, ueb::PRIME) {
 				self.prime(&mut items, after_space, depth);
 			} else if self.matches(self.pos, ueb::DEGREE.braille) {

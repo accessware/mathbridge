@@ -6,8 +6,10 @@ mod checks;
 use Notation::{AsciiMath, Latex, MathMl, Nemeth, Omml, Ueb};
 use checks::check_everything;
 use mathbridge::{
-	Affinity, DiagnosticClass, DiagnosticCode, NodeKind, Notation, Options, Unclosed, braille::BrailleEncoding, parse,
-	render, translate, tree::TreeBuilder,
+	Affinity, DiagnosticClass, DiagnosticCode, NodeKind, Notation, Options, Unclosed,
+	braille::{BrailleEncoding, ascii_to_unicode},
+	parse, render, translate,
+	tree::TreeBuilder,
 };
 
 /// ASCII braille as the library writes it.
@@ -2352,7 +2354,9 @@ fn mathml_is_read_past_what_is_not_supported() {
 	assert!(tree(word, Omml).ends_with(r#"(id "y"))"#), "{}", tree(word, Omml));
 	assert_eq!(translate("<math><mi mathvariant=bold>x</mi></math>", MathMl, Latex, &options).text(), r"\mathbf{x}");
 	let t = translate("<math><mfrac linethickness=0><mn>1</mn><mn>2</mn></mfrac></math>", MathMl, Latex, &options);
-	assert!(t.parsed().has(DiagnosticClass::Unsupported), "a fraction with no line was read as one with a line");
+	assert_eq!(t.text(), r"\genfrac{}{}{0pt}{}{1}{2}", "a fraction with no line was read as one with a line");
+	let t = translate("<math><mfrac bevelled=true><mn>1</mn><mn>2</mn></mfrac></math>", MathMl, Latex, &options);
+	assert!(t.parsed().has(DiagnosticClass::Unsupported), "a fraction with a slanted line was read as an ordinary one");
 	let t = translate(
 		"<math><mi>&infin;</mi><mo>&sum;</mo><mi>x</mi><mo>&int;</mo><mo>&part;</mo><mo>&nabla;</mo></math>",
 		MathMl,
@@ -2762,18 +2766,18 @@ fn tex_ligatures_are_kept_apart_in_text() {
 	}
 }
 
-/// What the MathML writer could not read, it shows in `<merror>` and says what notation it is in, and the MathML reader reads it as that notation's again: LaTeX's `\binom`, through MathML and back, is still there. An `<merror>` from elsewhere is reported and kept as it was.
+/// What the MathML writer could not read, it shows in `<merror>` and says what notation it is in, and the MathML reader reads it as that notation's again: LaTeX's `\cancel`, through MathML and back, is still there. An `<merror>` from elsewhere is reported and kept as it was.
 #[test]
 fn an_error_in_mathml_comes_back() {
 	let options = Options::default();
-	let mathml = translate(r"\binom{n}{k}+1", Latex, MathMl, &options);
+	let mathml = translate(r"\cancel{n}+1", Latex, MathMl, &options);
 	assert!(
-		mathml.text().contains(r#"<merror data-notation="latex"><mtext>\binom</mtext></merror>"#),
+		mathml.text().contains(r#"<merror data-notation="latex"><mtext>\cancel</mtext></merror>"#),
 		"{}",
 		mathml.text()
 	);
 	let back = translate(mathml.text(), MathMl, Latex, &options);
-	assert!(back.text().starts_with(r"\binom"), "{}", back.text());
+	assert!(back.text().starts_with(r"\cancel"), "{}", back.text());
 	assert_eq!(translate(mathml.text(), MathMl, MathMl, &options).text(), mathml.text());
 	let other = "<math><merror><mtext>oops</mtext></merror><mi>x</mi></math>";
 	let t = translate(other, MathMl, MathMl, &options);
@@ -3007,4 +3011,109 @@ fn floors_ceilings_pmod_and_ampersands_keep_the_invariants() {
 		}
 		check_everything(text, notation, &options);
 	}
+}
+
+/// One thing over another in parentheses is a binomial coefficient. Nemeth has the directly-under indicator between the two (Rule 15.6), and UEB the vertical juxtaposition indicator, which joins the item before it to the item after it (GTM 11.5.3 and 14.3.3), so that more than one item on a side takes grouping indicators.
+#[test]
+fn binomial_coefficients() {
+	let options = Options::default();
+	for (latex, nemeth, ueb) in [
+		(r"\binom{m}{r}", "(m%r)", r#""<m;]r">"#),
+		(r"\binom{7}{3}=35", "(7%3) .k #35", r##""<#g]#c"> "7 #ce"##),
+		(r"\binom{m+2}{r}", "(m+2%r)", r##""<;<m"6#b>]r">"##),
+		(r"\binom{m}{r-1}", "(m%r-1)", r##";;"<m]<r"-#a>">"##),
+		(r"\binom{m_i}{r^2}", r#"(m;i"%r^2")"#, r##";;"<<m5i>]<r9#b>">"##),
+		(r"y^{\binom{m}{2}}", "y^(m%2)", r##";;y9"<m]#b">"##),
+		(r"\frac{\binom{m}{2}}{5}", "?(m%2)/5#", r##";;("<m]#b">./#e)"##),
+		(r"\binom{\binom{p}{q}}{r}", "((p%q)%r)", r#";;"<"<p]q">]r">"#),
+	] {
+		let print = parse(latex, Latex, &options);
+		assert!(print.diagnostics.is_empty(), "{latex}: {:?}", print.diagnostics);
+		assert_eq!(translate(latex, Latex, Nemeth, &options).text(), ascii_to_unicode(nemeth), "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &options).text(), ascii_to_unicode(ueb), "{latex}");
+		for notation in Notation::ALL {
+			let written = translate(latex, Latex, notation, &options);
+			assert!(written.rendered().diagnostics.is_empty(), "{latex} in {notation:?}");
+			let back = parse(written.text(), notation, &options);
+			assert!(back.tree().same_structure(print.tree()), "{latex} in {notation:?} is {}", back.tree());
+			// AsciiMath prints a column vector the same way.
+			assert!(back.diagnostics.is_empty() || notation == AsciiMath, "{notation:?}: {:?}", back.diagnostics);
+			// Every beginning of it, as someone types it.
+			for (end, _) in written.text().char_indices() {
+				check_everything(&written.text()[..end], notation, &options);
+			}
+		}
+	}
+}
+
+/// The ways to write one in print, and one thing over another with nothing around it or with other brackets, which Nemeth has no way to write: it says so, and keeps both.
+#[test]
+fn one_thing_over_another() {
+	let options = Options::default();
+	let tree = |text: &str, notation| parse(text, notation, &options).tree().to_string();
+	let binomial = tree(r"\binom{m}{r}", Latex);
+	let math = |inside: &str| format!("<math><mo>(</mo>{inside}<mo>)</mo></math>");
+	let word = r#"<m:oMath xmlns:m="x"><m:d><m:e><m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num><m:r><m:t>m</m:t></m:r></m:num><m:den><m:r><m:t>r</m:t></m:r></m:den></m:f></m:e></m:d></m:oMath>"#;
+	for (text, notation) in [
+		(r"\dbinom mr".to_string(), Latex),
+		(r"\tbinom{m}{r}".to_string(), Latex),
+		(r"\genfrac{(}{)}{0pt}{1}{m}{r}".to_string(), Latex),
+		(r"\left(\genfrac{}{}{0pt}{}{m}{r}\right)".to_string(), Latex),
+		(math("<mfrac linethickness=\"0\"><mi>m</mi><mi>r</mi></mfrac>"), MathMl),
+		(math("<mfrac linethickness=\"0pt\"><mi>m</mi><mi>r</mi></mfrac>"), MathMl),
+		(word.to_string(), Omml),
+		("(m¦r)".to_string(), Notation::UnicodeMath),
+		(r"(m\atop r)".to_string(), Notation::UnicodeMath),
+		("((m),(r))".to_string(), AsciiMath),
+		("([m],[r])".to_string(), AsciiMath),
+	] {
+		assert_eq!(tree(&text, notation), binomial, "{text}");
+		assert_eq!(translate(&text, notation, Latex, &options).text(), r"\binom{m}{r}", "{text}");
+	}
+	assert_eq!(tree(r"\genfrac{}{}{}{}{m}{r}", Latex), tree(r"\frac{m}{r}", Latex));
+	for unsupported in [r"\genfrac{}{}{1pt}{}{m}{r}", r"\genfrac{<}{>}{0pt}{}{m}{r}", r"\genfrac(){0pt}{}{m}{r}"] {
+		assert!(parse(unsupported, Latex, &options).has(DiagnosticClass::Unsupported), "{unsupported}");
+	}
+	for latex in
+		[r"\genfrac{}{}{0pt}{}{m+1}{r}", r"[\genfrac{}{}{0pt}{}{m}{r}]", r"\sum_{\genfrac{}{}{0pt}{}{i<m}{j<r}}x"]
+	{
+		let print = parse(latex, Latex, &options);
+		for notation in Notation::ALL {
+			let written = translate(latex, Latex, notation, &options);
+			let back = parse(written.text(), notation, &options);
+			let same = back.tree().same_structure(print.tree());
+			assert_eq!(same, notation != Nemeth, "{latex} in {notation:?} is {}", back.tree());
+			assert_eq!(written.rendered().diagnostics.is_empty(), same, "{latex} in {notation:?}");
+		}
+	}
+}
+
+/// In Nemeth the parts of one are not the items of a list, a dot 5 that only ends a script is not the beginning of a modified expression, and a modified expression can be in either part. In UEB the indicator is a contraction outside grade 1 mode.
+#[test]
+fn binomial_coefficients_in_braille() {
+	let options = Options::default();
+	for (braille, latex) in [
+		(r#"(m;i"+1%r)"#, r"\binom{m_i+1}{r}"),
+		(r#"("m%n]%r)"#, r"\binom{\underset{n}{m}}{r}"),
+		(r#"(m%"r%n])"#, r"\binom{m}{\underset{n}{r}}"),
+		("(m, #2%r, #3)", r"\binom{m,2}{r,3}"),
+		("(|m|%r)", r"\binom{|m|}{r}"),
+		("(%r)", r"\binom{}{r}"),
+	] {
+		let read = parse(&ascii_to_unicode(braille), Nemeth, &options);
+		let print = parse(latex, Latex, &options);
+		assert!(read.tree().same_structure(print.tree()), "{braille}: {}", read.tree());
+		let problems = read.diagnostics.iter().filter(|d| d.class() != DiagnosticClass::Incomplete).count();
+		assert_eq!(problems, 0, "{braille}: {:?}", read.diagnostics);
+	}
+	let missing = parse(&ascii_to_unicode("(m^2%r)"), Nemeth, &options);
+	assert!(missing.tree().same_structure(parse(r"\binom{m^2}{r}", Latex, &options).tree()), "{}", missing.tree());
+	assert!(missing.has(DiagnosticClass::Malformed));
+	let contraction = parse(&ascii_to_unicode(r#""<m]r">"#), Ueb, &options);
+	assert!(
+		contraction.tree().same_structure(parse(r"\binom{m}{r}", Latex, &options).tree()),
+		"{}",
+		contraction.tree()
+	);
+	assert!(contraction.has(DiagnosticClass::Malformed));
 }
