@@ -913,15 +913,16 @@ impl<'a> Parser<'a> {
 				format!("the character reference {reference} is not known and was kept as written"),
 			);
 		}
-		// A zero-width space is white space too, as converters use it.
-		let content = decoded.trim_matches(|c: char| c.is_whitespace() || c == '\u{200B}');
+		let content = decoded.trim_matches(is_space);
 		// The masculine ordinal indicator, `º`, stands in for a degree sign.
 		let content = if content == "\u{00BA}" { DEGREE } else { content };
 		// Converters put signs and punctuation in tokens: a minus sign in a number, as in `<mn>−2</mn>`, and the comma or the full stop of a sentence after it, as in `<mn>2, </mn>` and `<mi>P.</mi>`. They are read as signs of their own, as they would be in `<mo>`.
 		let simple = texts.len() == 1 && !raw.contains('&');
 		// The characters of the content, each with the text it comes from.
 		let units = match texts.as_slice() {
-			[span] => self.units(*span).filter(|units| units.iter().map(|u| u.1).eq(content.chars())),
+			[span] => {
+				self.units(*span).filter(|units| !units.is_empty() && units.iter().map(|u| u.1).eq(content.chars()))
+			}
 			_ => None,
 		};
 		// From the first script or fraction that is a character on, as in `<mi>x²</mi>` and `<mn>3½</mn>`, the characters are things of their own.
@@ -973,11 +974,13 @@ impl<'a> Parser<'a> {
 		let content = body;
 
 		let mut text_segment = None;
+		// Where the characters begin and end, which is not where the text does if there are references to spaces.
+		let ends = units.as_ref().and_then(|units| Some((units.first()?.0.start, rest.last().or(units.last())?.0.end)));
 		for (k, span) in texts.iter().enumerate() {
 			let text = &self.text[span.start..span.end];
 			let lead = text.len() - text.trim_start().len();
-			let end = span.start + text.trim_end().len().max(lead);
-			let core = Span::new(span.start + lead, rest.first().map_or(end, |unit| unit.0.start));
+			let (from, end) = ends.unwrap_or((span.start + lead, span.start + text.trim_end().len().max(lead)));
+			let core = Span::new(from, rest.first().map_or(end, |unit| unit.0.start));
 			self.sink.seg(Span::new(span.start, core.start), id, Part::Extra, "white space");
 			if k > 0 || core.is_empty() {
 				self.sink.seg(core, id, Part::Extra, "text");
@@ -1002,10 +1005,16 @@ impl<'a> Parser<'a> {
 			} else if element == "mtext" && simple {
 				self.sink.text_segs(core, id, 0, "text");
 			} else if element == "mtext"
-				&& let Some(units) = units.as_ref().filter(|units| units.iter().all(|unit| !unit.1.is_whitespace()))
+				&& let Some(units) = &units
 			{
-				for (unit, k) in units.iter().zip(0..) {
-					self.sink.seg(unit.0, id, Part::Char(k), "text");
+				// As in `Sink::text_segs`, a run of white space is one character.
+				let (mut k, mut in_space) = (0, false);
+				for unit in units {
+					let space = unit.1.is_whitespace();
+					let part = if space { Part::Extra } else { Part::Char(k) };
+					self.sink.seg(unit.0, id, part, if space { "space" } else { "text" });
+					k += u32::from(!space || !in_space);
+					in_space = space;
 				}
 			} else if element == "mn" || element == "mtext" {
 				self.sink.seg(core, id, Part::Char(0), "digits");
@@ -1156,7 +1165,7 @@ impl<'a> Parser<'a> {
 		}
 	}
 
-	/// The characters of the text at `span`, without the white space around it, each with the text it comes from: itself, or a character reference. `None` if a reference is not one character.
+	/// The characters of the text at `span`, without the white space around it, each with the text it comes from: itself, or a character reference, which may be one to a space. `None` if a reference is not one character.
 	fn units(&self, span: Span) -> Option<Vec<(Span, char)>> {
 		let text = &self.text[span.start..span.end];
 		let start = span.start + (text.len() - text.trim_start().len());
@@ -1179,6 +1188,10 @@ impl<'a> Parser<'a> {
 			}
 			at += len;
 		}
+		let from = units.iter().position(|unit| !is_space(unit.1)).unwrap_or(units.len());
+		let to = units.iter().rposition(|unit| !is_space(unit.1)).map_or(from, |last| last + 1);
+		units.truncate(to);
+		units.drain(..from);
 		Some(units)
 	}
 
@@ -1296,6 +1309,11 @@ fn split_token<'a>(local: &str, content: &'a str, at_end: bool) -> (Option<&'a s
 	};
 	let trail = content[end..].char_indices().map(|(i, c)| &content[end + i..end + i + c.len_utf8()]).collect();
 	(lead, body, trail)
+}
+
+/// Whether `c` is white space around the content of a token. A zero-width space is, as converters use it.
+fn is_space(c: char) -> bool {
+	c.is_whitespace() || c == '\u{200B}'
 }
 
 /// Whether scripts and fractions that are characters are to be read as such in the token element `local`, which has `content` in it: `x²`, `3½`, and `H₂O`. In `<mtext>` they are characters of the text, unless there is nothing else in it.

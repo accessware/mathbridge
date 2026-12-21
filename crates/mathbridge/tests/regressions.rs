@@ -1149,7 +1149,7 @@ fn words_in_print_and_braille() {
 		(r"x=2\text{ or }3", "x .k #2 or #3", r"x=2\text{ or }3"),
 		(r"20\mbox{ft}", "#20 ft", r"20\text{ ft}"),
 		(r"a\text{ is prime}", ";a is prime", r"a\text{ is prime}"),
-		(r"x\text{, where }y=2", ";x, where y .k #2", r"x,\text{where }y=2"),
+		(r"x\text{, where }y=2", ";x, where y .k #2", r"x,\text{ where }y=2"),
 	] {
 		let t = translate(latex, Notation::Latex, Notation::Nemeth, &options);
 		assert_eq!(t.text(), canonical(braille), "{latex}");
@@ -1913,9 +1913,9 @@ fn written_as_something_else() {
 	// Typed or pasted, a prime is a prime.
 	let (typed, pasted) = (translate("A'", AsciiMath, Latex, &ascii()), translate("A′", AsciiMath, Latex, &ascii()));
 	assert!(typed.parsed().tree().same_structure(pasted.parsed().tree()));
-	// Digits that are text in Word are text here.
+	// Digits that are text in Word are a numeral, as they are in every text.
 	let run = "<m:r><m:rPr><m:nor/></m:rPr><m:t>4.5</m:t></m:r>";
-	assert!(translate(run, Omml, Latex, &ascii()).parsed().tree().to_string().contains("text"));
+	assert_eq!(translate(run, Omml, Latex, &ascii()).parsed().tree().to_string(), "(row (num \"4.5\"))");
 }
 
 /// A sign of several characters that Word's runs, or markup that does not belong there, divide.
@@ -3320,8 +3320,8 @@ fn script_and_fraction_characters() {
 		let print = parse(plain, Notation::AsciiMath, &options);
 		assert!(parsed.tree().same_structure(print.tree()), "{typed}: {}", parsed.tree());
 	}
-	// In words they are characters like others.
-	assert_eq!(translate(r"\text{½ of it}", Latex, Notation::AsciiMath, &options).text(), "\"½ of it\"");
+	// In a word they are characters like others.
+	assert_eq!(translate(r"\text{a½ of it}", Latex, Notation::AsciiMath, &options).text(), "\"a½ of it\"");
 }
 
 /// Converters to MathML put a script character in the element of what it is on, in one of its own, or in a script.
@@ -3436,11 +3436,78 @@ fn units_and_formulas_in_a_text() {
 		check_everything(input, Latex, &options);
 	}
 	// What is not a unit or a formula keeps its characters.
-	for text in ["½ cup", "10 m² of it", "²H", "m²!", "m²s", "x²²₁³"] {
+	for text in ["a½ cup", "²H", "m²!", "m²s", "x²²₁³"] {
 		let input = format!(r"\text{{{text}}}");
 		let parsed = parse(&input, Latex, &options);
 		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
 		assert!(kept, "{text}: {}", parsed.tree());
 		check_everything(&input, Latex, &options);
+	}
+}
+
+/// A numeral among the words of a text was left out of the braille, with all of the text. It is a numeral, as it is outside of the text, with the spaces that print has. This is so in every notation with text.
+#[test]
+fn numerals_in_a_text() {
+	let options = Options::default();
+	for (text, latex) in [
+		("for 6 weeks", r"\text{for }6\text{ weeks}"),
+		("Part 7: measure", r"\text{Part }7:\text{ measure}"),
+		("rows 4, 6, and 9", r"\text{rows }4,6,\text{ and }9"),
+		("see page 38.", r"\text{see page }38{.}"),
+		("about 2,750.5 tons", r"\text{about }2{,}750.5\text{ tons}"),
+		("½ spoon", r"\frac{1}{2}\text{ spoon}"),
+		("3½ spoons", r"3\frac{1}{2}\text{ spoons}"),
+		("3 ½ spoons", r"3\frac{1}{2}\text{ spoons}"),
+		("3/8 spoon", r"3/8\text{ spoon}"),
+		("over 10⁷ stars", r"\text{over }10^7\text{ stars}"),
+		("lawn of 85 m² of it", r"\text{lawn of }85\text{ m}^2\text{ of it}"),
+		("at 70 km/h there", r"\text{at }70\text{ km}/\text{h there}"),
+		("boil 3 H₂O now", r"\text{boil }3\mathrm{H_2O}\text{ now}"),
+		("47", "47"),
+	] {
+		let print = parse(latex, Latex, &options);
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<math><mtext>&#xA0;{}&nbsp;</mtext></math>", text.replace(' ', "&nbsp; ")), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &options);
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			for braille in [Nemeth, Ueb] {
+				let translated = translate(&input, notation, braille, &options);
+				assert_eq!(translated.text(), translate(latex, Latex, braille, &options).text(), "{input}");
+				assert!(
+					translated.rendered().diagnostics.iter().all(|d| d.class() != DiagnosticClass::Unsupported),
+					"{braille}: {input}"
+				);
+			}
+			check_everything(&input, notation, &options);
+		}
+	}
+	for (text, nemeth, ueb) in
+		[("for 6 weeks", "for #6 weeks", "= #f weeks"), ("Part 7: measure", ",part #7_3 measure", ";;,part #g3 m1sure")]
+	{
+		let input = format!(r"\text{{{text}}}");
+		assert_eq!(translate(&input, Latex, Nemeth, &ascii()).text(), nemeth);
+		assert_eq!(translate(&input, Latex, Ueb, &ascii()).text(), ueb);
+	}
+	// Print keeps the space after the mark.
+	assert_eq!(translate(r"\text{Part 7: measure}", Latex, AsciiMath, &options).text(), "\"Part \"7\":\"\" measure\"");
+	// What would run together with a numeral beside it, and digits in a word, are kept as they are.
+	for text in ["4th", "x5", "covid-19", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
+		let input = format!(r"\text{{{text}}}");
+		let parsed = parse(&input, Latex, &options);
+		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
+		assert!(kept, "{text}: {}", parsed.tree());
+		check_everything(&input, Latex, &options);
+	}
+	for input in [r"\text{Part 7 }x", r"4\text{ 6 weeks}", r".\text{ 6 weeks}", r"\text{Part 7 }(x)"] {
+		let parsed = parse(input, Latex, &options);
+		assert_eq!(translate(input, Latex, Latex, &options).text(), input);
+		assert!(!parsed.tree().to_string().contains(r#"(text "Part")"#), "{input}: {}", parsed.tree());
+		check_everything(input, Latex, &options);
 	}
 }

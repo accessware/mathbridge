@@ -11,7 +11,7 @@
 //!
 //! [`Sink::node`] checks the result anyway and, if a node would still be too tall, keeps its source text as an unknown node instead.
 
-mod units;
+mod texts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -341,7 +341,7 @@ impl<'a> Sink<'a> {
 	/// Finishes a parse. Sorts the segments, attributes any text the parser left unclaimed to the root so that coverage always holds, and runs the notation-independent completeness checks.
 	pub(crate) fn finish(mut self, mut root: Node) -> Parsed {
 		debug_assert!(self.is_measured(&root), "a node was changed and not measured again: {root}");
-		self.split_units(&mut root);
+		self.split_texts(&mut root);
 		self.segments.sort_by_key(|s| (s.span.start, s.span.end));
 		let mut segments = Vec::with_capacity(self.segments.len());
 		let mut at = 0;

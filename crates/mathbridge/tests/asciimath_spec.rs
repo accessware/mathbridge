@@ -269,8 +269,8 @@ fn the_examples_of_the_site() {
 		("f'(x) = dy/dx", r"f'(x)=\frac{dy}{dx}"),
 		("(dq)/(dp)", r"\frac{dq}{dp}"),
 		("lim_(N->oo) sum_(i=0)^N i", r"\lim_{N\to\infty} \sum_{i=0}^Ni"),
-		("ubrace(1+2+3+4)_(\"4 terms\")", r"\underbrace{1+2+3+4}_{\text{4 terms}}"),
-		("obrace(1+2+3+4)^(\"4 terms\")", r"\overbrace{1+2+3+4}^{\text{4 terms}}"),
+		("ubrace(1+2+3+4)_(\"4 terms\")", r"\underbrace{1+2+3+4}_{4\text{ terms}}"),
+		("obrace(1+2+3+4)^(\"4 terms\")", r"\overbrace{1+2+3+4}^{4\text{ terms}}"),
 	]);
 }
 

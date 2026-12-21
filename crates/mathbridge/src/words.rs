@@ -443,9 +443,15 @@ pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {
 		}
 		_ => true,
 	};
+	// So does a mark of punctuation, in words: `Step 1: add`.
+	let mark = |node: &Node| match &node.kind {
+		NodeKind::Operator(op) => matches!(op.as_str(), "," | ";" | ":" | "." | "?" | "!" | "%"),
+		_ => false,
+	};
 	let before = i.checked_sub(1).map(|j| &items[j]);
 	(
-		before.is_some_and(|n| operand(n, OperatorClass::CloseQuote) && !is_text(n)) && !text.starts_with('-'),
+		before.is_some_and(|n| (operand(n, OperatorClass::CloseQuote) && !is_text(n)) || mark(n))
+			&& !text.starts_with('-'),
 		items.get(i + 1).is_some_and(|n| operand(n, OperatorClass::OpenQuote)),
 	)
 }

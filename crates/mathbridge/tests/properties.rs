@@ -166,6 +166,8 @@ const LATEX_PIECES: &[&str] = &[
 	"\\mathtt",
 	r"\text{m²·s/kg}",
 	r"\text{H₂O}",
+	r"\text{ for 2½ days, 10³ m²: 5/6 }",
+	r"\text{3 1st}",
 ];
 
 const NEMETH_PIECES: &[&str] = &[
@@ -301,6 +303,7 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"mathit",
 	"tt",
 	"\"m²·s/kg\"",
+	"\"for 2½ days, 10³ m²: 5/6\"",
 	"\"H₂O\"",
 ];
 
@@ -413,6 +416,7 @@ const MATHML_PIECES: &[&str] = &[
 	"<mo>₁</mo>",
 	"<mn>3½</mn>",
 	"<mtext>m²·s/kg</mtext>",
+	"<mtext>&nbsp;for 2&frac12;&#xA0; days, 10³ m²: 5/6</mtext>",
 	"<mtext>H₂O</mtext>",
 ];
 
@@ -541,6 +545,7 @@ const OMML_PIECES: &[&str] = &[
 	">",
 	"é",
 	"<m:r><m:rPr><m:nor/></m:rPr><m:t>m²·s/kg</m:t></m:r>",
+	"<m:r><m:rPr><m:nor/></m:rPr><m:t>for 2½ days, 10³ m²: 5/6 </m:t></m:r>",
 	"<m:r><m:rPr><m:nor/></m:rPr><m:t>H₂O</m:t></m:r>",
 ];
 

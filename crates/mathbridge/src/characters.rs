@@ -1,6 +1,6 @@
 //! Characters that are a whole piece of notation: `²` and `₁`, which are scripts, and `½`, which is a fraction.
 //!
-//! They are what one gets by typing or pasting, whatever the notation around them is, so every parser of a print notation reads them, and as the tree that the thing itself gives: `x²` is `x^2`, and `½` is `1` over `2`. Inside a text they are characters like others, except in a unit or a formula: see `sink/units.rs`.
+//! They are what one gets by typing or pasting, whatever the notation around them is, so every parser of a print notation reads them, and as the tree that the thing itself gives: `x²` is `x^2`, and `½` is `1` over `2`. Inside a text they are characters like others, except in a unit, a formula, or a numeral: see `sink/texts.rs`.
 
 use crate::{
 	map::Part,
