@@ -3157,3 +3157,71 @@ fn italic_and_monospace_letters_are_plain() {
 		}
 	}
 }
+
+/// The MathML reader puts primes and degree signs in superscripts after it has paired the delimiters, so a group can grow after it was made. What comes after the group is then on it only if the tree has room, and is otherwise kept as a sign.
+#[test]
+fn a_prime_after_a_group_keeps_to_the_depth_limit() {
+	for depth in 1..5 {
+		let mut options = Options::default();
+		options.limits.max_depth = depth;
+		for inner in ["<mi>v</mi>", "<msub><mi>v</mi><mn>0</mn></msub>", "<mo>[</mo><mi>v</mi><mo>′</mo><mo>]</mo>"] {
+			for (first, second) in [("′", "′"), ("°", "′"), ("′", "°"), ("°", "°")] {
+				let text = format!(
+					"<math><mo>(</mo><mi>u</mi>{inner}<mo>{first}</mo><mo>)</mo><mo>{second}</mo><mi>w</mi></math>"
+				);
+				check_everything(&text, MathMl, &options);
+			}
+		}
+	}
+	// A subscript with nothing in it, which the prime makes taller, and a degree sign on nothing, which takes a level of its own.
+	let run = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
+	let word = |inside: &str| {
+		format!(r#"<m:oMath xmlns:m="x"><m:d><m:e>{}</m:e></m:d>{}</m:oMath>"#, run(&format!("u{inside}")), run("′+1"))
+	};
+	for depth in 1..5 {
+		let mut options = Options::default();
+		options.limits.max_depth = depth;
+		for (text, notation) in [
+			("<math><mo>(</mo><msub><mi>v</mi><mrow/></msub><mo>′</mo><mo>)</mo><mo>′</mo></math>", MathMl),
+			("<math><msub><mi>v</mi><mrow/></msub><mo>′</mo><mo>′</mo></math>", MathMl),
+			("<math><mo>(</mo><mi>u</mi><mo>+</mo><mo>°</mo><mi>C</mi><mo>)</mo></math>", MathMl),
+			// What is under a radical sign is a level down from it.
+			("<math><msqrt><mo>|</mo><mi>v</mi><mo>|</mo></msqrt></math>", MathMl),
+			("<math><msqrt><mo>(</mo><mi>v</mi><mo>′</mo><mo>)</mo><mo>′</mo></msqrt></math>", MathMl),
+			("<math><msup><mi>u</mi><msqrt><mo>+</mo><mo>°</mo><mi>C</mi></msqrt></msup></math>", MathMl),
+			// Marks on both sides of what has a mark.
+			(
+				"<math><munderover><mover><mi>v</mi><mo>¯</mo></mover><mfrac><mi>a</mi><mi>b</mi></mfrac><mi>n</mi></munderover></math>",
+				MathMl,
+			),
+			(word("+°C").as_str(), Omml),
+			(word("°").as_str(), Omml),
+			(word("′").as_str(), Omml),
+			("((u+°C)')'", Latex),
+			("((u+°C)')'", AsciiMath),
+			("((u+°C)')'", Notation::UnicodeMath),
+			("((v_{}')')'", Latex),
+		] {
+			check_everything(text, notation, &options);
+		}
+	}
+	let text = "<math><mo>(</mo><mi>v</mi><mo>′</mo><mo>)</mo><mo>′</mo></math>";
+	assert_eq!(translate(text, MathMl, Latex, &Options::default()).text(), "(v')'");
+}
+
+/// An Office Math group whose left delimiter is a right one, as in `]0, 1[`, is signs in the row, and the first of them can close a bracket that is open before it. Its text is then the bracket's, and not that of a sign that is gone.
+#[test]
+fn an_office_math_delimiter_can_close_a_bracket_before_it() {
+	let options = Options::default();
+	let run = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
+	for (open, close) in [(")", ""), ("]", ""), (")", "("), ("]", "["), (")", ")")] {
+		let word = format!(
+			r#"<m:oMath xmlns:m="x">{}<m:d><m:dPr><m:begChr m:val="{open}"/><m:endChr m:val="{close}"/></m:dPr><m:e>{}</m:e></m:d></m:oMath>"#,
+			run("[v"),
+			run("+1")
+		);
+		check_everything(&word, Omml, &options);
+		let latex = translate(&word, Omml, Latex, &options);
+		assert!(latex.text().starts_with(&format!("[v{open}+1")), "{open} {close}: {}", latex.text());
+	}
+}

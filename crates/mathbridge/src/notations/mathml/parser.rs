@@ -145,6 +145,9 @@ impl<'a> Parser<'a> {
 				{
 					let inner_items = std::mem::take(inner);
 					*inner = self.degrees(inner_items, depth + 1);
+					// A superscript in it can have made it taller, and what comes after the group asks how tall it is.
+					self.sink.measure(body);
+					self.sink.measure(&item);
 				}
 				item
 			})
@@ -217,6 +220,7 @@ impl<'a> Parser<'a> {
 				}
 				NodeKind::Scripts { sup: sup @ None, .. } => {
 					*sup = Some(Box::new(self.sink.node(NodeKind::Row(primes), span)));
+					self.sink.measure(&base);
 					out.push(base);
 				}
 				_ => {
@@ -258,7 +262,8 @@ impl<'a> Parser<'a> {
 			let start = self.sink.span(base.id).start.min(span.start);
 			let row = self.sink.node(NodeKind::Row(vec![ring]), span);
 			let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
-			out.push(self.sink.node(kind, Span::new(start, span.end)));
+			let node = self.sink.node(kind, Span::new(start, span.end));
+			out.push(self.sink.item(node, depth));
 		}
 		out
 	}
@@ -431,6 +436,8 @@ impl<'a> Parser<'a> {
 					}
 					node => node,
 				};
+				// Marks on a base that has marks can take more than the two levels of a construct.
+				let node = self.sink.item(node, depth);
 				Argument { items: vec![node], span, divides: false }
 			}
 			"none" | "mprescripts" if self.open.last().is_some_and(|open| xml::local_name(open) == "mmultiscripts") => {
@@ -574,7 +581,7 @@ impl<'a> Parser<'a> {
 		if local == "msqrt" {
 			// The children of `<msqrt>` form one row.
 			let items = arguments.into_iter().flat_map(|a| a.items).collect();
-			let items = self.pair(items, depth, false);
+			let items = self.pair(items, depth + 1, false);
 			let content = Span::new(inside, content_end(&self.sink, &items, inside));
 			let radicand = self.sink.node(NodeKind::Row(items), content);
 			return self.sink.node_with(

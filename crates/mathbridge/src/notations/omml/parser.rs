@@ -930,7 +930,12 @@ impl<'a> Parser<'a> {
 			let left = (!open.is_empty()).then(|| self.sink.node_with(id, NodeKind::Operator(open), parts.head));
 			let of = left.as_ref().map_or(owner, |left| left.id);
 			let part = if left.is_some() { Part::Atom } else { Part::Extra };
+			let at = self.sink.mark();
 			self.sink.seg(parts.head, of, part, "left delimiter");
+			if let Some(left) = &left {
+				// It may open a group with what comes after it, or close one that is open before it.
+				self.delimiters.add(left.id, at..at + 1, at);
+			}
 			items.extend(left);
 			items.extend(body);
 			if parts.closed && !close.is_empty() {
@@ -1466,7 +1471,8 @@ impl<'a> Parser<'a> {
 		let start = self.sink.span(base.id).start.min(span.start);
 		let row = self.sink.node(NodeKind::Row(vec![ring]), span);
 		let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
-		items.push(self.sink.node(kind, Span::new(start, span.end)));
+		let node = self.sink.node(kind, Span::new(start, span.end));
+		items.push(self.sink.item(node, depth));
 		1
 	}
 

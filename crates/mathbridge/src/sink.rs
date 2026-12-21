@@ -87,7 +87,7 @@ impl<'a> Sink<'a> {
 			*text = c.to_string();
 		}
 		let mut node = Node { id, kind };
-		let mut height = 1 + node.children().iter().map(|(_, c)| self.height(c)).max().unwrap_or(0);
+		let mut height = self.height_from_children(&node);
 		if height > self.max_height {
 			// The parser should not have let this happen; see the module docs.
 			self.flatten(&mut node, span);
@@ -110,6 +110,22 @@ impl<'a> Sink<'a> {
 		self.spans[id.0 as usize] = span;
 		self.heights[id.0 as usize] = height as u32;
 		Node { id, kind: NodeKind::Row(items) }
+	}
+
+	/// Measures `node` again, after something in it was changed in place. What it is in has to be measured after it.
+	pub(crate) fn measure(&mut self, node: &Node) {
+		self.heights[node.id.0 as usize] = self.height_from_children(node) as u32;
+	}
+
+	fn height_from_children(&self, node: &Node) -> usize {
+		1 + node.children().iter().map(|(_, child)| self.height(child)).max().unwrap_or(0)
+	}
+
+	/// Whether no node of the tree at `root` is taller than it was measured to be. A parser that changes a finished node in place and does not measure it again asks [`Sink::can_wrap`] about a height that is no longer right.
+	fn is_measured(&self, root: &Node) -> bool {
+		let mut measured = true;
+		root.walk(&mut |node| measured &= self.height(node) >= self.height_from_children(node));
+		measured
 	}
 
 	fn height_of(&self, id: NodeId) -> usize {
@@ -318,6 +334,7 @@ impl<'a> Sink<'a> {
 
 	/// Finishes a parse. Sorts the segments, attributes any text the parser left unclaimed to the root so that coverage always holds, and runs the notation-independent completeness checks.
 	pub(crate) fn finish(mut self, mut root: Node) -> Parsed {
+		debug_assert!(self.is_measured(&root), "a node was changed and not measured again: {root}");
 		self.split_units(&mut root);
 		self.segments.sort_by_key(|s| (s.span.start, s.span.end));
 		let mut segments = Vec::with_capacity(self.segments.len());

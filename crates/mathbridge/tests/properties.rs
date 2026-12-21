@@ -572,13 +572,15 @@ proptest! {
 	}
 
 	#[test]
-	fn a_small_depth_limit_is_respected(input in pieces(LATEX_PIECES), nemeth in pieces(NEMETH_PIECES), ueb in pieces(UEB_PIECES), asciimath in pieces(ASCIIMATH_PIECES), depth in 1usize..4) {
+	fn a_small_depth_limit_is_respected(input in pieces(LATEX_PIECES), nemeth in pieces(NEMETH_PIECES), ueb in pieces(UEB_PIECES), asciimath in pieces(ASCIIMATH_PIECES), mathml in pieces(MATHML_PIECES), omml in pieces(OMML_PIECES), depth in 1usize..4) {
 		let mut options = Options::default();
 		options.limits.max_depth = depth;
 		check_everything(&input, Notation::Latex, &options);
 		check_everything(&nemeth, Notation::Nemeth, &options);
 		check_everything(&ueb, Notation::Ueb, &options);
 		check_everything(&asciimath, Notation::AsciiMath, &options);
+		check_everything(&mathml, Notation::MathMl, &options);
+		check_everything(&omml, Notation::Omml, &options);
 	}
 }
 
