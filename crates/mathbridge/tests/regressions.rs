@@ -3497,7 +3497,7 @@ fn numerals_in_a_text() {
 	// Print keeps the space after the mark.
 	assert_eq!(translate(r"\text{Part 7: measure}", Latex, AsciiMath, &options).text(), "\"Part \"7\":\"\" measure\"");
 	// What would run together with a numeral beside it, and digits in a word, are kept as they are.
-	for text in ["4rd", "x5", "5-9", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
+	for text in ["4rd", "x5", "5-", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
 		let input = format!(r"\text{{{text}}}");
 		let parsed = parse(&input, Latex, &options);
 		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
@@ -3562,4 +3562,53 @@ fn numerals_joined_to_letters() {
 	for notation in [Nemeth, Ueb] {
 		assert!(!translate("6th", Latex, notation, &ascii()).is_clean());
 	}
+}
+
+/// Two numerals with a hyphen between them, as in `\text{pages 14-26}`, were left out of the braille with all of the text. The hyphen is a sign of its own, as a dash is. In UEB it is not the minus sign, and in Nemeth it is the same (Example 3-63 has no numeric indicator after it).
+#[test]
+fn numerals_with_a_hyphen_between_them() {
+	for (text, latex, nemeth, ueb) in [
+		("rows 14-26", r"\text{rows }14\text{-}26", "rows #14-26", ";;rows #ad-#bf"),
+		("3-7 days", r"3\text{-}7\text{ days}", "#3-7 days", "#c-#g \"ds"),
+		("rate 40%-60%", r"\text{rate }40\%\text{-}60\%", "rate #40@0-60@0", "rate #dj.0-#fj.0"),
+		("rate $4-$6", r"\text{rate }\$4\text{-}\$6", "rate @s4-@s6", "rate @s#d-@s#f"),
+		("4-5-6 rule", r"4\text{-}5\text{-}6\text{ rule}", "#4-5-6 rule", "#d-#e-#f rule"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		let escaped = text.replace('%', r"\%").replace('$', r"\$");
+		for (input, notation) in [
+			(format!(r"\text{{{escaped}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &ascii());
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			check_everything(&input, notation, &ascii());
+		}
+		// Every print notation keeps it apart from a minus sign.
+		for notation in [Latex, AsciiMath, MathMl, Omml, Notation::UnicodeMath] {
+			let written = translate(latex, Latex, notation, &ascii());
+			let read = parse(written.text(), notation, &ascii());
+			assert!(read.tree().same_structure(print.tree()), "{notation}: {} gave {}", written.text(), read.tree());
+		}
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		let written = translate(latex, Latex, Ueb, &ascii());
+		assert_eq!(written.text(), ueb, "{latex}");
+		let read = parse(ueb, Ueb, &ascii());
+		assert!(read.tree().same_structure(print.tree()), "{ueb} gave {}", read.tree());
+	}
+	// With no words, a hyphen may be a minus sign (GTM 3.3), and with a sign after it, it is no range.
+	for ueb in ["#g-#c", "#g-#c \"7 #d"] {
+		let read = parse(ueb, Ueb, &ascii());
+		assert!(read.tree().to_string().contains("(op \"−\")"), "{ueb}: {}", read.tree());
+		assert!(read.has(DiagnosticClass::Ambiguous));
+	}
+	// The minus sign of UEB is one next to words too.
+	let read = parse("rows #ad\"-#bf", Ueb, &ascii());
+	assert!(read.tree().to_string().contains("(op \"−\")"), "{}", read.tree());
+	// It is not lost between letters either.
+	assert_eq!(translate(r"a\text{-}b", Latex, Nemeth, &ascii()).text(), "a-b");
+	check_everything(r"a\text{-}b", Latex, &ascii());
 }

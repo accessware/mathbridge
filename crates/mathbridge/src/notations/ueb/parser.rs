@@ -599,17 +599,36 @@ impl Parser<'_> {
 			let mark = self.punctuation(sign, items);
 			items.push(mark);
 		} else if cell == ueb::HYPHEN {
+			// GTM 3.3 lets it stand for a minus sign too, but not next to words, where print shows which is which.
+			let between = items.last().is_some_and(is_quantity)
+				&& (self.at(self.pos + 1, ueb::NUMERIC) || self.cell(self.pos + 1) == Some(Cell::ascii(b'@')));
+			if between && (self.seen_word || self.words_follow(self.pos + 1)) {
+				self.begin_symbol();
+				self.numeric = false;
+				items.push(self.operator(1, sym::HYPHEN, "hyphen"));
+				return;
+			}
 			// GTM 3.2.1. A hyphen also ends the grade 1 mode that a numeral sets (RUEB 6.5.1).
 			self.begin_symbol();
 			self.numeric = false;
 			items.push(self.operator(1, sym::MINUS, "hyphen"));
 			let span = self.span(self.pos - 1, self.pos);
 			let diagnostic = Diagnostic::new(DiagnosticCode::AmbiguousSymbol, span, "a hyphen, read as a minus sign")
-				.with_alternatives(&["a hyphen, which is not supported"]);
+				.with_alternatives(&["a hyphen"]);
 			self.sink.diag_full(diagnostic);
 		} else {
 			items.push(self.unsupported());
 		}
+	}
+}
+
+/// True for a numeral, a fraction, or a numeral with a script or a percent sign on it.
+fn is_quantity(item: &Node) -> bool {
+	match &item.kind {
+		NodeKind::Number(_) | NodeKind::Fraction { .. } => true,
+		NodeKind::Operator(op) => op == sym::PERCENT,
+		NodeKind::Scripts { base, .. } => matches!(base.kind, NodeKind::Number(_)),
+		_ => false,
 	}
 }
 

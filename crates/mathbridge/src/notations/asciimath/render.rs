@@ -901,6 +901,7 @@ impl Renderer {
 			"(" | "[" | "{" | ")" | "]" | "}" => self.quote(id, op),
 			// Outside quotation marks an en dash could be a minus sign.
 			sym::DASH | sym::EM_DASH => self.quote(id, op),
+			sym::HYPHEN => self.quote(id, "-"),
 			"+" | "=" | "!" | "%" | "&" | "," | ";" | "?" => self.put(op, id, Part::Atom, "operator"),
 			sym::PERIOD => {
 				self.put(op, id, Part::Atom, "operator");

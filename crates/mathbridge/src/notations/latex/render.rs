@@ -639,7 +639,12 @@ impl Renderer {
 			// Mathematics has no such marks of its own.
 			self.put("\\text", node.id, Part::Extra, "text command");
 			self.put("{", node.id, Part::Extra, "left brace");
-			self.put(text, node.id, Part::Atom, if sym::is_dash(op) { "dash" } else { "quotation mark" });
+			let label = match op {
+				sym::HYPHEN => "hyphen",
+				_ if sym::is_dash(op) => "dash",
+				_ => "quotation mark",
+			};
+			self.put(text, node.id, Part::Atom, label);
 			self.put("}", node.id, Part::Extra, "right brace");
 		} else if op == sym::BAR {
 			// A plain `|` could be read as one of a pair.
@@ -712,6 +717,7 @@ fn text_mark(op: &str) -> Option<&'static str> {
 		sym::CLOSE_SINGLE_QUOTE => Some("'"),
 		sym::OPEN_ANGLE_QUOTE => Some(sym::OPEN_ANGLE_QUOTE),
 		sym::CLOSE_ANGLE_QUOTE => Some(sym::CLOSE_ANGLE_QUOTE),
+		sym::HYPHEN => Some("-"),
 		sym::DASH => Some("--"),
 		sym::EM_DASH => Some("---"),
 		_ => None,

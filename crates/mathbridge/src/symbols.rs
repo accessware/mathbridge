@@ -270,6 +270,8 @@ pub const CLOSE_SINGLE_QUOTE: &str = "\u{2019}";
 pub const OPEN_ANGLE_QUOTE: &str = "\u{00AB}";
 /// `»` RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK, U+00BB.
 pub const CLOSE_ANGLE_QUOTE: &str = "\u{00BB}";
+/// `‐` HYPHEN, U+2010, between two numerals, as in `pages 10-20`. A hyphen in a word is part of the text.
+pub const HYPHEN: &str = "\u{2010}";
 /// `–` EN DASH, U+2013, as in `6.5–7.5`.
 pub const DASH: &str = "\u{2013}";
 /// `—` EM DASH, U+2014. Nemeth has one sign for it and for [`DASH`], and so has UEB unless print uses both (RUEB 7.2.4). The long dash of Nemeth, which stands for something left out, is another sign and not this one.
@@ -492,7 +494,7 @@ pub fn operator_class(op: &str) -> OperatorClass {
 		"(" | "[" | "{" | OPEN_ANGLE | OPEN_FLOOR | OPEN_CEILING => OperatorClass::Open,
 		")" | "]" | "}" | CLOSE_ANGLE | CLOSE_FLOOR | CLOSE_CEILING => OperatorClass::Close,
 		"\u{2061}" | "\u{2062}" | "\u{2063}" | "\u{2064}" => OperatorClass::Invisible,
-		COMMA | COLON | SEMICOLON | PERIOD | DASH | EM_DASH => OperatorClass::Separator,
+		COMMA | COLON | SEMICOLON | PERIOD | HYPHEN | DASH | EM_DASH => OperatorClass::Separator,
 		OPEN_QUOTE | OPEN_SINGLE_QUOTE | OPEN_ANGLE_QUOTE => OperatorClass::OpenQuote,
 		CLOSE_QUOTE | CLOSE_SINGLE_QUOTE | CLOSE_ANGLE_QUOTE => OperatorClass::CloseQuote,
 		RATIO | PROPORTION => OperatorClass::Comparison,
@@ -505,7 +507,7 @@ pub fn operator_class(op: &str) -> OperatorClass {
 
 /// True for the marks of punctuation other than the comma, which has rules of its own.
 pub(crate) fn is_punctuation(op: &str) -> bool {
-	matches!(op, COLON | SEMICOLON | PERIOD | QUESTION) || is_dash(op) || is_quote(op)
+	matches!(op, COLON | SEMICOLON | PERIOD | QUESTION | HYPHEN) || is_dash(op) || is_quote(op)
 }
 
 /// True for a letter, or a numeral up to twenty, in a circle: `Ⓐ`, `ⓐ`, `①`.

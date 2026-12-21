@@ -4,7 +4,7 @@
 //!
 //! Contracted words are read where they are written as this crate writes them (see [`crate::ueb::contractions`]), outside grade 1 mode. Any other word with a contraction in it is not taken for one, and its cells are reported where they are not letters.
 
-use super::{Capitals, Open, Parser};
+use super::{Capitals, Open, Parser, is_quantity};
 use crate::{
 	braille::Cell,
 	diag::{Diagnostic, DiagnosticCode},
@@ -134,6 +134,11 @@ impl Parser<'_> {
 			|| self.close_at(j).is_some()
 			|| self.run_at(j).is_some_and(name);
 		(!expected).then_some(j)
+	}
+
+	/// Whether a word comes after what is at `i` and a space, as in `#e-#i "ds`.
+	pub(super) fn words_follow(&self, i: usize) -> bool {
+		(i..i + LONGEST).find(|&j| self.at(j, Cell::BLANK)).is_some_and(|end| self.after_plain_space(end).is_some())
 	}
 
 	/// The contracted word at `pos`, if there is one.
@@ -347,7 +352,7 @@ impl Parser<'_> {
 		if gap || matches!(last.kind, NodeKind::Operator(_)) || self.at(self.pos - 1, Cell::BLANK) {
 			return None;
 		}
-		let after_numeral = matches!(last.kind, NodeKind::Number(_));
+		let after_numeral = is_quantity(last);
 		if after_numeral
 			&& !(self.always_grade1 || self.passage.is_some() || self.word)
 			&& let Some(mut word) = self.contracted_at(self.pos + 1, false)

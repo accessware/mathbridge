@@ -1,6 +1,6 @@
 //! Notation inside a text: units such as `m/s`, `kg·m`, and `m²`, chemical formulas such as `H₂O`, and numerals such as the one in `for 2 days`.
 //!
-//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{m²}` is `\text{m}^2`, and `\text{H₂O}` is `\mathrm{H_2O}`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
+//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{10-20}` is `10\text{-}20`, `\text{m²}` is `\text{m}^2`, and `\text{H₂O}` is `\mathrm{H_2O}`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
 //!
 //! What would not look the same in print is left as it is: letters and digits side by side, as in `x2`, two numerals side by side, and a numeral next to something outside of the text that it would run into. So is a slash in prose, as in `\text{if a/b then}`.
 
@@ -10,7 +10,7 @@ use super::Sink;
 use crate::{
 	characters::{fraction_char, script_char, script_run},
 	map::Part,
-	symbols::{SLASH, canonical_operator, is_sign_identifier},
+	symbols::{HYPHEN, SLASH, canonical_operator, is_sign_identifier},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
 	words::is_ordinal_ending,
@@ -28,6 +28,8 @@ enum Kind {
 	Fraction,
 	/// A sign or a mark of punctuation.
 	Sign,
+	/// The hyphen between two numerals.
+	Hyphen,
 }
 
 /// A piece of a text. Places are in characters, from the first up to the one after the last.
@@ -183,6 +185,7 @@ impl Sink<'_> {
 					Kind::Words => (Part::Char(char_index(k.saturating_sub(pieces[n].at.0))), segment.label),
 					Kind::Numeral => (Part::Char(char_index(k.saturating_sub(pieces[n].at.0))), "digit"),
 					Kind::Letter => (Part::Atom, "letter"),
+					Kind::Hyphen => (Part::Atom, "hyphen"),
 					Kind::Sign | Kind::Fraction => (Part::Atom, "sign"),
 				};
 			} else {
@@ -204,6 +207,7 @@ impl Sink<'_> {
 					let sign = canonical_operator(&written).to_string();
 					if is_sign_identifier(&sign) { NodeKind::Identifier(sign) } else { NodeKind::Operator(sign) }
 				}
+				Kind::Hyphen => NodeKind::Operator(HYPHEN.to_string()),
 				Kind::Fraction => {
 					let place = places[&piece.at.0];
 					let at = self.segments[place].span;
@@ -258,13 +262,18 @@ fn runs_into(pieces: &[Piece], before: Option<&Node>, after: Option<&Node>) -> b
 		|node: Option<&Node>| node.is_none_or(|node| matches!(node.kind, NodeKind::Text(_) | NodeKind::Operator(_)));
 	// A point before a digit is a decimal point.
 	let point = matches!(before.map(|node| &node.kind), Some(NodeKind::Operator(op)) if op == ".");
-	let is_words = |piece: Option<&Piece>| piece.is_none_or(|piece| piece.kind == Kind::Words);
-	(!is_words(pieces.first()) && pieces[0].kind != Kind::Letter && (point || !apart(before)))
+	let is_words = |piece: Option<&Piece>| {
+		piece.is_none_or(|piece| matches!(piece.kind, Kind::Words | Kind::Letter | Kind::Hyphen))
+	};
+	(!is_words(pieces.first()) && (point || !apart(before)))
 		|| (pieces.last().is_some_and(Piece::is_numeric) && !apart(after))
 }
 
 /// The pieces of `text`, if there is notation in it: anything but words.
 fn pieces_in(text: &str) -> Option<Vec<Piece>> {
+	if text == "-" {
+		return Some(vec![Piece::new(Kind::Hyphen, 0, 1)]);
+	}
 	let marks =
 		|c: char| c.is_ascii_digit() || is_unit_sign(c) || script_char(c).is_some() || fraction_char(c).is_some();
 	if !text.contains(marks) {
@@ -379,7 +388,7 @@ fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 	(at == word.len()).then_some(pieces)
 }
 
-/// The pieces of `word`, if it is a numeral and letters that are one word: `1st`, with the ending of an ordinal, or `3-day`, `type-2`, and `1-to-1`, with hyphens between them. The hyphens go with the letters. A mark of punctuation may come after it.
+/// The pieces of `word`, if it is a numeral and letters that are one word: `1st`, with the ending of an ordinal, or `3-day`, `type-2`, `1-to-1`, and `10-20`, with hyphens between them. A hyphen next to letters goes with them. A mark of punctuation may come after it.
 fn compound_in(word: &[char]) -> Option<Vec<Piece>> {
 	let body = word.len() - usize::from(word.last().is_some_and(|&c| is_punctuation(c)));
 	let digits = numeral_length(&word[..body]);
@@ -388,31 +397,38 @@ fn compound_in(word: &[char]) -> Option<Vec<Piece>> {
 		return Some(vec![Piece::new(Kind::Numeral, 0, digits), Piece::new(Kind::Words, digits, word.len())]);
 	}
 	let mut pieces: Vec<Piece> = Vec::new();
+	let mut found = false;
 	let mut from = 0;
 	for part in word[..body].split(|&c| c == '-') {
 		let to = from + part.len();
-		let is_numeral = !part.is_empty() && numeral_length(part) == part.len();
-		if !is_numeral && (part.is_empty() || !part.iter().all(char::is_ascii_alphabetic)) {
-			return None;
-		}
-		match pieces.last_mut() {
-			None => pieces.push(Piece::new(if is_numeral { Kind::Numeral } else { Kind::Words }, from, to)),
-			// The hyphen of `10-20` is not next to a word.
-			Some(last) if last.kind == Kind::Numeral => {
-				if is_numeral {
-					return None;
+		// `80%` and `$5` are numerals here, and `80,` is not.
+		let numeral = numeral_in(part).filter(|_| !part.last().is_some_and(|&c| is_punctuation(c)));
+		if let Some(numeral) = numeral {
+			match pieces.last_mut() {
+				Some(last) if last.kind == Kind::Words => {
+					// Only digits are one word with the letters before them.
+					if numeral[0].kind != Kind::Numeral {
+						return None;
+					}
+					last.at.1 = from;
 				}
-				pieces.push(Piece::new(Kind::Words, from - 1, to));
+				Some(_) => pieces.push(Piece::new(Kind::Hyphen, from - 1, from)),
+				None => {}
 			}
-			Some(last) if is_numeral => {
-				last.at.1 = from;
-				pieces.push(Piece::new(Kind::Numeral, from, to));
+			pieces.extend(numeral.into_iter().map(|piece| piece.moved(from)));
+			found = true;
+		} else if part.is_empty() || !part.iter().all(char::is_ascii_alphabetic) {
+			return None;
+		} else {
+			match pieces.last_mut() {
+				None => pieces.push(Piece::new(Kind::Words, from, to)),
+				Some(last) if last.kind == Kind::Words => last.at.1 = to,
+				Some(_) => pieces.push(Piece::new(Kind::Words, from - 1, to)),
 			}
-			Some(last) => last.at.1 = to,
 		}
 		from = to + 1;
 	}
-	if !pieces.iter().any(|piece| piece.kind == Kind::Numeral) || pieces.len() < 2 {
+	if !found || pieces.len() < 2 {
 		return None;
 	}
 	if body < word.len() {

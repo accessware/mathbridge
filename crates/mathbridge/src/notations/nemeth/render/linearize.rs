@@ -742,6 +742,9 @@ impl Linearizer {
 			self.sign(Kind::Symbol, &nem::OMISSION, level, node.id, Part::Atom);
 		} else if let Some(sign) = sign_for(PUNCTUATION, op) {
 			self.sign(Kind::Punctuation, sign, level, node.id, Part::Atom);
+		} else if op == sym::HYPHEN {
+			// The hyphen, in the list at the head of Rule 8, is the same sign as the minus sign.
+			self.push(Kind::Sign, vec![Cell::ascii(b'-')], level, node.id, Part::Atom, "hyphen");
 		} else if sym::is_quote(op) || sym::is_dash(op) {
 			self.quote_or_dash(node, op, level);
 		} else if let Some(sign) = sign_for(OPERATION_SIGNS, op) {

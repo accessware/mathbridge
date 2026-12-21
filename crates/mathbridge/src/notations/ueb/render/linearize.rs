@@ -407,6 +407,8 @@ impl Linearizer {
 		} else if let Some(sign) = sign_for(ueb::QUOTES, op) {
 			let kind = if class == OperatorClass::OpenQuote { Kind::OpenQuote } else { Kind::CloseQuote };
 			self.sign(kind, sign, id, Part::Atom);
+		} else if op == sym::HYPHEN {
+			self.push(Kind::Hyphen, vec![ueb::HYPHEN], id, Part::Atom, "hyphen");
 		} else if sym::is_dash(op) {
 			// RUEB 7.2.4.
 			let long = self.two_dashes && op == sym::EM_DASH;
