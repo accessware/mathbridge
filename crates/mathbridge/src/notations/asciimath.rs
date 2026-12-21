@@ -63,10 +63,10 @@ enum Symbol {
 	Bar,
 	/// `:|:`, which is never one of a pair.
 	SingleBar,
-	/// `|:`.
-	LeftBar,
-	/// `:|`.
-	RightBar,
+	/// `|:`, and the left brackets of a floor and a ceiling. Unlike [`Symbol::Open`], they stay in the tree around an argument.
+	LeftSign(&'static str),
+	/// `:|`, and the right brackets of a floor and a ceiling.
+	RightSign(&'static str),
 	/// `/`.
 	Over,
 	/// `_`.
@@ -80,7 +80,7 @@ enum Symbol {
 	Sqrt,
 	Root,
 	Frac,
-	/// `abs` and `norm`, whose argument goes between these bars.
+	/// `abs`, `norm`, `floor`, and `ceil`, whose argument goes between this sign and the one that closes it.
 	Abs(&'static str),
 	/// A symbol that puts a sign over or under its one argument.
 	Accent(Slot, &'static str),
@@ -217,8 +217,8 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	(":}", CloseInvisible),
 	("|", Bar),
 	(":|:", SingleBar),
-	("|:", LeftBar),
-	(":|", RightBar),
+	("|:", LeftSign(sym::BAR)),
+	(":|", RightSign(sym::BAR)),
 	("(:", Open(sym::OPEN_ANGLE)), ("langle", Open(sym::OPEN_ANGLE)), ("<<", Open(sym::OPEN_ANGLE)),
 	(":)", Close(sym::CLOSE_ANGLE)), ("rangle", Close(sym::CLOSE_ANGLE)), (">>", Close(sym::CLOSE_ANGLE)),
 	// Other signs.
@@ -263,6 +263,7 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	("_", Sub),
 	("^", Sup),
 	("abs", Abs(sym::BAR)), ("Abs", Abs(sym::BAR)), ("norm", Abs(sym::DOUBLE_BAR)),
+	("floor", Abs(sym::OPEN_FLOOR)), ("ceil", Abs(sym::OPEN_CEILING)),
 	("overset", Place(Slot::Over)), ("stackrel", Place(Slot::Over)),
 	("underset", Place(Slot::Under)),
 	("hat", Accent(Slot::Over, sym::HAT)),
@@ -286,7 +287,6 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	// What the tree has nothing for.
 	("color", Unsupported(Takes::Attribute)), ("class", Unsupported(Takes::Attribute)), ("id", Unsupported(Takes::Attribute)),
 	("cancel", Unsupported(Takes::Argument)),
-	("floor", Unsupported(Takes::Argument)), ("ceil", Unsupported(Takes::Argument)),
 	("sfit", Unsupported(Takes::Argument)), ("bbsf", Unsupported(Takes::Argument)),
 	("bbcc", Unsupported(Takes::Argument)),
 	("tt", Unsupported(Takes::Argument)), ("mathtt", Unsupported(Takes::Argument)),
@@ -332,10 +332,10 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	("/_\\", Identifier(sym::TRIANGLE)), ("triangle", Identifier(sym::TRIANGLE)),
 	("vdots", Unsupported(Takes::Nothing)), ("ddots", Unsupported(Takes::Nothing)),
 	("diamond", Unsupported(Takes::Nothing)), ("square", Identifier(sym::SQUARE)),
-	("|__", Unsupported(Takes::Nothing)), ("lfloor", Unsupported(Takes::Nothing)),
-	("__|", Unsupported(Takes::Nothing)), ("rfloor", Unsupported(Takes::Nothing)),
-	("|~", Unsupported(Takes::Nothing)), ("lceiling", Unsupported(Takes::Nothing)),
-	("~|", Unsupported(Takes::Nothing)), ("rceiling", Unsupported(Takes::Nothing)),
+	("|__", LeftSign(sym::OPEN_FLOOR)), ("lfloor", LeftSign(sym::OPEN_FLOOR)),
+	("__|", RightSign(sym::CLOSE_FLOOR)), ("rfloor", RightSign(sym::CLOSE_FLOOR)),
+	("|~", LeftSign(sym::OPEN_CEILING)), ("lceiling", LeftSign(sym::OPEN_CEILING)),
+	("~|", RightSign(sym::CLOSE_CEILING)), ("rceiling", RightSign(sym::CLOSE_CEILING)),
 	("hbar", Unsupported(Takes::Nothing)),
 	(">->", Unsupported(Takes::Nothing)), ("rightarrowtail", Unsupported(Takes::Nothing)),
 	("->>", Unsupported(Takes::Nothing)), ("twoheadrightarrow", Unsupported(Takes::Nothing)),

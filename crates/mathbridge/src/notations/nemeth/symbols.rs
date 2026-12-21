@@ -100,6 +100,8 @@ pub(crate) static OPERATION_SIGNS: &[Sign] = &[
 	sign(sym::OR, "@+", "logical sum sign"),
 	// "Multiplication (times): Asterisk" (Rule 20 list).
 	sign(sym::ASTERISK, "@#", "asterisk"),
+	// "Ampersand (and, logical product)" (Rule 20 list, 20.3).
+	sign(sym::AMPERSAND, "_&", "ampersand"),
 ];
 
 /// Signs that come before what they apply to, with no space between.
@@ -284,6 +286,11 @@ pub(crate) static GROUPING_SIGNS: &[Sign] = &[
 	// Rule 19 list and Example 19-11.
 	sign(sym::OPEN_ANGLE, "..(", "left angle bracket"),
 	sign(sym::CLOSE_ANGLE, "..)", "right angle bracket"),
+	// "Half Brackets" (Rule 19 list and 19.5): the lower ones are the floor and the upper ones the ceiling.
+	sign(sym::OPEN_FLOOR, "@;(", "lower left half bracket"),
+	sign(sym::CLOSE_FLOOR, "@;)", "lower right half bracket"),
+	sign(sym::OPEN_CEILING, "@^(", "upper left half bracket"),
+	sign(sym::CLOSE_CEILING, "@^)", "upper right half bracket"),
 ];
 
 /// The vertical bar (Rule 19 symbol list, Examples 19-26 and 24-19). It is kept out of [`GROUPING_SIGNS`] because the same cell is the left sign and the right one.

@@ -146,6 +146,8 @@ pub(crate) static SIGNS: &[Sign] = &[
 	sign(sym::OR, "@6", "logical or sign"),
 	sign(sym::AND, "@8", "logical and sign"),
 	sign(sym::NOT, "@?", "logical not sign"),
+	// Rules of Unified English Braille 3.1.
+	sign(sym::AMPERSAND, "@&", "ampersand"),
 	// GTM 3 (2018), symbol list.
 	sign(sym::NOT_TILDE, "@9@:", "negated tilde"),
 	sign(sym::TILDE, "@9", "tilde"),

@@ -2832,3 +2832,100 @@ fn a_letter_with_its_own_scripts_takes_the_english_letter_indicator() {
 		r#"(row (scripts (row) (sub (row (scripts (id "x") (sub (row (id "y") (op "=") (id "z"))))))) (id "n"))"#
 	);
 }
+
+/// The brackets of a floor and a ceiling are delimiters, as parentheses are, and are in every notation but UEB, which has no sign for them.
+#[test]
+fn floors_and_ceilings_go_through_every_notation() {
+	let options = Options::default();
+	for (latex, nemeth, asciimath) in [
+		(r"\lfloor x\rfloor", "⠈⠰⠷⠭⠈⠰⠾", "floor(x)"),
+		(r"\lceil x\rceil^2", "⠈⠘⠷⠭⠈⠘⠾⠘⠆", "ceil(x)^2"),
+		(r"\frac{1}{\lfloor x\rfloor}", "⠹⠂⠌⠈⠰⠷⠭⠈⠰⠾⠼", "1/(floor(x))"),
+		(r"\lceil-\lfloor x\rfloor\rceil", "⠈⠘⠷⠤⠈⠰⠷⠭⠈⠰⠾⠈⠘⠾", "ceil(-floor(x))"),
+		(r"a_{\lfloor n\rfloor}+2", "⠁⠰⠈⠰⠷⠝⠈⠰⠾⠐⠬⠆", "a_(floor(n))+2"),
+	] {
+		let tree = parse(latex, Latex, &options);
+		assert!(tree.diagnostics.is_empty(), "{latex}: {:?}", tree.diagnostics);
+		assert_eq!(translate(latex, Latex, Nemeth, &options).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, AsciiMath, &options).text(), asciimath, "{latex}");
+		for notation in [Nemeth, Latex, AsciiMath, MathMl, Omml, Notation::UnicodeMath] {
+			let written = translate(latex, Latex, notation, &options);
+			assert!(written.rendered().diagnostics.is_empty(), "{latex} in {notation:?}");
+			let back = parse(written.text(), notation, &options);
+			assert!(back.diagnostics.is_empty(), "{latex} in {notation:?}: {:?}", back.diagnostics);
+			assert!(back.tree().same_structure(tree.tree()), "{latex} in {notation:?} is {}", back.tree());
+		}
+		let ueb = translate(latex, Latex, Ueb, &options);
+		assert!(!ueb.rendered().diagnostics.is_empty(), "{latex} in UEB says that the brackets were left out");
+	}
+	assert_eq!(translate(r"\left\lfloor x\right\rfloor", Latex, Latex, &options).text(), r"\lfloor x\rfloor");
+}
+
+/// Unlike AsciiMath's other brackets, those of a floor and a ceiling are not taken away around an argument.
+#[test]
+fn asciimath_floor_brackets_stay_around_an_argument() {
+	let options = Options::default();
+	let latex = |text: &str| translate(text, AsciiMath, Latex, &options).text().to_string();
+	assert_eq!(latex("floor x"), r"\lfloor x\rfloor");
+	assert_eq!(latex("|__x__|"), r"\lfloor x\rfloor");
+	assert_eq!(latex("lceiling x rceiling"), r"\lceil x\rceil");
+	assert_eq!(latex("sqrt|__x__|"), r"\sqrt{\lfloor x\rfloor}");
+	assert_eq!(latex("1/|~x~|"), r"\frac{1}{\lceil x\rceil}");
+	assert_eq!(latex("floor(x)/(2)"), r"\frac{\lfloor x\rfloor}{2}");
+	let stray = parse("sqrt(x__|", AsciiMath, &options);
+	assert!(stray.diagnostics.iter().any(|d| d.code == DiagnosticCode::UnmatchedClose), "{:?}", stray.diagnostics);
+}
+
+/// `\pmod{n}` is the group that `(\text{mod}\ n)` is, and what is typed of it so far is kept.
+#[test]
+fn pmod_is_a_group_that_holds_the_word_mod() {
+	let options = Options::default();
+	let tree = |text: &str| parse(text, Latex, &options).tree().to_string();
+	assert_eq!(tree(r"a\equiv b\pmod{n+1}"), tree(r"a\equiv b\ (\text{mod}\ n+1)"));
+	assert_eq!(tree(r"\pmod 5"), tree(r"(\text{mod}\ 5)"));
+	assert_eq!(translate(r"17\equiv 2\pmod{5}", Latex, Nemeth, &options).text(), "⠼⠂⠶⠀⠸⠇⠀⠼⠆⠷⠍⠕⠙⠀⠼⠢⠾");
+	assert_eq!(translate(r"17\equiv 2\pmod{5}", Latex, Ueb, &options).text(), "⠼⠁⠛⠀⠸⠿⠀⠼⠃⠐⠣⠍⠕⠙⠀⠼⠑⠐⠜");
+	for unfinished in [r"a\pmod", r"a\pmod{", r"a\pmod{n", r"a\pmod^2", r"{a\pmod}"] {
+		assert!(!parse(unfinished, Latex, &options).diagnostics.is_empty(), "{unfinished}");
+	}
+	assert!(!parse(r"a\pmod{}", Latex, &options).tree().to_string().contains("unclosed"));
+}
+
+/// The ampersand is a sign of operation.
+#[test]
+fn an_ampersand_goes_through_every_notation() {
+	let options = Options::default();
+	let tree = parse(r"P\&Q", Latex, &options);
+	assert_eq!(translate(r"P\&Q", Latex, Nemeth, &options).text(), "⠠⠏⠸⠯⠠⠟");
+	assert_eq!(translate(r"P\&Q", Latex, Ueb, &options).text(), "⠠⠏⠈⠯⠠⠟");
+	for notation in [Nemeth, Ueb, Latex, AsciiMath, MathMl, Omml, Notation::UnicodeMath] {
+		let written = translate(r"P\&Q", Latex, notation, &options);
+		let back = parse(written.text(), notation, &options);
+		assert!(
+			back.diagnostics.is_empty() && back.tree().same_structure(tree.tree()),
+			"{notation:?}: {}",
+			back.tree()
+		);
+	}
+}
+
+/// What is checked of every translation holds for these, finished and at every point while they are typed.
+#[test]
+fn floors_ceilings_pmod_and_ampersands_keep_the_invariants() {
+	let options = Options::default();
+	for (text, notation) in [
+		(r"\left\lceil\frac{x}{2}\right\rceil^2-\lfloor y\rfloor", Latex),
+		(r"P\&Q_{\lfloor n\rfloor}", Latex),
+		(r"a\equiv b\pmod{n^2}+\pmod 5", Latex),
+		("sqrt|__x__|+floor(y)&ceil z~|", AsciiMath),
+		("⠈⠰⠷⠭⠈⠰⠾⠸⠯⠈⠘⠷⠽⠈⠘⠾⠘⠆", Nemeth),
+		("⠠⠏⠈⠯⠠⠟", Ueb),
+		("⌊x⌋+⌈y⌉^2", Notation::UnicodeMath),
+		("<math><mo>⌊</mo><mi>x</mi><msup><mo>⌋</mo><mn>2</mn></msup></math>", MathMl),
+	] {
+		for (end, _) in text.char_indices().skip(1) {
+			check_everything(&text[..end], notation, &options);
+		}
+		check_everything(text, notation, &options);
+	}
+}

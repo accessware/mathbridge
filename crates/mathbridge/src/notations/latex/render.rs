@@ -684,6 +684,10 @@ fn delimiter(print: &str) -> Option<&'static str> {
 		"}" => Some("\\}"),
 		sym::OPEN_ANGLE => Some("\\langle"),
 		sym::CLOSE_ANGLE => Some("\\rangle"),
+		sym::OPEN_FLOOR => Some("\\lfloor"),
+		sym::CLOSE_FLOOR => Some("\\rfloor"),
+		sym::OPEN_CEILING => Some("\\lceil"),
+		sym::CLOSE_CEILING => Some("\\rceil"),
 		_ => None,
 	}
 }

@@ -254,6 +254,14 @@ pub const CLOSE_QUOTE: &str = "\u{201D}";
 pub const OPEN_ANGLE: &str = "\u{27E8}";
 /// `⟩` MATHEMATICAL RIGHT ANGLE BRACKET, U+27E9. U+232A and U+3009 are read as this.
 pub const CLOSE_ANGLE: &str = "\u{27E9}";
+/// `⌊` LEFT FLOOR, U+230A, also called a lower half bracket.
+pub const OPEN_FLOOR: &str = "\u{230A}";
+/// `⌋` RIGHT FLOOR, U+230B.
+pub const CLOSE_FLOOR: &str = "\u{230B}";
+/// `⌈` LEFT CEILING, U+2308, also called an upper half bracket.
+pub const OPEN_CEILING: &str = "\u{2308}";
+/// `⌉` RIGHT CEILING, U+2309.
+pub const CLOSE_CEILING: &str = "\u{2309}";
 /// `‘` LEFT SINGLE QUOTATION MARK, U+2018.
 pub const OPEN_SINGLE_QUOTE: &str = "\u{2018}";
 /// `’` RIGHT SINGLE QUOTATION MARK, U+2019.
@@ -299,6 +307,8 @@ pub const INFINITY: &str = "\u{221E}";
 pub const PARTIAL: &str = "\u{2202}";
 /// `∇` NABLA, U+2207, also called del. An identifier, like [`INFINITY`].
 pub const NABLA: &str = "\u{2207}";
+/// `&` AMPERSAND, for a logical "and".
+pub const AMPERSAND: &str = "&";
 /// `%` PERCENT SIGN, written after what it applies to.
 pub const PERCENT: &str = "%";
 /// `°` DEGREE SIGN, U+00B0. It is not in the tree: as in TeX, a degree is a superscript [`RING`], which every reader gives for this sign.
@@ -459,7 +469,7 @@ pub fn operator_class(op: &str) -> OperatorClass {
 	match op {
 		PLUS | MINUS | PLUS_MINUS | MINUS_PLUS => OperatorClass::Sign,
 		TIMES | DOT | DIVIDE | SLASH | UNION | INTERSECTION | SET_MINUS | BAR | DOUBLE_BAR => OperatorClass::Operation,
-		AND | OR | ASTERISK => OperatorClass::Operation,
+		AND | OR | ASTERISK | AMPERSAND => OperatorClass::Operation,
 		CIRCLED_PLUS | CIRCLED_MINUS | CIRCLED_TIMES | CIRCLED_DOT => OperatorClass::Operation,
 		FOR_ALL | EXISTS | NOT_EXISTS | NOT => OperatorClass::Prefix,
 		_ if is_large_operator(op) => OperatorClass::Prefix,
@@ -476,8 +486,8 @@ pub fn operator_class(op: &str) -> OperatorClass {
 		LESS_OVER_EQUAL | GREATER_OVER_EQUAL | LESS_TILDE | GREATER_TILDE | SUBSET_OVER_EQUAL | SUPERSET_OVER_EQUAL
 		| DOT_EQUAL | DOTS_EQUAL | RING_EQUAL | DELTA_EQUAL | QUESTIONED_EQUAL => OperatorClass::Comparison,
 		_ if is_arrow(op) => OperatorClass::Comparison,
-		"(" | "[" | "{" | OPEN_ANGLE => OperatorClass::Open,
-		")" | "]" | "}" | CLOSE_ANGLE => OperatorClass::Close,
+		"(" | "[" | "{" | OPEN_ANGLE | OPEN_FLOOR | OPEN_CEILING => OperatorClass::Open,
+		")" | "]" | "}" | CLOSE_ANGLE | CLOSE_FLOOR | CLOSE_CEILING => OperatorClass::Close,
 		"\u{2061}" | "\u{2062}" | "\u{2063}" | "\u{2064}" => OperatorClass::Invisible,
 		COMMA | COLON | SEMICOLON | PERIOD | DASH | EM_DASH => OperatorClass::Separator,
 		OPEN_QUOTE | OPEN_SINGLE_QUOTE | OPEN_ANGLE_QUOTE => OperatorClass::OpenQuote,
@@ -739,14 +749,27 @@ pub(crate) fn is_primes(node: &crate::Node) -> bool {
 	node.row_items().is_some_and(|items| !items.is_empty() && leading_primes(items) == items.len())
 }
 
-/// True for `(`, `[`, `{`, and `⟨`.
+/// True for `(`, `[`, `{`, `⟨`, `⌊`, and `⌈`.
 pub(crate) fn is_open_delimiter(s: &str) -> bool {
 	operator_class(s) == OperatorClass::Open
 }
 
-/// True for `)`, `]`, `}`, and `⟩`.
+/// True for `)`, `]`, `}`, `⟩`, `⌋`, and `⌉`.
 pub(crate) fn is_close_delimiter(s: &str) -> bool {
 	operator_class(s) == OperatorClass::Close
+}
+
+/// The right delimiter that goes with a left one. A vertical bar is its own.
+pub(crate) fn closing_delimiter(open: &str) -> &str {
+	match open {
+		"(" => ")",
+		"[" => "]",
+		"{" => "}",
+		OPEN_ANGLE => CLOSE_ANGLE,
+		OPEN_FLOOR => CLOSE_FLOOR,
+		OPEN_CEILING => CLOSE_CEILING,
+		other => other,
+	}
 }
 
 /// True if `text` is a numeral this crate can translate: ASCII digits with at most one decimal point, and at least one digit.

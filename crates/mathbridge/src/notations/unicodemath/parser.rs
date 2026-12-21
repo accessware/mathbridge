@@ -119,7 +119,7 @@ fn override_sign(c: char) -> Option<&'static str> {
 
 /// True for the signs that the tree has a group for.
 fn makes_group(open: &str, close: Option<&str>) -> bool {
-	let group = |sign: &str| matches!(sign, "(" | "[" | "{" | sym::OPEN_ANGLE);
+	let group = |sign: &str| sym::is_open_delimiter(sign);
 	let bar = |sign: &str| sign == sym::BAR || sign == sym::DOUBLE_BAR;
 	match close {
 		Some(close) => (group(open) && group_close(close)) || (bar(open) && close == open),
@@ -128,7 +128,7 @@ fn makes_group(open: &str, close: Option<&str>) -> bool {
 }
 
 fn group_close(sign: &str) -> bool {
-	matches!(sign, ")" | "]" | "}" | sym::CLOSE_ANGLE)
+	sym::is_close_delimiter(sign)
 }
 
 /// The degree sign, which is a ring in a superscript in the tree.

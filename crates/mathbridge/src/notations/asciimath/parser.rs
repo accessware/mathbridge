@@ -142,7 +142,7 @@ fn is_infix(kind: Kind) -> bool {
 
 fn is_right_bracket(kind: Kind) -> bool {
 	use Symbol::*;
-	matches!(kind, Kind::Symbol(Close(_) | CloseInvisible | RightBar))
+	matches!(kind, Kind::Symbol(Close(_) | CloseInvisible | RightSign(_)))
 }
 
 impl<'a> Parser<'a> {
@@ -218,7 +218,7 @@ impl<'a> Parser<'a> {
 			if is_right_bracket(kind) {
 				let node = match kind {
 					Kind::Symbol(Symbol::Close(close)) => self.operator(close, span, "right bracket"),
-					Kind::Symbol(Symbol::RightBar) => self.operator(sym::BAR, span, "right vertical bar"),
+					Kind::Symbol(Symbol::RightSign(sign)) => self.operator(sign, span, "right bracket"),
 					_ => self.leaf(
 						NodeKind::Unknown {
 							notation: Notation::AsciiMath,
@@ -432,6 +432,7 @@ impl<'a> Parser<'a> {
 						if alone
 							&& let NodeKind::Group { open, body, close } = &node.kind
 							&& sym::is_open_delimiter(open)
+							&& !matches!(open.as_str(), sym::OPEN_FLOOR | sym::OPEN_CEILING)
 						{
 							let all = self.sink.span(node.id);
 							let inside = self.sink.span(body.id);
@@ -567,14 +568,13 @@ impl<'a> Parser<'a> {
 						));
 						self.leaf(NodeKind::Identifier(letter.to_string()), Span::new(middle, span.end), "letter")
 					}
-					Symbol::Open(_) | Symbol::LeftBar if depth >= self.sink.max_depth() => {
-						let sign = if let Symbol::Open(open) = symbol { open } else { sym::BAR };
+					Symbol::Open(sign) | Symbol::LeftSign(sign) if depth >= self.sink.max_depth() => {
 						let node = self.operator(sign, span, "left bracket");
 						self.unpaired(span);
 						node
 					}
 					Symbol::Open(open) if !strips => self.group(open, span, depth),
-					Symbol::LeftBar => self.group(sym::BAR, span, depth),
+					Symbol::LeftSign(sign) => self.group(sign, span, depth),
 					Symbol::OpenInvisible if depth >= self.sink.max_depth() => {
 						self.unknown(span, DiagnosticCode::NestingTooDeep, TOO_DEEP)
 					}
@@ -601,7 +601,7 @@ impl<'a> Parser<'a> {
 					Symbol::Sqrt => self.root(span, false, stop, depth),
 					Symbol::Root => self.root(span, true, stop, depth),
 					Symbol::Frac => self.prefix_fraction(span, stop, depth),
-					Symbol::Abs(bar) => self.absolute(bar, span, stop, depth),
+					Symbol::Abs(open) => self.absolute(open, span, stop, depth),
 					Symbol::Accent(place, sign) => {
 						let last = Last::One(self.accent(span, place, sign, stop, depth));
 						let limits = sign == sym::BRACE_OVER || sign == sym::BRACE_UNDER;
@@ -626,7 +626,7 @@ impl<'a> Parser<'a> {
 						return found(Last::Many(Vec::new(), span), before);
 					}
 					// These were dealt with above.
-					Symbol::Close(_) | Symbol::CloseInvisible | Symbol::RightBar => {
+					Symbol::Close(_) | Symbol::CloseInvisible | Symbol::RightSign(_) => {
 						return None;
 					}
 					Symbol::Over | Symbol::Sub | Symbol::Sup | Symbol::Degree => return None,
@@ -691,7 +691,7 @@ impl<'a> Parser<'a> {
 				self.take(span, node.id, Part::Char(0), "decimal point");
 				node
 			}
-			'+' | '-' | '=' | '!' | '%' | ',' | ';' | ':' | '.' | '?' => {
+			'+' | '-' | '=' | '!' | '%' | '&' | ',' | ';' | ':' | '.' | '?' => {
 				let written = c.to_string();
 				let node = self.operator(canonical_operator(&written), span, "operator");
 				if c == ',' && self.comma_may_group_digits(span) {
@@ -899,8 +899,7 @@ impl<'a> Parser<'a> {
 	/// The sign for a right bracket that closes a visible one, if the tree has it.
 	fn right_bracket(kind: Kind) -> Option<&'static str> {
 		match kind {
-			Kind::Symbol(Symbol::Close(close)) => Some(close),
-			Kind::Symbol(Symbol::RightBar) => Some(sym::BAR),
+			Kind::Symbol(Symbol::Close(close) | Symbol::RightSign(close)) => Some(close),
 			_ => None,
 		}
 	}
@@ -1022,9 +1021,9 @@ impl<'a> Parser<'a> {
 		let start = self.pos;
 		let (mut items, _) = self.inside(id, span, depth);
 		let Token { kind, span } = self.peek();
-		if kind == Kind::Symbol(Symbol::RightBar) {
-			let node = self.operator(sym::BAR, span, "right vertical bar");
-			let message = "this bar has no left bracket that is printed";
+		if let Kind::Symbol(Symbol::RightSign(sign)) = kind {
+			let node = self.operator(sign, span, "right bracket");
+			let message = "this has no left bracket that is printed";
 			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnmatchedClose, span, message).with_node(node.id));
 			items.push(node);
 		}
@@ -1251,16 +1250,16 @@ impl<'a> Parser<'a> {
 		self.sink.node_with(id, kind, Span::new(name.start, self.pos))
 	}
 
-	/// `abs(x)` or `norm(x)`
-	fn absolute(&mut self, bar: &str, name: Span, stop: Stop, depth: usize) -> Node {
+	/// `abs(x)`, `norm(x)`, `floor(x)`, or `ceil(x)`.
+	fn absolute(&mut self, open: &str, name: Span, stop: Stop, depth: usize) -> Node {
 		let id = self.sink.fresh();
-		let bar = || bar.to_string();
-		self.take(name, id, Part::Open, "absolute value or norm symbol");
+		let close = || sym::closing_delimiter(open).to_string();
+		self.take(name, id, Part::Open, "symbol for what encloses its argument");
 		let (body, closed) = match self.argument(id, Part::Extra, Part::Close, stop, depth, false) {
 			Some(found) => found,
 			None => (self.sink.empty_row(self.pos), false),
 		};
-		let kind = NodeKind::Group { open: bar(), body: Box::new(body), close: closed.then(bar) };
+		let kind = NodeKind::Group { open: open.to_string(), body: Box::new(body), close: closed.then(close) };
 		self.sink.node_with(id, kind, Span::new(name.start, self.pos))
 	}
 
@@ -1365,5 +1364,5 @@ impl<'a> Parser<'a> {
 
 fn is_left_bracket(symbol: Symbol) -> bool {
 	use Symbol::*;
-	matches!(symbol, Open(_) | OpenInvisible | LeftBar)
+	matches!(symbol, Open(_) | OpenInvisible | LeftSign(_))
 }

@@ -159,8 +159,7 @@ fn the_symbols_of_the_site() {
 fn the_symbols_that_are_not_supported() {
 	let options = Options::default();
 	let names = "*** star |>< ltimes ><| rtimes |><| bowtie \
-	             aleph vdots ddots diamond |__ lfloor __| rfloor \
-	             |~ lceiling ~| rceiling -< prec -<= preceq >- succ >-= succeq TT top |-- \
+	             aleph vdots ddots diamond -< prec -<= preceq >- succ >-= succeq TT top |-- \
 	             vdash |== models >-> rightarrowtail ->> twoheadrightarrow >->> twoheadrightarrowtail \
 	             sech csch dim mod gcd lcm lub glb";
 	for name in names.split_whitespace() {
@@ -174,7 +173,7 @@ fn the_symbols_that_are_not_supported() {
 		assert!(parsed.has(DiagnosticClass::Unsupported), "{name:?}");
 	}
 	// These apply to what comes after them, which is kept too.
-	for name in ["floor", "ceil", "cancel", "color(red)", "tt", "mathtt", "bbsf", "bbfr"] {
+	for name in ["cancel", "color(red)", "tt", "mathtt", "bbsf", "bbfr"] {
 		let parsed = parse(&format!("{name}(x)"), AsciiMath, &options);
 		let items = parsed.tree().row_items().unwrap_or_default();
 		assert!(

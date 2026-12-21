@@ -597,8 +597,17 @@ impl Renderer {
 			}
 			return;
 		}
-		if open == sym::DOUBLE_BAR && close.is_none_or(|close| close == open) {
-			self.put("norm", node.id, Part::Open, "norm symbol");
+		// AsciiMath's `|__` and its like are signs and not brackets, so that `1/|__x__|` would have only the first of them under the line.
+		let function = match open {
+			sym::DOUBLE_BAR => Some(("norm", "norm symbol")),
+			sym::OPEN_FLOOR => Some(("floor", "floor symbol")),
+			sym::OPEN_CEILING => Some(("ceil", "ceiling symbol")),
+			_ => None,
+		};
+		if let Some((name, label)) =
+			function.filter(|_| close.is_none_or(|close| close == sym::closing_delimiter(open)))
+		{
+			self.put(name, node.id, Part::Open, label);
 			self.open("(", node.id, Part::Extra, "left bracket");
 			self.inside(body, ")", height + 1);
 			match close {
@@ -857,7 +866,7 @@ impl Renderer {
 			"(" | "[" | "{" | ")" | "]" | "}" => self.quote(id, op),
 			// Outside quotation marks an en dash could be a minus sign.
 			sym::DASH | sym::EM_DASH => self.quote(id, op),
-			"+" | "=" | "!" | "%" | "," | ";" | "?" => self.put(op, id, Part::Atom, "operator"),
+			"+" | "=" | "!" | "%" | "&" | "," | ";" | "?" => self.put(op, id, Part::Atom, "operator"),
 			sym::PERIOD => {
 				self.put(op, id, Part::Atom, "operator");
 				self.after_period = true;
@@ -894,11 +903,15 @@ impl Renderer {
 }
 
 /// True for a word that AsciiMath has a symbol for, which prints it with a space on each side.
-/// How a bracket is written: the angle brackets as `(:` and `:)`, and the others as themselves.
+/// How a bracket is written: the angle brackets as `(:` and `:)`, those of a floor and a ceiling as `|__ __|` and `|~ ~|`, and the others as themselves.
 fn spelling(bracket: &str) -> &str {
 	match bracket {
 		sym::OPEN_ANGLE => "(:",
 		sym::CLOSE_ANGLE => ":)",
+		sym::OPEN_FLOOR => "|__",
+		sym::CLOSE_FLOOR => "__|",
+		sym::OPEN_CEILING => "|~",
+		sym::CLOSE_CEILING => "~|",
 		_ => bracket,
 	}
 }

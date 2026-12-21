@@ -74,6 +74,8 @@ pub(crate) enum CommandKind {
 	Face(Face),
 	/// `\operatorname`, whose one argument is a name of several letters, as in `\operatorname{Var}`.
 	OperatorName,
+	/// `\pmod`, which prints "(mod n)" with its one argument for the n.
+	Modulus,
 	/// `\mathrm`: upright letters, which are a word or a unit if there are several and nothing else, as in `\mathrm{cm}`, and plain letters otherwise, as in `\mathrm{d}x` and `\mathrm{H_2O}`.
 	Upright,
 }
@@ -264,6 +266,7 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("partial", CommandKind::Identifier("\u{2202}")),
 	("nabla", CommandKind::Identifier("\u{2207}")),
 	("%", CommandKind::Operator("%")),
+	("&", CommandKind::Operator("&")),
 	("$", CommandKind::Identifier("$")),
 	("pounds", CommandKind::Identifier("\u{A3}")),
 	("yen", CommandKind::Identifier("\u{A5}")),
@@ -344,6 +347,11 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("rparen", CommandKind::Close(")")),
 	("langle", CommandKind::Open(crate::symbols::OPEN_ANGLE)),
 	("rangle", CommandKind::Close(crate::symbols::CLOSE_ANGLE)),
+	("lfloor", CommandKind::Open(crate::symbols::OPEN_FLOOR)),
+	("rfloor", CommandKind::Close(crate::symbols::CLOSE_FLOOR)),
+	("lceil", CommandKind::Open(crate::symbols::OPEN_CEILING)),
+	("rceil", CommandKind::Close(crate::symbols::CLOSE_CEILING)),
+	("pmod", CommandKind::Modulus),
 	// The first command for each face is the one that is written.
 	("mathbf", CommandKind::Face(Face::Bold)),
 	("boldsymbol", CommandKind::Face(Face::Bold)),

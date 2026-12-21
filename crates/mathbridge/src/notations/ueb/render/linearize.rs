@@ -499,13 +499,7 @@ impl Linearizer {
 		}
 		self.followed(close.is_some(), |lin| lin.node(body, height + 1));
 		self.incomplete |= close.is_none();
-		let matching = match open {
-			"(" => ")",
-			"[" => "]",
-			"{" => "}",
-			sym::OPEN_ANGLE => sym::CLOSE_ANGLE,
-			other => other,
-		};
+		let matching = sym::closing_delimiter(open);
 		let Some(close) = close.or((self.unclosed == Unclosed::Close).then_some(matching)) else { return };
 		if close.is_empty() {
 			return;

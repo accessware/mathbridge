@@ -20,7 +20,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | Quotation marks and dashes | `“ ”`, `‘ ’`, `« »`, `–`, and `—`, each a sign of its own. Two marks that go together are not a group. |
 | Words | Words and abbreviations: English letters, with single spaces, full stops, hyphens, and apostrophes. In UEB, 160 words are contracted and the rest spelled out. |
 | Other signs | `∅`; `!` (factorial) and `%` after an operand; `…` and `⋯` (ellipses), which stand where an operand would. |
-| Groups | `( )`, `[ ]`, `{ }`, `⟨ ⟩`, a pair of vertical bars (an absolute value), and a pair of double ones `‖ ‖`, closed or still open. |
+| Groups | `( )`, `[ ]`, `{ }`, `⟨ ⟩`, `⌊ ⌋`, `⌈ ⌉`, a pair of vertical bars (an absolute value), and a pair of double ones `‖ ‖`, closed or still open. |
 | Fractions | A numerator over a denominator, with a horizontal line. |
 | Radicals | Square roots and roots with an index. |
 | Scripts | A superscript, a subscript, or both, on the right of a base. The base may be a single vertical bar, which then means "evaluated at". |
@@ -71,7 +71,8 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `::` | A proportion sign. |
 | `“ ” ‘ ’ « »`, `"`, `` ` `` | Quotation marks. A `"` opens or closes by what is before it. |
 | `–`, `—` | Dashes. Outside `\text`, a `–` is reported as `ambiguous`, since it may be a minus sign. Two hyphens are two minus signs. |
-| `( ) [ ]`, `\{ \}`, `\lbrace \rbrace \lbrack \rbrack \lparen \rparen`, `\langle \rangle` | Delimiters, paired into groups. |
+| `( ) [ ]`, `\{ \}`, `\lbrace \rbrace \lbrack \rbrack \lparen \rparen`, `\langle \rangle`, `\lfloor \rfloor`, `\lceil \rceil` | Delimiters, paired into groups. |
+| `\pmod` | A group in parentheses that holds the word "mod" and the argument. Written: `(\text{mod }n)`, which is the same tree. |
 | `\|`, `\vert` | A vertical bar. Read from left to right, it closes a pair if one is open directly around it and an operand comes before it, and opens one otherwise. Pairings that could be otherwise are reported as `ambiguous`. A bar after an operand that gets no partner is a single one: see below. |
 | `\mid` | A single vertical bar. |
 | `\lvert`, `\rvert` | A left and a right vertical bar. |
@@ -87,7 +88,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\sum \prod \bigcap \bigcup \bigwedge \bigvee`, `\lim \max \min \sup \inf \det`, `\varlimsup \varliminf` | `^` and `_` after these are limits over and under them, as in a displayed formula; `\nolimits` puts them at the side. |
 | `\int \iint \iiint \oint` | Integral signs, the last with a circle over it. `^` and `_` after these are scripts, unless `\limits` comes between. |
 | `\infty`, `\circ`, `\frown`, `\smile` | `∞`, `∘`, and the arcs `⌢` and `⌣`. |
-| `\partial`, `\nabla`, `\%` | `∂`, `∇`, and `%`. A `%` with no backslash begins a comment in TeX, and is reported. |
+| `\partial`, `\nabla`, `\%`, `\&` | `∂`, `∇`, `%`, and `&`. A `%` with no backslash begins a comment in TeX, and is reported. |
 | `\$`, `\pounds`, `\yen` | `$`, `£`, and `¥`. The other currency signs have no command for mathematics, and are read and written as characters, which is reported when they are written. |
 | `\angle`, `\triangle`, `\square \Box`, `\bigcirc`, `\lozenge \Diamond`, `\blacktriangle`, `\blacksquare` | Shapes. The others have no command, and are read and written as characters, which is reported when they are written. |
 | `\operatorname{}` | Around letters and nothing else, one name of those letters, as a multi-letter `<mi>` is (`\operatorname{Var}`). A name of several letters that is not a known function name is written this way. Around anything else, reported as unsupported. |
@@ -126,6 +127,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `CC NN QQ RR ZZ` | `ℂ ℕ ℚ ℝ ℤ`, which are written so. |
 | `sin`, `log`, and the other function names of the site that the tree has | Function names. One goes with what comes after it, so `sin x/2` is a fraction with `sin x` over the line. `f` and `g` do so only before a bracket. |
 | `( ) [ ] { }`, `(: :)`, `<< >>`, `langle rangle` | Delimiters. The last three are angle brackets. Around an argument, a script, or a part of a fraction, they only group, and are not in the tree. |
+| `floor`, `ceil`, `\|__ __\|`, `lfloor rfloor`, `\|~ ~\|`, `lceiling rceiling` | A floor and a ceiling, which stay in the tree wherever they are. Written: `floor(x)` and `ceil(x)`. The brackets are signs to AsciiMath, which puts only the first of them under the line of `1/\|__x__\|`; here they enclose what is between them. |
 | `{: :}` | Invisible brackets. They group, and `:}` can stand for a right bracket that is not printed. |
 | `\|`, `\|:`, `:\|`, `:\|:`, `abs(x)` | Vertical bars: one to be paired, a left one, a right one, and a single one; and an absolute value. |
 | `norm(x)` | Double vertical bars. |
@@ -146,7 +148,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `and`, `or`, `if` | Words. |
 | The characters themselves, such as `≤` or `α` | The same signs and letters. |
 
-These are kept and reported as `unsupported`: matrices and determinants (the brackets and commas are read as such), the typefaces `tt`, `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, `floor`, `ceil`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
+These are kept and reported as `unsupported`: matrices and determinants (the brackets and commas are read as such), the typefaces `tt`, `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
 
 A few things are not read as the reference implementation prints them, because what it prints cannot have been meant. `x^2_1` is read as `x_1^2`, `y'/2` as a fraction with the whole of `y'` over the line, and `^2` with nothing before it as a script with no base. Each is reported.
 
@@ -175,7 +177,7 @@ UnicodeMath is the linear format of Word's equation editor, the text that is typ
 | `∑ ∏ ⋃` and the other large operators, `lim`, `max`, `min` | Their `_` and `^` are under and over them. What they apply to follows `▒` or a space. |
 | `∫ ∬ ∮` and the other integrals | Their `_` and `^` are scripts. |
 | `sin`, `log`, and the other function names | A name, when the letters are exactly the name. What it applies to follows U+2061, a space, or brackets, and is one operand with it: `sin x/2` has `sin x` over the line. |
-| `( ) [ ] { } ⟨ ⟩` | Brackets. They need not match: `[0,1)`. Other brackets, such as `⌊ ⌋`, are read as signs. |
+| `( ) [ ] { } ⟨ ⟩ ⌊ ⌋ ⌈ ⌉` | Brackets. They need not match: `[0,1)`. |
 | `├`, `┤` | Make what follows them a left or a right bracket, or with a space, none. |
 | `〖 〗` | Brackets that are not printed. |
 | `\|`, `‖` | Vertical bars, paired as in AsciiMath. A bar with scripts is "evaluated at". |
@@ -330,11 +332,13 @@ The section given for each example is the section of the book it appears under, 
 | 18 | Abbreviated function names, written as their letters, with a space after the name or after its script (18.4.1), and none before a comma, a comparison sign's own space, or a closing fraction indicator. No English-letter indicator after one (18.1). | 18-2, 18-8, 18-9, 18-10, 18-12, 18-14, 18-15, 18-17, 18-18, 18-19, 6-15, and 18-20 and 18-21 (see below) |
 | 19 | Parentheses, brackets, braces, and angle brackets. | 19-9, 19-10, 19-11, 19-36, 19-37 |
 | 19.2 | A brace or a bracket on its side, over or under an expression. | 19-18, 19-19, 19-20 |
+| 19.5 | Half brackets of ordinary size, the lower ones for a floor and the upper ones for a ceiling. | None. Tested in `tests/regressions.rs` |
 | 19.5.2 | Vertical bars in pairs. | 19-26 |
 | 19.5, 24.1.i | Double vertical bars in pairs. | 24-20 |
 | 19.5, 24.1.i | A single vertical bar with scripts ("evaluated at"), with a dot 5 between it and an absolute value before it. | 19-28, 19-29, 24-22 |
 | 20 | The signs of operation `+ − ± ∓ × ⋅ ÷ / ∪ ∩ ∖`, unspaced. | 20-1, 20-8, 20-10, 20-31, 20-33, 20-39, 20-40, 20-41, 20-42 |
 | 20 | `∧` and `∨`, unspaced. | 20-34, 20-35 |
+| 20.3 | The ampersand as a sign of operation, unspaced. | None. Tested in `tests/regressions.rs` |
 | 20.9, 24.1.k | A tilde that means "not", unspaced, with a dot 5 between two of them. | 20-50, 20-51, 20-52, 24-25 |
 | 20.4, 21 | Large operators, written as the letters and signs of ordinary size that they look like, with limits. | 15-37, 21-27, 21-31, 21-32, 26-20; 20-32 (in `tests/regressions.rs`) |
 | 20.6 | A dot 5 between a plus and a minus sign printed side by side. | 20-36, 20-37, 20-38 |
@@ -435,6 +439,7 @@ Each example is written exactly as the document has it, and read back exactly, u
 | GTM 14, 3.6, RUEB 11.7 | Shapes, with a terminator if anything but a space follows, and a grade 1 indicator unless the shape is a filled one. They are written unspaced from what follows. | 3, and 1 read only |
 | GTM 11, 11.5.1, RUEB 3.21 | `∂`, `∇`, `∠`, and the percent sign, unspaced. | 1, for `∂`. None for `∇`, `∠`, and the percent sign |
 | GTM 3, RUEB Appendix 3 | `≅` and `≑` as signs of their own. The other compounded and modified signs of comparison, which UEB has no sign for, are written as the sign with what is under and over it (GTM 12), and read back as one sign. | Tested in `tests/regressions.rs` |
+| RUEB 3.1 | The ampersand, unspaced. | None. Tested in `tests/regressions.rs` |
 | RUEB 3.10, GTM 2.10 | Currency signs, before or after a numeral, as print has them. | 3 |
 | RUEB 3.11, GTM 2.10, 9.3.1 | The degree sign, after what it is on and with no level indicator; on nothing, as in `°C`. | 4, and 1 in GTM 9.4 read only |
 | RUEB 15.1 | Double vertical bars, each of two vertical lines. | None |

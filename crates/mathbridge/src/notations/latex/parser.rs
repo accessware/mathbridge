@@ -714,6 +714,7 @@ impl<'a> Parser<'a> {
 						return Piece::One(self.unknown(span, DiagnosticCode::UnexpectedToken, message));
 					}
 					Some(CommandKind::Fraction) => return Piece::One(self.fraction(span, stop, depth)),
+					Some(CommandKind::Modulus) => return Piece::One(self.modulus(span, stop, depth)),
 					Some(CommandKind::Root) => return Piece::One(self.root(span, stop, depth)),
 					Some(CommandKind::Not) => return Piece::One(self.negation(span)),
 					Some(CommandKind::Text) => match self.text_command(span, owner) {
@@ -1286,6 +1287,38 @@ impl<'a> Parser<'a> {
 				Some((self.sink.node(NodeKind::Row(items), Span::new(start, self.pos)), true))
 			}
 		}
+	}
+
+	/// `\pmod{n}`: a group that holds the word "mod" and the argument, as `(\text{mod}\ n)` does. The word is what the command spells after its `\p`.
+	fn modulus(&mut self, command: Span, stop: Stop, depth: usize) -> Node {
+		if depth >= self.sink.max_depth() {
+			let message = "this is nested too deeply to be read".to_string();
+			return self.unknown(command, DiagnosticCode::NestingTooDeep, message);
+		}
+		let id = self.sink.fresh();
+		let letters = command.end - "mod".len();
+		self.sink.seg(Span::new(command.start, letters), id, Part::Open, "modulus command");
+		let word = self.sink.node(NodeKind::Text("mod".to_string()), Span::new(letters, command.end));
+		for (i, at) in (0..).zip(letters..command.end) {
+			self.sink.seg(Span::new(at, at + 1), word.id, Part::Char(i), "text");
+		}
+		self.pos = command.end;
+		let mut items = vec![word];
+		let closed = match self.argument(id, Part::Extra, Part::Close, stop, depth) {
+			Some((Node { kind: NodeKind::Row(argument), .. }, closed)) => {
+				items.extend(argument);
+				closed
+			}
+			Some((node, closed)) => {
+				items.push(node);
+				closed
+			}
+			None => false,
+		};
+		let body = self.sink.node(NodeKind::Row(items), Span::new(letters, self.pos));
+		let kind =
+			NodeKind::Group { open: "(".to_string(), body: Box::new(body), close: closed.then(|| ")".to_string()) };
+		self.sink.node_with(id, kind, Span::new(command.start, self.pos))
 	}
 
 	fn fraction(&mut self, command: Span, stop: Stop, depth: usize) -> Node {
