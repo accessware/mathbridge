@@ -1,6 +1,9 @@
 //! Checks for two texts of one expression that are edited in turn, shared by the property tests and the fuzz targets.
 
-use mathbridge::{Change, Edit, Linked, Notation, Options, Parsed, Side, map::check_coverage, parse};
+use mathbridge::{
+	Change, Diagnostic, DiagnosticClass, DiagnosticCode, Edit, Linked, Notation, Options, Parsed, Side,
+	map::check_coverage, parse,
+};
 
 /// One edit to one of the two texts.
 #[derive(Clone, Debug)]
@@ -33,16 +36,45 @@ pub fn edited_text(text: &str, edit: &TypedEdit) -> String {
 	format!("{}{replacement}{}", &text[..range.start], &text[range.end..])
 }
 
-/// True if `text` says what a new translation of `edited` says, in one of the two notations, or translates without a complaint to what reads as `edited` itself, as [`Linked`] promises. This is the promise, and so the rule `Linked` keeps to; `tests/homework.rs` checks merges by another.
+/// True if `text` says what a new translation of `edited` says, in one of the two notations, or translates without a complaint to what reads as `edited` itself, as [`Linked`] promises. What in `edited` could not be read can be missing if the new translation leaves it out as well. This is the promise, and so the rule `Linked` keeps to; `tests/homework.rs` checks merges by another.
 pub fn says_the_same(text: &Parsed, edited: &Parsed, options: &Options) -> bool {
 	let fresh = parse(edited.render(text.notation, options).text(), text.notation, options);
 	let in_edited = text.render(edited.notation, options);
+	let (written, whole) = (fresh.tree().to_string(), edited.tree().to_string());
+	let readable = if written.contains("(unknown ") { whole.clone() } else { without_unknown(&whole) };
+	let clean = |d: &Diagnostic| d.class() == DiagnosticClass::Ambiguous || d.code == DiagnosticCode::ReadOtherwise;
 	text.source() == fresh.source()
 		|| text.render(text.notation, options).text() == fresh.render(text.notation, options).text()
 		|| in_edited.text() == fresh.render(edited.notation, options).text()
-		|| in_edited.diagnostics.iter().all(|d| {
-			d.class() == mathbridge::DiagnosticClass::Ambiguous || d.code == mathbridge::DiagnosticCode::ReadOtherwise
-		}) && parse(in_edited.text(), edited.notation, options).tree().same_structure(edited.tree())
+		|| in_edited.diagnostics.iter().all(clean) && {
+			let back = parse(in_edited.text(), edited.notation, options).tree().to_string();
+			back == whole || back == readable
+		}
+}
+
+/// A tree, as it is displayed, without the unknown items in its rows. One that has a script or something over it stays.
+fn without_unknown(tree: &str) -> String {
+	let mut out = String::new();
+	let mut rest = tree;
+	while let Some(at) = rest.find(" (unknown ") {
+		out.push_str(&rest[..at]);
+		let is_base = out.ends_with("(scripts") || out.ends_with("(modified");
+		// What it is of is quoted, and a quotation mark in that has a backslash before it.
+		let item = &rest[at..];
+		let quoted = item.find('"').expect("a quoted text") + 1;
+		let mut escaped = false;
+		let end = item[quoted..].find(|c| {
+			let ends = c == '"' && !escaped;
+			escaped = c == '\\' && !escaped;
+			ends
+		});
+		let end = quoted + end.expect("the end of a quoted text") + 2;
+		if is_base {
+			out.push_str(&item[..end]);
+		}
+		rest = &item[end..];
+	}
+	out + rest
 }
 
 /// Starts a [`Linked`] with `print`, makes `edits` to it in turn, and checks after each that both texts are whole, that the text that was not edited was left alone if the edit made no difference to it and says what the edited one says if it did, and that a cursor anywhere is carried to a place in the other text. Panics if not.

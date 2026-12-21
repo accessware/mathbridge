@@ -989,63 +989,91 @@ proptest! {
 	}
 }
 
-/// How often a random edit is carried over by rewriting the other text. `MATHBRIDGE_SHOW_REWRITES=n` prints the n shortest that were.
+/// An edit that rewrote the other text: whether a text was out of order, how long the two are, and what they are.
+type Rewrite = (bool, usize, String);
+
+/// How often a random edit is carried over by rewriting the other text: how many there were of each kind, and those that rewrote.
+///
+/// The kinds are the change, whether the two texts were in order before the edit and the edited one is after it, and the notations.
+fn rewrites(cases: usize) -> (std::collections::BTreeMap<String, usize>, Vec<Rewrite>) {
+	use mathbridge::{Change, diag::DiagnosticClass};
+	use proptest::{strategy::ValueTree, test_runner::TestRunner};
+	let in_order = |parsed: &mathbridge::Parsed| {
+		parsed
+			.diagnostics
+			.iter()
+			.all(|d| !matches!(d.class(), DiagnosticClass::Malformed | DiagnosticClass::Incomplete))
+	};
+	let options = Options::default();
+	let share = &|worker: usize, workers: usize| {
+		let mut runner = TestRunner::deterministic();
+		let (trees, all_edits) = (tree(), random_edits());
+		let (mut counts, mut samples) = (std::collections::BTreeMap::<String, usize>::new(), Vec::new());
+		for case in 0..cases {
+			// Each worker makes them all, so that they are the same however many workers there are.
+			let tree = trees.new_tree(&mut runner).expect("a tree").current();
+			let edits = all_edits.new_tree(&mut runner).expect("edits").current();
+			if case % workers != worker {
+				continue;
+			}
+			let braille = [Notation::Nemeth, Notation::Ueb][case % 2];
+			let print = [Notation::Latex, Notation::AsciiMath, Notation::UnicodeMath, Notation::MathMl][case / 2 % 4];
+			let (braille_pieces, print_pieces) = (typed_pieces(braille), typed_pieces(print));
+			let mut linked = Linked::new(braille, print, options.clone());
+			linked.set_text(Side::Second, render(&tree, print, &options).text());
+			for (on_braille, at, delete, piece) in edits {
+				let pieces = if on_braille { &braille_pieces } else { &print_pieces };
+				let edit = TypedEdit { braille: on_braille, at, delete, insert: pieces[piece % pieces.len()].clone() };
+				let side = if on_braille { Side::First } else { Side::Second };
+				let was_in_order = in_order(linked.parsed(side)) && in_order(linked.parsed(side.other()));
+				let (old, other) = (linked.text(side).to_string(), linked.text(side.other()).to_string());
+				let text = editing::edited_text(&old, &edit);
+				let change = linked.set_text(side, &text);
+				let good = was_in_order && in_order(linked.parsed(side));
+				let state = if good { "in order" } else { "not in order" };
+				let edited = if on_braille { "braille" } else { "print" };
+				*counts.entry(format!("{change:?}, {state}")).or_default() += 1;
+				*counts.entry(format!("{change:?}, {state}, {braille} and {print}, {edited} edited")).or_default() += 1;
+				if change == Change::Rewritten {
+					let now = linked.text(side.other());
+					samples.push((
+						!good,
+						other.len() + text.len(),
+						format!(
+							"{braille}/{print}, {edited} edited\n  edited: {old:?} -> {text:?}\n  other:  {other:?} -> {now:?}"
+						),
+					));
+				}
+			}
+		}
+		(counts, samples)
+	};
+	let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+	let (mut counts, mut samples) = (std::collections::BTreeMap::<String, usize>::new(), Vec::new());
+	std::thread::scope(|scope| {
+		let running: Vec<_> = (0..workers).map(|worker| scope.spawn(move || share(worker, workers))).collect();
+		for one in running {
+			let (some, more) = one.join().expect("a worker that ends");
+			for (what, count) in some {
+				*counts.entry(what).or_default() += count;
+			}
+			samples.extend(more);
+		}
+	});
+	samples.sort();
+	(counts, samples)
+}
+
+/// Prints how often a random edit is carried over by rewriting the other text. `MATHBRIDGE_SHOW_REWRITES=n` prints the n shortest that were, those with both texts in order first.
 #[test]
 #[ignore = "a measurement"]
 fn how_often_edits_rewrite() {
-	use std::collections::HashMap;
-
-	use mathbridge::Change;
-	use proptest::{strategy::ValueTree, test_runner::TestRunner};
-	let mut runner = TestRunner::deterministic();
-	let options = Options::default();
-	let (trees, all_edits) = (tree(), random_edits());
-	let mut counts: HashMap<String, usize> = HashMap::new();
 	let show = std::env::var("MATHBRIDGE_SHOW_REWRITES").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-	let mut samples: Vec<(usize, String)> = Vec::new();
-	for case in 0..3000 {
-		let tree = trees.new_tree(&mut runner).expect("a tree").current();
-		let edits = all_edits.new_tree(&mut runner).expect("edits").current();
-		let braille = [Notation::Nemeth, Notation::Ueb][case % 2];
-		let print = [Notation::Latex, Notation::AsciiMath, Notation::UnicodeMath, Notation::MathMl][case / 2 % 4];
-		let (braille_pieces, print_pieces) = (typed_pieces(braille), typed_pieces(print));
-		let mut linked = Linked::new(braille, print, options.clone());
-		linked.set_text(Side::Second, render(&tree, print, &options).text());
-		for (on_braille, at, delete, piece) in edits {
-			let pieces = if on_braille { &braille_pieces } else { &print_pieces };
-			let edit = TypedEdit { braille: on_braille, at, delete, insert: pieces[piece % pieces.len()].clone() };
-			let side = if on_braille { Side::First } else { Side::Second };
-			let before = (linked.text(Side::First).to_string(), linked.text(Side::Second).to_string());
-			let text = editing::edited_text(linked.text(side), &edit);
-			let change = linked.set_text(side, &text);
-			*counts
-				.entry(format!(
-					"{change:?} {braille} {print} {}",
-					if on_braille { "braille edited" } else { "print edited" }
-				))
-				.or_default() += 1;
-			*counts.entry(format!("{change:?}")).or_default() += 1;
-			if change == Change::Rewritten && show > 0 {
-				let other = side.other();
-				let old = if other == Side::First { &before.0 } else { &before.1 };
-				let new_text = if side == Side::First { &before.0 } else { &before.1 };
-				samples.push((
-					old.len() + text.len(),
-					format!(
-						"--- {braille}/{print}, edited {side:?}\n  edited: {new_text:?} -> {text:?}\n  other:  {old:?} -> {:?}",
-						linked.text(other)
-					),
-				));
-			}
-		}
+	let (counts, samples) = rewrites(3000);
+	for (_, _, sample) in samples.iter().take(show) {
+		println!("--- {sample}");
 	}
-	samples.sort();
-	for (_, sample) in samples.iter().take(show) {
-		println!("{sample}");
-	}
-	let mut lines: Vec<_> = counts.into_iter().collect();
-	lines.sort();
-	for (what, count) in lines {
+	for (what, count) in counts {
 		println!("{what}: {count}");
 	}
 }

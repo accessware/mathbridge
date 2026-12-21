@@ -1,5 +1,10 @@
 //! Two texts of one expression, either of which is edited.
 
+// The edits here are not random ones.
+#[allow(dead_code)]
+#[path = "support/editing.rs"]
+mod editing;
+
 use Notation::{AsciiMath, Latex, Nemeth, Ueb};
 use mathbridge::{Change, Linked, Notation, Options, Side, braille::Cell, text::convert_offset};
 
@@ -236,17 +241,13 @@ fn the_texts_agree_after_any_edits() {
 
 			let (this, that) = (linked.parsed(side), linked.parsed(side.other()));
 			let options = linked.options();
-			let translation = this.render(that.notation, options).text().to_string();
-			let read = mathbridge::parse(&translation, that.notation, options);
-			let back = that.render(this.notation, options);
-			let agree = [this.notation, that.notation]
-				.iter()
-				.any(|n| read.render(*n, options).text() == that.render(*n, options).text())
-				|| back.diagnostics.iter().all(|d| {
-					d.class() == mathbridge::DiagnosticClass::Ambiguous
-						|| d.code == mathbridge::DiagnosticCode::ReadOtherwise
-				}) && mathbridge::parse(back.text(), this.notation, options).tree().same_structure(this.tree());
-			assert!(agree, "{:?} and {:?}, where {:?} was expected", this.source(), that.source(), translation);
+			assert!(
+				editing::says_the_same(that, this, options),
+				"{:?} and {:?}, where {:?} was expected",
+				this.source(),
+				that.source(),
+				this.render(that.notation, options).text()
+			);
 			for offset in (0..=text.len()).filter(|&i| text.is_char_boundary(i)) {
 				let there = linked.locate(side, offset).unwrap().offset;
 				assert!(that.source().is_char_boundary(there));
@@ -288,4 +289,57 @@ fn a_long_text_with_its_own_spelling_throughout_can_be_edited() {
 	assert_eq!(linked.apply(BRAILLE, &edit), Ok(Change::Merged));
 	assert!(linked.text(PRINT).starts_with(r"\frac12+\frac12+"), "the author's spelling was not kept");
 	assert!(linked.text(PRINT).ends_with(r"\frac12+y"), "{}", &linked.text(PRINT)[linked.text(PRINT).len() - 20..]);
+}
+
+/// Starts with two texts that say the same, and gives what an edit that makes the print `edited` does to the braille.
+fn edit_print(code: Notation, braille: &str, print: &str, edited: &str) -> (Change, String) {
+	let mut linked = Linked::new(code, Latex, Options::default());
+	assert_eq!(linked.restore(&cells(braille), print), Change::None, "{braille} and {print}");
+	let change = linked.set_text(PRINT, edited);
+	(change, linked.text(BRAILLE).to_string())
+}
+
+/// What an edit takes away can leave a letter alone between its author's spaces, where it needs an indicator. The braille was written anew for that, without the spaces.
+#[test]
+fn a_letter_that_is_left_alone_gets_its_indicator() {
+	for (braille, print, edited, expected) in [
+		("#dp \"6 #g \"7 #ae", "4p+7=15", "p+7=15", ";p \"6 #g \"7 #ae"),
+		("#dy \"- #g \"7 #a", "4y-7=1", "y-7=1", ";y \"- #g \"7 #a"),
+	] {
+		assert_eq!(edit_print(Ueb, braille, print, edited), (Change::Merged, cells(expected)), "{print} -> {edited}");
+	}
+}
+
+/// A fault that the author's text has already does not count against an edit that brings one of its own, such as a parenthesis that is still open.
+#[test]
+fn an_edit_can_add_a_fault_to_one_that_was_there() {
+	// The space before the 5 asks for a numeric indicator.
+	assert_eq!(edit_print(Nemeth, "p- 5", "p-5", "p-5("), (Change::Merged, cells("p- 5(")));
+}
+
+/// `\sum` and `\Sigma` are the same braille until something is under them.
+#[test]
+fn a_sign_changes_where_the_edit_makes_it_another() {
+	for (code, sigma, typed) in [(Nemeth, ".,s", ".,s4"), (Ueb, ",.s", ",.s2")] {
+		let (change, print) = edit_braille(code, r"\dfrac{\sum p}{7} + k", sigma, typed);
+		assert_eq!(change, Change::Merged, "{print}");
+		assert!(print.starts_with(r"\dfrac{\Sigma") && print.ends_with("}{7} + k"), "{print}");
+	}
+}
+
+/// Cells that cannot be read, as there are while something is being typed, do not cost the author of the print anything. MathML has a place for them, and gets them.
+#[test]
+fn what_cannot_be_read_is_not_waited_for() {
+	let stray = |print: Notation, text: &str| {
+		let mut linked = Linked::new(Ueb, print, Options::default());
+		linked.set_text(PRINT, text);
+		let braille = linked.text(BRAILLE).to_string();
+		(linked.set_text(BRAILLE, &format!("{}{braille}", cells("\""))), linked.text(PRINT).to_string())
+	};
+	let latex = r"\Theta Q = 30^\circ\text{F}";
+	let (change, print) = stray(Latex, latex);
+	assert_ne!(change, Change::Rewritten, "{print}");
+	assert!(print.ends_with(r" = 30^\circ\text{F}"), "{print}");
+	let (_, print) = stray(Notation::MathMl, "<math> <mi>p</mi> </math>");
+	assert!(print.contains("merror"), "{print}");
 }

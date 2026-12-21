@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 
 use crate::{
 	Notation, Options, Parsed, Rendered, Unclosed,
+	braille::{BrailleEncoding, Cell},
 	diag::{Diagnostic, DiagnosticClass, DiagnosticCode},
 	map::{MapKind, MappedOffset, OffsetOutOfRange, Part, Segment, SourceMap, map_offset},
 	parse,
@@ -112,7 +113,7 @@ impl Linked {
 		let options = &self.options;
 		let first = parse(first, self.first.parsed.notation, options);
 		let second = parse(second, self.second.parsed.notation, options);
-		let goal = |from: &Parsed, to: &Parsed| Goal::new(&from.render(to.notation, options), from, to, options);
+		let goal = |from: &Parsed, to: &Parsed| Goal::new(None, &from.render(to.notation, options), from, to, options);
 		let of_second = goal(&first, &second);
 		let (second, change) =
 			if of_second.is_met_by(&second, options) || goal(&second, &first).is_met_by(&first, options) {
@@ -237,17 +238,35 @@ struct Goal {
 	said: [String; 2],
 	/// The edited text, as it was typed, read.
 	typed: crate::Node,
+	/// The same without what in it could not be read, if the translation leaves that out as well.
+	readable: Option<crate::Node>,
 	edited: Notation,
 	/// How many faults the result may have.
 	faults: usize,
 }
 
 impl Goal {
-	fn new(translation: &Rendered, edited: &Parsed, other: &Parsed, options: &Options) -> Goal {
+	/// `before` is the translation that `other` goes with, if it goes with one.
+	fn new(
+		before: Option<&Rendered>,
+		translation: &Rendered,
+		edited: &Parsed,
+		other: &Parsed,
+		options: &Options,
+	) -> Goal {
 		let read = parse(&translation.text, translation.notation, options);
 		let said = [read.render(read.notation, options).text, read.render(edited.notation, options).text];
-		let faults = faults(&read).max(faults(other));
-		Goal { read, said, typed: edited.tree.clone(), edited: edited.notation, faults }
+		let typed = edited.tree.clone();
+		let readable = (has_unknown(&typed) && !has_unknown(&read.tree)).then(|| {
+			let mut readable = typed.clone();
+			leave_out_unknown(&mut readable);
+			readable
+		});
+		// What is wrong with the other text and not with its translation is its author's, and stays: the edit can add faults to it.
+		let own = before
+			.map_or(0, |before| faults(other).saturating_sub(faults(&parse(&before.text, before.notation, options))));
+		let faults = (faults(&read) + own).max(faults(other));
+		Goal { read, said, typed, readable, edited: edited.notation, faults }
 	}
 
 	/// True if `text` says the same as the new translation.
@@ -261,10 +280,34 @@ impl Goal {
 			return false;
 		}
 		let in_edited = text.render(self.edited, options);
-		in_edited.text == self.said[1]
-			|| text.render(text.notation, options).text == self.said[0]
-			// Only a translation made without a complaint: one that leaves out what it cannot write can read as anything.
-			|| in_edited.diagnostics.iter().all(|d| d.class() == DiagnosticClass::Ambiguous || d.code == DiagnosticCode::ReadOtherwise) && parse(&in_edited.text, self.edited, options).tree.same_structure(&self.typed)
+		// Only a translation made without a complaint: one that leaves out what it cannot write can read as anything.
+		let reads_as_typed = || {
+			let clean =
+				|d: &Diagnostic| d.class() == DiagnosticClass::Ambiguous || d.code == DiagnosticCode::ReadOtherwise;
+			in_edited.diagnostics.iter().all(clean) && {
+				let back = parse(&in_edited.text, self.edited, options).tree;
+				back.same_structure(&self.typed)
+					|| self.readable.as_ref().is_some_and(|typed| back.same_structure(typed))
+			}
+		};
+		in_edited.text == self.said[1] || text.render(text.notation, options).text == self.said[0] || reads_as_typed()
+	}
+}
+
+fn has_unknown(node: &crate::Node) -> bool {
+	let mut found = false;
+	node.walk(&mut |node| found |= matches!(node.kind, NodeKind::Unknown { .. }));
+	found
+}
+
+/// Takes the unknown items out of the rows in `node`.
+fn leave_out_unknown(node: &mut crate::Node) {
+	let mut left = vec![node];
+	while let Some(node) = left.pop() {
+		if let NodeKind::Row(items) = &mut node.kind {
+			items.retain(|item| !matches!(item.kind, NodeKind::Unknown { .. }));
+		}
+		left.extend(node.children_mut());
 	}
 }
 
@@ -289,7 +332,7 @@ fn carry(
 	if other.source == before.text || other.source.trim().is_empty() {
 		return (Change::Merged, Some(parse(&after.text, other.notation, options)));
 	}
-	let goal = Goal::new(after, edited, other, options);
+	let goal = Goal::new(Some(before), after, edited, other, options);
 	if goal.is_met_by(other, options) {
 		return (Change::None, None);
 	}
@@ -302,18 +345,50 @@ fn carry(
 		if best.is_some() && tried >= LOOK_FURTHER {
 			break;
 		}
-		let merged = parse(&text, other.notation, options);
-		if goal.is_met_by(&merged, options) {
-			let changed = (changed(&author, &bare(&text)), changed(&other.source, &text));
-			if best.as_ref().is_none_or(|(least, _)| changed < *least) {
-				best = Some((changed, merged));
+		let read = |text: &str| parse(text, other.notation, options);
+		let mut found = (read(&text), text);
+		if !goal.is_met_by(&found.0, options) {
+			let Some(text) = with_indicators(&found.0) else { continue };
+			found = (read(&text), text);
+			if !goal.is_met_by(&found.0, options) {
+				continue;
 			}
+		}
+		let (merged, text) = found;
+		let changed = (changed(&author, &bare(&text)), changed(&other.source, &text));
+		if best.as_ref().is_none_or(|(least, _)| changed < *least) {
+			best = Some((changed, merged));
 		}
 	}
 	match best {
 		Some((_, merged)) => (Change::Merged, Some(merged)),
 		None => (Change::Rewritten, Some(goal.read)),
 	}
+}
+
+/// `parsed`, with an indicator put in wherever one was missed. What an edit takes away can leave its author's spaces around a letter that needs one there: `2x + 5` in UEB without its `2` has an `x` that stands alone, and is a word. `None` if none is missing.
+fn with_indicators(parsed: &Parsed) -> Option<String> {
+	let indicator = match parsed.notation {
+		// The grade 1 indicator, before a letter.
+		Notation::Ueb => Cell::from_dots("56"),
+		// The numeric indicator, before a numeral.
+		Notation::Nemeth => Cell::from_dots("3456"),
+		_ => return None,
+	};
+	let indicator = BrailleEncoding::detect(&parsed.source).encode(indicator);
+	let mut places: Vec<usize> = parsed
+		.diagnostics
+		.iter()
+		.filter(|d| d.code == DiagnosticCode::MissingIndicator)
+		.filter_map(|d| Some(d.span?.start))
+		.collect();
+	places.sort_unstable();
+	places.dedup();
+	let mut text = parsed.source.clone();
+	for &at in places.iter().rev() {
+		text.insert(at, indicator);
+	}
+	(!places.is_empty()).then_some(text)
 }
 
 /// How many merges [`carry`] tries in all, once one of them will do, for one that changes less.
@@ -534,7 +609,15 @@ fn merges(before: &Rendered, after: &Rendered, other: &Parsed, options: &Options
 			Stretch::Open(all)
 		});
 		if i < base.len() {
-			stretches.push(Stretch::Settled(mine.texts[to_m].to_string()));
+			let (own, translated) = (mine.texts[to_m].to_string(), theirs.texts[to_t].to_string());
+			// The author can have another sign for the same braille, which it is not once something is next to it: `\sum` and `\Sigma` are alike in both codes, and with a subscript they are not.
+			let edited_after = to_theirs.get(i + 1).copied().flatten().unwrap_or(theirs.len()) != to_t + 1;
+			let other_sign = base.keys[i] != mine.keys[to_m] && own != translated;
+			stretches.push(if other_sign && (edited || edited_after) {
+				Stretch::Open(vec![own, translated])
+			} else {
+				Stretch::Settled(own)
+			});
 			(b, m, t) = (i + 1, to_m + 1, to_t + 1);
 		}
 	}

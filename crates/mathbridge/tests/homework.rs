@@ -116,7 +116,7 @@ fn distance(a: &str, b: &str) -> usize {
 fn braille_edits_to_homework_keep_the_latex_as_written() {
 	use mathbridge::{Change, Linked, Side};
 	// The number of edits carried by writing the LaTeX anew when this was written. It may only go down.
-	const REWRITTEN: usize = 70;
+	const REWRITTEN: usize = 34;
 	let options = Options::default();
 	let mut rewritten = Vec::new();
 	let mut lost = Vec::new();
@@ -184,5 +184,95 @@ fn braille_edits_to_homework_keep_the_latex_as_written() {
 	);
 	if rewritten.len() < REWRITTEN {
 		println!("{} edits rewrote the LaTeX: lower REWRITTEN to that", rewritten.len());
+	}
+}
+
+/// One edit at every place in the homework, in each code with each print notation, on either side: how many there were, and those that wrote the other text anew.
+///
+/// The other text is spelled as an author can spell it and a translation does not, or it would have nothing to lose. In print that is spaces. In braille it is each of a few ways that are as right as the translation's.
+fn edits_to_homework(code: Notation, print: Notation, options: &Options) -> (usize, Vec<String>) {
+	use mathbridge::{Change, Linked, Side, diag::DiagnosticClass};
+	let xml = matches!(print, Notation::MathMl | Notation::Omml);
+	let (mut edits, mut rewritten) = (0, Vec::new());
+	for (_, latex) in HOMEWORK {
+		let write = |to| translate(latex, Notation::Latex, to, options).text().to_string();
+		let plain = if print == Notation::Latex { latex.to_string() } else { write(print) };
+		let spaced = if xml { plain.replace("><", "> <") } else { plain.replace('=', " = ").replace('+', " + ") };
+		let braille = write(code);
+		let own: Vec<String> = if code == Notation::Ueb {
+			let spaced = braille.replace("⠐⠖", "⠀⠐⠖⠀").replace("⠐⠤", "⠀⠐⠤⠀");
+			vec![format!("⠰⠰{}", braille.trim_start_matches('⠰')), spaced]
+		} else {
+			vec![braille.replace("⠀⠨⠅⠀", "⠀⠀⠨⠅⠀⠀"), format!("⠀{braille}⠀")]
+		};
+		let mut starts = vec![(Side::First, &braille, &spaced)];
+		// An edit to a tag is not one that anyone types.
+		if !xml {
+			let right = |own: &&String| {
+				let read = parse(own, code, options);
+				**own != braille && read.diagnostics.iter().all(|d| d.class() == DiagnosticClass::Ambiguous)
+			};
+			starts.extend(own.iter().filter(right).map(|own| (Side::Second, own, &plain)));
+		}
+		for (side, first, second) in starts {
+			let mut linked = Linked::new(code, print, options.clone());
+			if linked.restore(first, second) != Change::None {
+				continue;
+			}
+			let text: Vec<char> = linked.text(side).chars().collect();
+			let typed = if side == Side::First { ['⠭', '⠆', '⠬', '⠐'] } else { ['x', '2', '+', '('] };
+			for at in 0..text.len() {
+				// Something typed before the character, the character gone, or another in its place.
+				let edited: String = match at % 6 {
+					4 => [&text[..at], &text[at + 1..]].concat(),
+					5 => [&text[..at], &typed[..1], &text[at + 1..]].concat(),
+					kind => [&text[..at], &[typed[kind]], &text[at..]].concat(),
+				}
+				.into_iter()
+				.collect();
+				let mut copy = linked.clone();
+				edits += 1;
+				if copy.set_text(side, &edited) == Change::Rewritten {
+					rewritten.push(format!(
+						"{code} and {print}, {:?} -> {edited:?}, {:?} -> {:?}",
+						linked.text(side),
+						linked.text(side.other()),
+						copy.text(side.other())
+					));
+				}
+			}
+		}
+	}
+	(edits, rewritten)
+}
+
+/// An edit to either text is carried to the other by changing it, and not by writing it anew, which would take what its author did their own way. The few that are not are counted, and there may not be more.
+#[test]
+fn edits_to_homework_seldom_rewrite_the_other_text() {
+	// The number when this was written. It may only go down.
+	const REWRITTEN: usize = 28;
+	let options = &Options::default();
+	let (mut edits, mut rewritten) = (0, Vec::new());
+	std::thread::scope(|scope| {
+		let running: Vec<_> = [Notation::Nemeth, Notation::Ueb]
+			.into_iter()
+			.flat_map(|code| NOTATIONS[2..].iter().map(move |&print| (code, print)))
+			.map(|(code, print)| scope.spawn(move || edits_to_homework(code, print, options)))
+			.collect();
+		for one in running {
+			let (some, more) = one.join().expect("edits that are taken");
+			edits += some;
+			rewritten.extend(more);
+		}
+	});
+	assert!(edits > 50_000, "only {edits} edits were made");
+	assert!(
+		rewritten.len() <= REWRITTEN,
+		"{} of {edits} edits rewrote the other text, more than {REWRITTEN}:\n{}",
+		rewritten.len(),
+		rewritten[..rewritten.len().min(20)].join("\n")
+	);
+	if rewritten.len() < REWRITTEN {
+		println!("{} edits rewrote the other text: lower REWRITTEN to that", rewritten.len());
 	}
 }
