@@ -30,29 +30,33 @@ pub enum Notation {
 	UnicodeMath,
 }
 
-impl Notation {
-	fn name(self) -> &'static str {
-		match self {
-			Notation::Latex => "latex",
-			Notation::MathMl => "mathml",
-			Notation::Nemeth => "nemeth",
-			Notation::Ueb => "ueb",
-			Notation::AsciiMath => "asciimath",
-			Notation::Omml => "omml",
-			Notation::UnicodeMath => "unicodemath",
+impl From<Notation> for api::Notation {
+	fn from(notation: Notation) -> Self {
+		match notation {
+			Notation::Latex => api::Notation::Latex,
+			Notation::MathMl => api::Notation::MathMl,
+			Notation::Nemeth => api::Notation::Nemeth,
+			Notation::Ueb => api::Notation::Ueb,
+			Notation::AsciiMath => api::Notation::AsciiMath,
+			Notation::Omml => api::Notation::Omml,
+			Notation::UnicodeMath => api::Notation::UnicodeMath,
 		}
 	}
+}
 
-	fn from_name(name: &str) -> Notation {
-		match name {
-			"mathml" => Notation::MathMl,
-			"nemeth" => Notation::Nemeth,
-			"ueb" => Notation::Ueb,
-			"asciimath" => Notation::AsciiMath,
-			"omml" => Notation::Omml,
-			"unicodemath" => Notation::UnicodeMath,
-			_ => Notation::Latex,
-		}
+impl Notation {
+	/// The notation here for one of the library's. The library may add notations, so it cannot be matched exhaustively from here; `every_notation_and_kind_is_here` fails until one it adds is here too.
+	fn of(notation: api::Notation) -> Option<Notation> {
+		Some(match notation {
+			api::Notation::Latex => Notation::Latex,
+			api::Notation::MathMl => Notation::MathMl,
+			api::Notation::Nemeth => Notation::Nemeth,
+			api::Notation::Ueb => Notation::Ueb,
+			api::Notation::AsciiMath => Notation::AsciiMath,
+			api::Notation::Omml => Notation::Omml,
+			api::Notation::UnicodeMath => Notation::UnicodeMath,
+			_ => return None,
+		})
 	}
 }
 
@@ -173,16 +177,21 @@ pub struct Problem {
 	pub alternatives: Vec<String>,
 }
 
+/// The kind here of one of the library's classes of problem. The library may add classes, so it cannot be matched exhaustively from here; `every_notation_and_kind_is_here` fails until one it adds is here too, and until then such a problem is called malformed, which tells the user that something is wrong.
+fn kind(class: api::DiagnosticClass) -> ProblemKind {
+	match class {
+		api::DiagnosticClass::Incomplete => ProblemKind::Incomplete,
+		api::DiagnosticClass::Ambiguous => ProblemKind::Ambiguous,
+		api::DiagnosticClass::Unsupported => ProblemKind::Unsupported,
+		_ => ProblemKind::Malformed,
+	}
+}
+
 fn problems(found: Vec<api::Problem>) -> Vec<Problem> {
 	found
 		.into_iter()
 		.map(|p| Problem {
-			kind: match p.class {
-				"incomplete" => ProblemKind::Incomplete,
-				"ambiguous" => ProblemKind::Ambiguous,
-				"unsupported" => ProblemKind::Unsupported,
-				_ => ProblemKind::Malformed,
-			},
+			kind: kind(p.class),
 			code: p.code,
 			message: p.message,
 			start: p.start.map(count),
@@ -239,8 +248,7 @@ impl Translation {
 #[uniffi::export(default(settings = None))]
 pub fn translate(text: String, from: Notation, to: Notation, settings: Option<Settings>) -> Arc<Translation> {
 	let settings: api::Settings = settings.map(Into::into).unwrap_or_default();
-	let inner = api::translate(&text, from.name(), to.name(), &settings, UNIT)
-		.unwrap_or_else(|_| unreachable!("a Notation always has a name"));
+	let inner = api::translate(&text, from.into(), to.into(), &settings, UNIT);
 	Arc::new(Translation { inner })
 }
 
@@ -303,14 +311,14 @@ impl Editor {
 	#[uniffi::constructor(default(settings = None))]
 	pub fn new(first: Notation, second: Notation, settings: Option<Settings>) -> Arc<Editor> {
 		let settings: api::Settings = settings.map(Into::into).unwrap_or_default();
-		let inner = api::Editor::new(first.name(), second.name(), &settings, UNIT)
-			.unwrap_or_else(|_| unreachable!("a Notation always has a name"));
+		let inner = api::Editor::new(first.into(), second.into(), &settings, UNIT);
 		Arc::new(Editor { inner: Mutex::new(inner) })
 	}
 
 	/// The notation of a side.
 	pub fn notation(&self, side: Side) -> Notation {
-		self.with(|e| Notation::from_name(e.notation(side.into())))
+		self.with(|e| Notation::of(e.notation(side.into())))
+			.unwrap_or_else(|| unreachable!("the editor was made with two notations from here"))
 	}
 
 	/// The text of a side.
@@ -352,6 +360,25 @@ impl Editor {
 
 	/// The text of a side in another notation, such as MathML for a screen reader to speak.
 	pub fn render(&self, side: Side, to: Notation) -> String {
-		self.with(|e| e.render(side.into(), to.name()).unwrap_or_default())
+		self.with(|e| e.render(side.into(), to.into()))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// The library may add notations and classes of problem, which cannot be matched exhaustively from here. This fails until each is here too.
+	#[test]
+	fn every_notation_and_kind_is_here() {
+		for notation in api::Notation::ALL {
+			let here = Notation::of(notation).unwrap_or_else(|| panic!("{notation:?} is not a Notation here"));
+			assert_eq!(api::Notation::from(here), notation);
+		}
+		for code in mathbridge::DiagnosticCode::ALL {
+			let class = code.class();
+			let named = format!("{:?}", kind(class)).to_lowercase();
+			assert_eq!(named, class.name(), "{code:?}");
+		}
 	}
 }

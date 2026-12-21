@@ -52,6 +52,6 @@ proptest! {
 		(offset, start, end) in (any_offset(), any_offset(), any_offset()),
 		insert in select(&["", "x", "⠼", "𝑥", "\\frac{", "\n"][..]),
 	) {
-		check_calls(&Call { from: from.name(), to: to.name(), text: &text, settings, unit, offset, start, end, insert });
+		check_calls(&Call { from, to, text: &text, settings, unit, offset, start, end, insert });
 	}
 }

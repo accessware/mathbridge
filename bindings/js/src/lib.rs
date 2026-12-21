@@ -48,6 +48,11 @@ fn thrown(error: api::Error) -> JsValue {
 	RangeError::new(&error.to_string()).into()
 }
 
+/// The notation called `name`, or the error that none is.
+fn notation(name: &str) -> Result<api::Notation, JsValue> {
+	api::notation(name).map_err(thrown)
+}
+
 fn settings(value: Option<Object>) -> Result<api::Settings, JsValue> {
 	let mut settings = api::Settings::default();
 	let Some(value) = value else { return Ok(settings) };
@@ -73,7 +78,7 @@ fn problems(found: Vec<api::Problem>) -> Result<Array, JsValue> {
 	for problem in found {
 		let object = Object::new();
 		let set = |key: &str, value: JsValue| Reflect::set(&object, &key.into(), &value);
-		set("kind", problem.class.into())?;
+		set("kind", problem.class.name().into())?;
 		set("code", problem.code.into())?;
 		set("message", problem.message.into())?;
 		if let Some(start) = problem.start {
@@ -153,7 +158,7 @@ pub fn translate(
 	#[wasm_bindgen(unchecked_param_type = "Settings")] settings: Option<Object>,
 ) -> Result<Translation, JsValue> {
 	let settings = self::settings(settings)?;
-	api::translate(text, from, to, &settings, UNIT).map(Translation).map_err(thrown)
+	Ok(Translation(api::translate(text, notation(from)?, notation(to)?, &settings, UNIT)))
 }
 
 /// Two texts in two notations, kept saying the same thing as either is edited, each keeping its own spelling where it can.
@@ -170,7 +175,7 @@ impl Editor {
 		#[wasm_bindgen(unchecked_param_type = "Settings")] settings: Option<Object>,
 	) -> Result<Editor, JsValue> {
 		let settings = self::settings(settings)?;
-		api::Editor::new(first, second, &settings, UNIT).map(Editor).map_err(thrown)
+		Ok(Editor(api::Editor::new(notation(first)?, notation(second)?, &settings, UNIT)))
 	}
 
 	fn side(&self, name: &str) -> Result<Side, JsValue> {
@@ -180,7 +185,7 @@ impl Editor {
 	/// The notation of a side.
 	#[wasm_bindgen(unchecked_return_type = "Notation")]
 	pub fn notation(&self, #[wasm_bindgen(unchecked_param_type = "SideName")] side: &str) -> Result<String, JsValue> {
-		Ok(self.0.notation(self.side(side)?).to_string())
+		Ok(self.0.notation(self.side(side)?).name().to_string())
 	}
 
 	/// The text of a side.
@@ -240,6 +245,6 @@ impl Editor {
 		#[wasm_bindgen(unchecked_param_type = "SideName")] side: &str,
 		#[wasm_bindgen(unchecked_param_type = "Notation")] to: &str,
 	) -> Result<String, JsValue> {
-		self.0.render(self.side(side)?, to).map_err(thrown)
+		Ok(self.0.render(self.side(side)?, notation(to)?))
 	}
 }

@@ -402,6 +402,7 @@ dependencies = [
 name = "mathbridge-uniffi"
 version = "0.1.0"
 dependencies = [
+ "mathbridge",
  "mathbridge-api",
  "uniffi",
 ]

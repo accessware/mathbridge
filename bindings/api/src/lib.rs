@@ -1,4 +1,4 @@
-//! What every binding of mathbridge needs, in plain Rust: notations named by strings, the settings as plain fields, and offsets counted in the unit that the host language counts in. Python counts characters, and Swift, Kotlin, and JavaScript count UTF-16 units; the library itself counts UTF-8 bytes.
+//! What every binding of mathbridge needs, in plain Rust: the notations, which [`notation`] finds by name, the settings as plain fields, and offsets counted in the unit that the host language counts in. Python counts characters, and Swift, Kotlin, and JavaScript count UTF-16 units; the library itself counts UTF-8 bytes.
 //!
 //! Each binding wraps this thinly, so that what they offer is the same, and is written once. Nothing here panics on any input.
 
@@ -6,10 +6,10 @@
 
 use std::fmt;
 
-pub use mathbridge::text::OffsetUnit;
 use mathbridge::{
-	Affinity, Diagnostic, Edit, Linked, Notation, Options, Unclosed, braille::BrailleEncoding, text::convert_offset,
+	Affinity, Diagnostic, Edit, Linked, Options, Unclosed, braille::BrailleEncoding, text::convert_offset,
 };
+pub use mathbridge::{DiagnosticClass, Notation, text::OffsetUnit};
 
 /// What went wrong in a call. Bad input to the library itself is never an error: it is reported in the problems of the result.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -109,8 +109,8 @@ impl Settings {
 /// One problem that was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-	/// `incomplete`, `ambiguous`, `unsupported`, or `malformed`.
-	pub class: &'static str,
+	/// Which kind: incomplete, ambiguous, unsupported, or malformed. [`DiagnosticClass::name`] names it.
+	pub class: DiagnosticClass,
 	/// What exactly, in snake case, such as `missing_denominator`. Codes may be added.
 	pub code: String,
 	/// A sentence for people. The wording may change; match on `code`.
@@ -145,7 +145,7 @@ fn length(text: &str, unit: OffsetUnit) -> usize {
 fn problems<'a>(diagnostics: impl Iterator<Item = &'a Diagnostic>, text: &str, unit: OffsetUnit) -> Vec<Problem> {
 	diagnostics
 		.map(|d| Problem {
-			class: d.class().name(),
+			class: d.class(),
 			code: d.code.name().to_string(),
 			message: d.message.clone(),
 			start: d.span.map(|s| out(text, s.start, unit)),
@@ -207,15 +207,8 @@ fn affinity(after: bool) -> Affinity {
 }
 
 /// Translates `text` from one notation to another, with offsets counted in `unit`.
-pub fn translate(
-	text: &str,
-	from: &str,
-	to: &str,
-	settings: &Settings,
-	unit: OffsetUnit,
-) -> Result<Translation, Error> {
-	let (from, to) = (notation(from)?, notation(to)?);
-	Ok(Translation { inner: mathbridge::translate(text, from, to, &settings.options()), unit })
+pub fn translate(text: &str, from: Notation, to: Notation, settings: &Settings, unit: OffsetUnit) -> Translation {
+	Translation { inner: mathbridge::translate(text, from, to, &settings.options()), unit }
 }
 
 /// One of the two texts of an [`Editor`].
@@ -277,9 +270,8 @@ pub struct Editor {
 
 impl Editor {
 	/// Two empty texts, in these notations.
-	pub fn new(first: &str, second: &str, settings: &Settings, unit: OffsetUnit) -> Result<Editor, Error> {
-		let (first, second) = (notation(first)?, notation(second)?);
-		Ok(Editor { linked: Linked::new(first, second, settings.options()), unit })
+	pub fn new(first: Notation, second: Notation, settings: &Settings, unit: OffsetUnit) -> Editor {
+		Editor { linked: Linked::new(first, second, settings.options()), unit }
 	}
 
 	/// The side with this name: `first` or `second`, or the name of its notation if the two sides are in different notations.
@@ -289,7 +281,7 @@ impl Editor {
 			"second" => return Ok(Side::Second),
 			_ => {}
 		}
-		let notations = [self.notation(Side::First), self.notation(Side::Second)];
+		let notations = [self.notation(Side::First).name(), self.notation(Side::Second).name()];
 		match notations.map(|n| n.eq_ignore_ascii_case(name)) {
 			[true, true] => Err(Error::SameNotation(notations[0])),
 			[true, false] => Ok(Side::First),
@@ -298,9 +290,9 @@ impl Editor {
 		}
 	}
 
-	/// The name of the notation of `side`.
-	pub fn notation(&self, side: Side) -> &'static str {
-		self.linked.parsed(side.into()).notation.name()
+	/// The notation of `side`.
+	pub fn notation(&self, side: Side) -> Notation {
+		self.linked.parsed(side.into()).notation
 	}
 
 	/// The text of `side`.
@@ -347,9 +339,8 @@ impl Editor {
 	}
 
 	/// The text of `side` in another notation, such as MathML for a screen reader to speak.
-	pub fn render(&self, side: Side, to: &str) -> Result<String, Error> {
-		let to = notation(to)?;
-		Ok(self.linked.parsed(side.into()).render(to, self.linked.options()).into_text())
+	pub fn render(&self, side: Side, to: Notation) -> String {
+		self.linked.parsed(side.into()).render(to, self.linked.options()).into_text()
 	}
 }
 
@@ -366,24 +357,24 @@ mod tests {
 
 	#[test]
 	fn translates_and_counts_offsets_in_the_host_unit() {
-		let t = translate(r"\frac{1}{2}", "latex", "nemeth", &Settings::default(), OffsetUnit::Scalar).unwrap();
+		let t = translate(r"\frac{1}{2}", Notation::Latex, Notation::Nemeth, &Settings::default(), OffsetUnit::Scalar);
 		assert_eq!(t.text(), "⠹⠂⠌⠆⠼");
 		assert!(t.is_clean());
 		// The end of the LaTeX is the end of the braille: five cells.
 		assert_eq!(t.to_target(11, false), Ok(5));
 		assert_eq!(t.to_source(5, false), Ok(11));
 		assert_eq!(t.to_target(12, false), Err(Error::BadOffset { offset: 12, len: 11 }));
-		let utf8 = translate(r"\frac{1}{2}", "latex", "nemeth", &Settings::default(), OffsetUnit::Utf8).unwrap();
+		let utf8 = translate(r"\frac{1}{2}", Notation::Latex, Notation::Nemeth, &Settings::default(), OffsetUnit::Utf8);
 		assert_eq!(utf8.to_target(11, false), Ok(15));
 	}
 
 	#[test]
 	fn problems_have_names_and_positions() {
-		let t = translate("⠹⠂⠌", "nemeth", "latex", &Settings::default(), OffsetUnit::Scalar).unwrap();
+		let t = translate("⠹⠂⠌", Notation::Nemeth, Notation::Latex, &Settings::default(), OffsetUnit::Scalar);
 		assert_eq!(t.text(), r"\frac{1}{}");
 		let problems = t.problems();
 		assert!(!problems.is_empty());
-		assert!(problems.iter().all(|p| p.class == "incomplete"), "{problems:?}");
+		assert!(problems.iter().all(|p| p.class == DiagnosticClass::Incomplete), "{problems:?}");
 		assert!(problems.iter().all(|p| p.end.is_some_and(|end| end <= 3)), "{problems:?}");
 		assert!(problems.iter().all(|p| p.code.chars().all(|c| c.is_ascii_lowercase() || c == '_')));
 	}
@@ -391,27 +382,28 @@ mod tests {
 	#[test]
 	fn settings_reach_the_library() {
 		let settings = Settings { ascii_braille: true, ..Settings::default() };
-		let t = translate(r"\frac{1}{2}", "LaTeX", "ueb", &settings, OffsetUnit::Scalar).unwrap();
+		let t = translate(r"\frac{1}{2}", Notation::Latex, Notation::Ueb, &settings, OffsetUnit::Scalar);
 		assert_eq!(t.text(), "#a/b");
 		let settings = Settings { omit_namespaces: true, ..Settings::default() };
-		let t = translate("x", "latex", "mathml", &settings, OffsetUnit::Scalar).unwrap();
+		let t = translate("x", Notation::Latex, Notation::MathMl, &settings, OffsetUnit::Scalar);
 		assert!(!t.text().contains("xmlns"));
 		let closed = Settings { close_unfinished: Some(true), ..Settings::default() };
-		let t = translate("⠹⠂⠌⠆", "nemeth", "nemeth", &closed, OffsetUnit::Scalar).unwrap();
+		let t = translate("⠹⠂⠌⠆", Notation::Nemeth, Notation::Nemeth, &closed, OffsetUnit::Scalar);
 		assert_eq!(t.text(), "⠹⠂⠌⠆⠼");
 	}
 
 	#[test]
 	fn unknown_notations_are_errors() {
-		let error = translate("x", "latex", "klingon", &Settings::default(), OffsetUnit::Scalar).unwrap_err();
+		assert_eq!(notation("LaTeX"), Ok(Notation::Latex));
+		let error = notation("klingon").unwrap_err();
 		assert_eq!(error, Error::UnknownNotation("klingon".into()));
 		assert!(error.to_string().contains("nemeth"));
 	}
 
 	#[test]
 	fn an_editor_keeps_two_texts_in_step() {
-		let mut editor = Editor::new("nemeth", "latex", &Settings::default(), OffsetUnit::Utf16).unwrap();
-		assert_eq!(editor.notation(Side::First), "nemeth");
+		let mut editor = Editor::new(Notation::Nemeth, Notation::Latex, &Settings::default(), OffsetUnit::Utf16);
+		assert_eq!(editor.notation(Side::First), Notation::Nemeth);
 		editor.set_text(Side::Second, r"\frac{1}{2}");
 		assert_eq!(editor.text(Side::First), "⠹⠂⠌⠆⠼");
 		// Change the numerator in the braille: cell 1 of 5.
@@ -421,11 +413,11 @@ mod tests {
 		assert_eq!(editor.replace(Side::First, 2, 1, ""), Err(Error::BadRange { start: 2, end: 1 }));
 		assert_eq!(editor.replace(Side::First, 0, 9, ""), Err(Error::BadOffset { offset: 9, len: 5 }));
 		assert!(editor.problems(Side::First).is_empty());
-		assert!(editor.render(Side::Second, "mathml").unwrap().contains("<mfrac>"));
+		assert!(editor.render(Side::Second, Notation::MathMl).contains("<mfrac>"));
 		assert_eq!(editor.side_named("LaTeX"), Ok(Side::Second));
 		assert_eq!(editor.side_named("first"), Ok(Side::First));
 		assert!(matches!(editor.side_named("ueb"), Err(Error::UnknownSide { .. })));
-		let same = Editor::new("ueb", "ueb", &Settings::default(), OffsetUnit::Utf16).unwrap();
+		let same = Editor::new(Notation::Ueb, Notation::Ueb, &Settings::default(), OffsetUnit::Utf16);
 		assert_eq!(same.side_named("ueb"), Err(Error::SameNotation("ueb")));
 	}
 }

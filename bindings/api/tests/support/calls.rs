@@ -1,12 +1,12 @@
 //! What must hold for every call that a binding can make, whatever it is given. Included with `#[path]` by the tests here and by the fuzz targets in `fuzz/`.
 
-use mathbridge_api::{Change, Editor, Error, OffsetUnit, Settings, Side, translate};
+use mathbridge_api::{Change, Editor, Error, Notation, OffsetUnit, Settings, Side, translate};
 
 /// One set of arguments. The offsets are counted in `unit`, and can be anywhere.
 #[derive(Clone, Debug)]
 pub struct Call<'a> {
-	pub from: &'a str,
-	pub to: &'a str,
+	pub from: Notation,
+	pub to: Notation,
 	pub text: &'a str,
 	pub settings: Settings,
 	pub unit: OffsetUnit,
@@ -47,7 +47,7 @@ fn check_mapped(call: &Call, answer: Result<usize, Error>, text: &str, other: &s
 /// Makes every call with these arguments, and panics if an answer is wrong.
 pub fn check_calls(call: &Call) {
 	let Call { from, to, text, unit, .. } = *call;
-	let translated = translate(text, from, to, &call.settings, unit).expect("both are notations");
+	let translated = translate(text, from, to, &call.settings, unit);
 	assert_eq!(translated.source(), text);
 	assert_eq!(translated.is_clean(), translated.problems().is_empty());
 	for after in [false, true] {
@@ -55,7 +55,7 @@ pub fn check_calls(call: &Call) {
 		check_mapped(call, translated.to_source(call.offset, after), translated.text(), text);
 	}
 
-	let mut editor = Editor::new(from, to, &call.settings, unit).expect("both are notations");
+	let mut editor = Editor::new(from, to, &call.settings, unit);
 	editor.set_text(Side::First, text);
 	let before = (editor.text(Side::First).to_string(), editor.text(Side::Second).to_string());
 	assert_eq!(before.0, text);
@@ -77,7 +77,6 @@ pub fn check_calls(call: &Call) {
 				assert!(place(editor.text(side), at, unit).is_some(), "{problem:?} for {call:?}");
 			}
 		}
-		assert!(editor.render(side, to).is_ok());
 	}
 	let kept = (editor.text(Side::First).to_string(), editor.text(Side::Second).to_string());
 	if editor.restore(&kept.0, &kept.1) == Change::None {

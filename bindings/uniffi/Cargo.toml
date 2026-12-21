@@ -15,5 +15,8 @@ crate-type = ["cdylib", "staticlib", "lib"]
 mathbridge-api = { path = "../api" }
 uniffi = "0.33"
 
+[dev-dependencies]
+mathbridge = { path = "../../crates/mathbridge", default-features = false }
+
 [lints]
 workspace = true

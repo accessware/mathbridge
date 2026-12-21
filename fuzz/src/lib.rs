@@ -134,7 +134,7 @@ pub fn check_binding(editing: &Editing) {
 		// Truncation is the point: the place was a byte.
 		#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 		let start = (edit.at * 255.0).round() as usize;
-		let (from, to) = (editing.print.name(), editing.braille.name());
+		let (from, to) = (editing.print, editing.braille);
 		check_calls(&Call {
 			from,
 			to,

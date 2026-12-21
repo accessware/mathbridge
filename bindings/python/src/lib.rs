@@ -23,6 +23,11 @@ fn error(e: api::Error) -> PyErr {
 	MathBridgeError::new_err(e.to_string())
 }
 
+/// The notation called `name`, or the error that none is.
+fn notation(name: &str) -> PyResult<api::Notation> {
+	api::notation(name).map_err(error)
+}
+
 /// Python counts characters.
 const UNIT: OffsetUnit = OffsetUnit::Scalar;
 
@@ -102,7 +107,7 @@ fn problems(found: Vec<api::Problem>) -> Vec<Problem> {
 	found
 		.into_iter()
 		.map(|p| Problem {
-			kind: p.class,
+			kind: p.class.name(),
 			code: p.code,
 			message: p.message,
 			start: p.start,
@@ -180,7 +185,7 @@ fn translate(
 	omit_namespaces: bool,
 ) -> PyResult<Translation> {
 	let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces };
-	let inner = api::translate(text, from_notation, to_notation, &settings, UNIT).map_err(error)?;
+	let inner = api::translate(text, notation(from_notation)?, notation(to_notation)?, &settings, UNIT);
 	Ok(Translation { inner })
 }
 
@@ -212,14 +217,14 @@ impl Editor {
 		omit_namespaces: bool,
 	) -> PyResult<Editor> {
 		let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces };
-		Ok(Editor { inner: api::Editor::new(first, second, &settings, UNIT).map_err(error)? })
+		Ok(Editor { inner: api::Editor::new(notation(first)?, notation(second)?, &settings, UNIT) })
 	}
 
 	/// The notations of the two sides.
 	#[getter]
 	fn notations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-		let first = member(py, &NOTATION, self.inner.notation(Side::First))?;
-		let second = member(py, &NOTATION, self.inner.notation(Side::Second))?;
+		let first = member(py, &NOTATION, self.inner.notation(Side::First).name())?;
+		let second = member(py, &NOTATION, self.inner.notation(Side::Second).name())?;
 		PyTuple::new(py, [first, second])
 	}
 
@@ -258,15 +263,15 @@ impl Editor {
 
 	/// The text of a side in another notation, such as "mathml" for a screen reader to speak.
 	fn render(&self, side: &str, notation: &str) -> PyResult<String> {
-		self.inner.render(self.side(side)?, notation).map_err(error)
+		Ok(self.inner.render(self.side(side)?, self::notation(notation)?))
 	}
 
 	fn __repr__(&self) -> String {
 		format!(
 			"<Editor {} {:?}, {} {:?}>",
-			self.inner.notation(Side::First),
+			self.inner.notation(Side::First).name(),
 			self.inner.text(Side::First),
-			self.inner.notation(Side::Second),
+			self.inner.notation(Side::Second).name(),
 			self.inner.text(Side::Second)
 		)
 	}
