@@ -1001,6 +1001,12 @@ impl<'a> Parser<'a> {
 				self.digit_segs(core, id);
 			} else if element == "mtext" && simple {
 				self.sink.text_segs(core, id, 0, "text");
+			} else if element == "mtext"
+				&& let Some(units) = units.as_ref().filter(|units| units.iter().all(|unit| !unit.1.is_whitespace()))
+			{
+				for (unit, k) in units.iter().zip(0..) {
+					self.sink.seg(unit.0, id, Part::Char(k), "text");
+				}
 			} else if element == "mn" || element == "mtext" {
 				self.sink.seg(core, id, Part::Char(0), "digits");
 			} else {

@@ -3387,3 +3387,60 @@ fn limits_of_pasted_large_operators() {
 		}
 	}
 }
+
+/// A unit in a text with an exponent that is a character, as `\text{m²}` is, was left out of the braille whole. It is the unit with a superscript, and a dot between units is a sign of its own. A chemical formula in a text is letters, as in `\mathrm`. This is so in every notation with text.
+#[test]
+fn units_and_formulas_in_a_text() {
+	let options = Options::default();
+	for (text, latex) in [
+		("m²", r"\text{m}^2"),
+		("cm³", r"\text{cm}^3"),
+		("s⁻¹", r"\text{s}^{-1}"),
+		("m²/s", r"\text{m}^2/\text{s}"),
+		("W/m²", r"\text{W}/\text{m}^2"),
+		("N·m", r"\text{N}\cdot\text{m}"),
+		("mol·L⁻¹·s⁻¹", r"\text{mol}\cdot\text{L}^{-1}\cdot\text{s}^{-1}"),
+		("Pa²", r"\text{Pa}^2"),
+		("H₂O", r"\mathrm{H_2O}"),
+		("NH₄⁺", r"\mathrm{NH_4^+}"),
+		("Mg²⁺", r"\mathrm{Mg^{2+}}"),
+		("C₂H₅OH", r"\mathrm{C_2H_5OH}"),
+	] {
+		let print = parse(latex, Latex, &options);
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<math><mtext> {} </mtext></math>", text.replace('²', "&sup2;")), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &options);
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			for braille in [Nemeth, Ueb] {
+				let expected = translate(latex, Latex, braille, &options);
+				assert_eq!(translate(&input, notation, braille, &options).text(), expected.text(), "{input}");
+			}
+			check_everything(&input, notation, &options);
+		}
+	}
+	// Scripts after the text go with those in it, if there is room.
+	for (input, latex) in [
+		(r"\text{x₁}^2", r"\text{x}_1^2"),
+		(r"\text{m/s²}_0", r"\text{m}/\text{s}_0^2"),
+		(r"\text{m²}^3", r"{\text{m}^2}^3"),
+		(r"\text{m²}'", r"{\text{m}^2}'"),
+	] {
+		let parsed = parse(input, Latex, &options);
+		assert!(parsed.tree().same_structure(parse(latex, Latex, &options).tree()), "{input}: {}", parsed.tree());
+		check_everything(input, Latex, &options);
+	}
+	// What is not a unit or a formula keeps its characters.
+	for text in ["½ cup", "10 m² of it", "²H", "m²!", "m²s", "x²²₁³"] {
+		let input = format!(r"\text{{{text}}}");
+		let parsed = parse(&input, Latex, &options);
+		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
+		assert!(kept, "{text}: {}", parsed.tree());
+		check_everything(&input, Latex, &options);
+	}
+}

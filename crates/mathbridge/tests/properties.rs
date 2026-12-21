@@ -164,6 +164,8 @@ const LATEX_PIECES: &[&str] = &[
 	"\\text{’}",
 	"\\mathit",
 	"\\mathtt",
+	r"\text{m²·s/kg}",
+	r"\text{H₂O}",
 ];
 
 const NEMETH_PIECES: &[&str] = &[
@@ -298,6 +300,8 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"((n),(k))",
 	"mathit",
 	"tt",
+	"\"m²·s/kg\"",
+	"\"H₂O\"",
 ];
 
 const MATHML_PIECES: &[&str] = &[
@@ -408,6 +412,8 @@ const MATHML_PIECES: &[&str] = &[
 	"<mo>²</mo>",
 	"<mo>₁</mo>",
 	"<mn>3½</mn>",
+	"<mtext>m²·s/kg</mtext>",
+	"<mtext>H₂O</mtext>",
 ];
 
 const OMML_PIECES: &[&str] = &[
@@ -534,6 +540,8 @@ const OMML_PIECES: &[&str] = &[
 	"<",
 	">",
 	"é",
+	"<m:r><m:rPr><m:nor/></m:rPr><m:t>m²·s/kg</m:t></m:r>",
+	"<m:r><m:rPr><m:nor/></m:rPr><m:t>H₂O</m:t></m:r>",
 ];
 
 fn pieces(of: &'static [&'static str]) -> impl Strategy<Value = String> {

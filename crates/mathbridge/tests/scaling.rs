@@ -113,6 +113,8 @@ fn cases() -> Vec<Case> {
 			everywhere(Omml),
 		),
 		case("slashes in text", repeated("", r"\text{a/b}+", ""), everywhere(Latex)),
+		case("units in one text", repeated(r"\text{a", "²·b", "}"), everywhere(Latex)),
+		case("formula in one text", repeated(r"\text{", "H₂", "}"), everywhere(Latex)),
 		case("LaTeX primes", repeated("x", "'", ""), everywhere(Latex)),
 		case("LaTeX dollar signs", repeated("", "$", ""), everywhere(Latex)),
 		case("AsciiMath backticks", repeated("", "`", ""), everywhere(AsciiMath)),
