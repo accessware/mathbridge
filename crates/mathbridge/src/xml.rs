@@ -285,7 +285,7 @@ pub(crate) fn escape(text: &str, out: &mut String) -> bool {
 
 /// `text`, which must be one element, written again so that it is well formed: every attribute with a value in quotation marks, and text and values escaped, with the references in them decoded by `names`. With no `prefixes`, each element is written by its local name, in the default namespace; otherwise each must have one of them, which the caller declares. Declarations of namespaces are left out, and an attribute may have no prefix but `xml` and those.
 ///
-/// `None` if it is not one element, or if something in it cannot be written so: a name with another prefix, an attribute with no value, a reference that is not known, a character that XML does not allow, or a CDATA section, whose content is not looked at.
+/// `None` if it is not one element, or if something in it cannot be written so: a name with another prefix, an attribute with no value or given twice, a reference that is not known, a character that XML does not allow, or a CDATA section, whose content is not looked at.
 pub(crate) fn rewrite(text: &str, names: &[(&str, &str)], prefixes: &[&str]) -> Option<String> {
 	if !is_one_element(text) {
 		return None;
@@ -307,6 +307,7 @@ pub(crate) fn rewrite(text: &str, names: &[(&str, &str)], prefixes: &[&str]) -> 
 			Token::Start { name, attributes, self_closing } => {
 				out.push('<');
 				out.push_str(&element(name)?);
+				let mut seen = Vec::new();
 				for (attribute, value) in attribute_list(attributes).ok()? {
 					let own = match attribute.split_once(':') {
 						None => true,
@@ -316,9 +317,10 @@ pub(crate) fn rewrite(text: &str, names: &[(&str, &str)], prefixes: &[&str]) -> 
 					if attribute == "xmlns" {
 						continue;
 					}
-					if !own {
+					if !own || seen.contains(&attribute) {
 						return None;
 					}
+					seen.push(attribute);
 					out.push(' ');
 					out.push_str(attribute);
 					let mut written = String::new();

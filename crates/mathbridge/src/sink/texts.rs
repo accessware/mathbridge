@@ -170,6 +170,14 @@ impl Sink<'_> {
 
 	/// [`Sink::split_texts`] for `node`, which is the `level`th from the root down.
 	fn split_texts_in(&mut self, node: &mut Node, level: usize, by_node: &HashMap<NodeId, Vec<usize>>) {
+		// A text with something over or under it is divided as one in a row would be, so that `\overline{\text{km/h}}` is over all three. The row goes again if it has one item.
+		if let NodeKind::Modified { base, .. } = &mut node.kind
+			&& is_divided(base)
+		{
+			let span = self.span(base.id);
+			let text = std::mem::replace(&mut **base, Node { id: NodeId(0), kind: NodeKind::Row(Vec::new()) });
+			**base = self.node(NodeKind::Row(vec![text]), span);
+		}
 		for child in node.children_mut() {
 			self.split_texts_in(child, level + 1, by_node);
 		}
@@ -455,6 +463,22 @@ fn runs_into(pieces: &[Piece], before: Option<Side>, after: Option<Side>) -> boo
 	});
 	let last = pieces.last().is_some_and(|last| last.is_numeric() || last.kind == Kind::Close);
 	runs || (last && !matches!(after, None | Some(Side::Apart | Side::Point)))
+}
+
+/// Whether a text of `words` with a slash between each two is read as just those words and slashes, as `km/h` is and `W/in`, where `in` can be a word, is not.
+pub(crate) fn reads_apart(words: &[&str]) -> bool {
+	let text = words.join("/");
+	let Some(pieces) = pieces_in(&text) else { return false };
+	let mut at = 0;
+	pieces.len() == 2 * words.len() - 1
+		&& pieces.iter().enumerate().all(|(i, piece)| {
+			let length = if i % 2 == 0 { words[i / 2].chars().count() } else { 1 };
+			let kind =
+				if i % 2 == 0 { matches!(piece.kind, Kind::Words | Kind::Letter) } else { piece.kind == Kind::Sign };
+			let fits = kind && piece.at == (at, at + length) && !piece.is_scripted();
+			at += length;
+			fits
+		})
 }
 
 /// The pieces of `text`, if there is notation in it: anything but words.

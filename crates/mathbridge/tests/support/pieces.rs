@@ -320,6 +320,25 @@ pub const ASCIIMATH_PIECES: &[&str] = &[
 ];
 
 pub const MATHML_PIECES: &[&str] = &[
+	// Elements that are not read, which are written back as they were if they can be, and what made that go wrong once: another prefix, attributes without quotation marks or twice over, and a control character.
+	"<mtable>",
+	"</mtable>",
+	"<mtr>",
+	"</mtr>",
+	"<mtd>",
+	"</mtd>",
+	"<mtable columnalign=left>",
+	"<mtable columnalign=\"left\" columnalign=\"right\">",
+	"<mml:mi>",
+	"</mml:mi>",
+	" xmlns:mml=\"http://www.w3.org/1998/Math/MathML\"",
+	"<foo:bar/>",
+	"<semantics>",
+	"</semantics>",
+	"<annotation encoding=\"TeX\">",
+	"</annotation>",
+	"<mglyph src=\"a.png\" alt=\"a &amp; b\"/>",
+	"&#x1;",
 	"<mi>△</mi>",
 	"<mo>◻</mo>",
 	"<mi>∠</mi>",
@@ -437,6 +456,16 @@ pub const MATHML_PIECES: &[&str] = &[
 ];
 
 pub const OMML_PIECES: &[&str] = &[
+	// Elements that are not read, and one of another namespace.
+	"<m:m>",
+	"</m:m>",
+	"<m:mr>",
+	"</m:mr>",
+	"<m:eqArr>",
+	"</m:eqArr>",
+	"<w:tab/>",
+	"<x:y/>",
+	"&#x1;",
 	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">(</m:t></m:r>"#,
 	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">)</m:t></m:r>"#,
 	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if x = 2 (</m:t></m:r>"#,

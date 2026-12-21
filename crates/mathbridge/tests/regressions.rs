@@ -4015,3 +4015,50 @@ fn positions_in_units_with_a_slash() {
 		assert_eq!(t.to_target(latex, Affinity::Before).unwrap().offset, braille, "{latex}");
 	}
 }
+
+/// Input that once gave XML that was not well formed, as a conforming parser says: an element of another namespace, attributes without quotation marks or twice over, control characters, and `&` and `<` in text.
+#[test]
+fn written_xml_is_well_formed() {
+	let options = Options::default();
+	let cases: &[(&str, Notation)] = &[
+		(
+			r#"<mml:math xmlns:mml="http://www.w3.org/1998/Math/MathML"><mml:mtable><mml:mtr/></mml:mtable></mml:math>"#,
+			MathMl,
+		),
+		("<math><mtable columnalign=left><mtr/></mtable></math>", MathMl),
+		(r#"<math><mtable columnalign="left" columnalign="right"><mtr/></mtable></math>"#, MathMl),
+		("<math><mtable><mtr><mtd><mtext>a &amp; b &lt; c</mtext></mtd></mtr></mtable></math>", MathMl),
+		("<math><mtext>&#x1;</mtext></math>", MathMl),
+		("x\u{1}y", Latex),
+		(r"\text{a & b < c}", Latex),
+		("<math><mi>x</mi><foo:bar/></math>", MathMl),
+		("<math><semantics><mi>x</mi><annotation encoding=\"TeX\">x &lt; 1</annotation></semantics></math>", MathMl),
+		("<m:oMath><m:m><m:mr><m:e><m:r><m:t>a&amp;b</m:t></m:r></m:e></m:mr></m:m></m:oMath>", Omml),
+		("<m:oMath><w:r><w:t>x</w:t></w:r></m:oMath>", Omml),
+	];
+	for &(input, from) in cases {
+		for to in [MathMl, Omml] {
+			let written = translate(input, from, to, &options);
+			if let Err(fault) = roxmltree::Document::parse(written.text()) {
+				panic!("{input:?} in {to}: {fault}\n{}", written.text());
+			}
+		}
+	}
+}
+
+/// A text with a bar over it is divided as one in a row is. Braille once left `km/h` out under a bar, and print wrote `\text{W}/\text{in}` there as one text, which is read as another thing.
+#[test]
+fn units_under_a_bar() {
+	let options = Options::default();
+	let nemeth = translate(r"\overline{\text{km/h}}", Latex, Nemeth, &options);
+	assert!(nemeth.is_clean(), "{}", nemeth.text());
+	assert_eq!(translate(nemeth.text(), Nemeth, Latex, &options).text(), r"\overline{\text{km/h}}");
+	for latex in [r"\overline{\text{km/h}}", r"\overline{\text{W}/\text{in}}+z", r"\hat{\text{5 km}}"] {
+		check_everything(latex, Latex, &ascii());
+		for notation in [MathMl, Omml, AsciiMath, Notation::UnicodeMath] {
+			let there = translate(latex, Latex, notation, &options);
+			let back = parse(there.text(), notation, &options);
+			assert!(back.tree().same_structure(there.parsed().tree()), "{latex} through {notation}: {}", there.text());
+		}
+	}
+}

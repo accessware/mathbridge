@@ -531,23 +531,44 @@ pub(crate) fn is_joined(before: &Node, after: &Node) -> bool {
 ///
 /// The slash in `km/h` is an item of its own in the tree, as braille writes it (see `sink/texts.rs`). Print has the whole in one text, `\text{km/h}`, and that is read as the same items again.
 pub(crate) fn in_one_text(items: &[Node], i: usize) -> (bool, bool) {
-	let word = |at: Option<usize>| {
-		at.and_then(|at| items.get(at)).is_some_and(|item| {
-			matches!(&item.kind, NodeKind::Text(text) if text.chars().all(|c| c.is_alphabetic() && script_char(c).is_none()))
-		})
+	let word = |at: usize| match items.get(at).map(|item| &item.kind) {
+		Some(NodeKind::Text(text)) if text.chars().all(|c| c.is_alphabetic() && script_char(c).is_none()) => {
+			Some(text.as_str())
+		}
+		_ => None,
 	};
-	let slash = |at: Option<usize>| {
-		at.and_then(|at| items.get(at)).is_some_and(|item| matches!(&item.kind, NodeKind::Operator(op) if op == SLASH))
+	let slash =
+		|at: usize| items.get(at).is_some_and(|item| matches!(&item.kind, NodeKind::Operator(op) if op == SLASH));
+	// The words and slashes around `items[i]`, from the first word to the last: a word, a slash, a word, and so on.
+	let is_word_at =
+		|at: usize, first: usize| if (at - first).is_multiple_of(2) { word(at).is_some() } else { slash(at) };
+	let first = if word(i).is_some() {
+		i
+	} else if slash(i) && i > 0 {
+		i - 1
+	} else {
+		return (false, false);
 	};
-	if slash(Some(i)) {
-		let between = word(i.checked_sub(1)) && word(Some(i + 1));
-		return (between, between);
+	let mut first = first;
+	while first >= 2 && slash(first - 1) && word(first - 2).is_some() && i - first < MOST_IN_ONE_TEXT {
+		first -= 2;
 	}
-	if !word(Some(i)) {
+	let mut last = first;
+	while is_word_at(last + 1, first) && is_word_at(last + 2, first) && last - first < 2 * MOST_IN_ONE_TEXT {
+		last += 2;
+	}
+	if !(first..=last).contains(&i) || last == first || !is_word_at(first, first) {
 		return (false, false);
 	}
-	(slash(i.checked_sub(1)) && word(i.checked_sub(2)), slash(Some(i + 1)) && word(Some(i + 2)))
+	let words: Vec<&str> = (first..=last).step_by(2).filter_map(word).collect();
+	if !crate::sink::reads_apart(&words) {
+		return (false, false);
+	}
+	(i > first, i < last)
 }
+
+/// The most words that are put in one text with slashes between them. More are written apart, so that this stays quick.
+const MOST_IN_ONE_TEXT: usize = 8;
 
 /// Whether print needs a space before and after `items[i]`, if it is text. Signs make their own space, and an operand does not.
 pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {

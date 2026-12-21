@@ -15,6 +15,8 @@ mod texts;
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use texts::reads_apart;
+
 use crate::{
 	Limits, Notation, Parsed, Rendered, analysis,
 	diag::{self, Diagnostic, DiagnosticCode},

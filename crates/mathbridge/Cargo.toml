@@ -35,6 +35,8 @@ unicodemath = []
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
+# A conforming XML parser, to check what the MathML and Office Math writers make.
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

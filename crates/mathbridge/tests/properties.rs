@@ -875,6 +875,45 @@ fn any_input() -> impl Strategy<Value = (Notation, String)> {
 	select(&Notation::ALL[..]).prop_flat_map(|n| (Just(n), pieces(pieces_of(n))))
 }
 
+/// Whether `text`, written in `notation`, is XML that a conforming parser takes: well formed, with every prefix declared. Office Math without its declarations is for a Word document, which has them, and is checked in an element that does.
+fn well_formed(text: &str, notation: Notation, options: &Options) -> Result<(), String> {
+	let text = match notation {
+		Notation::Omml if !options.omml.xmlns => {
+			let m = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+			let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+			format!("<w:p xmlns:m=\"{m}\" xmlns:w=\"{w}\">{text}</w:p>")
+		}
+		_ => text.to_string(),
+	};
+	roxmltree::Document::parse(&text).map(|_| ()).map_err(|fault| fault.to_string())
+}
+
+proptest! {
+	#![proptest_config(config(400))]
+
+	/// What the MathML and Office Math writers make of anything, in any notation, is XML that a conforming parser takes, unknown elements and control characters and all.
+	#[test]
+	fn xml_that_is_written_is_well_formed(
+		(notation, text) in any_input(),
+		to in select(&[Notation::MathMl, Notation::Omml][..]),
+		options in any_options(),
+	) {
+		let written = translate(&text, notation, to, &options);
+		let checked = well_formed(written.text(), to, &options);
+		prop_assert!(checked.is_ok(), "{notation} {text:?} gave {}: {}", written.text(), checked.unwrap_err());
+	}
+
+	/// The same for generated trees.
+	#[test]
+	fn xml_of_generated_trees_is_well_formed(tree in tree(), options in writing_options()) {
+		for to in [Notation::MathMl, Notation::Omml] {
+			let written = render(&tree, to, &options);
+			let checked = well_formed(written.text(), to, &options);
+			prop_assert!(checked.is_ok(), "{} gave {}", tree, checked.unwrap_err());
+		}
+	}
+}
+
 proptest! {
 	#![proptest_config(config(400))]
 
