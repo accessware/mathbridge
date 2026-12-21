@@ -114,10 +114,9 @@ impl Parser<'_> {
 			self.needs_grade1(grade1, span, "a mark of punctuation", contraction);
 		}
 		if sign.print == sym::PERIOD && after_digit {
-			let diagnostic =
-				Diagnostic::new(DiagnosticCode::AmbiguousSymbol, span, "read as a full stop after a numeral")
-					.with_alternatives(&["a decimal point at the end of the numeral"])
-					.with_node(node.id);
+			let diagnostic = Diagnostic::new(DiagnosticCode::AmbiguousSymbol, span, sym::FULL_STOP_AFTER_NUMERAL)
+				.with_alternatives(&["a decimal point at the end of the numeral"])
+				.with_node(node.id);
 			self.sink.diag_full(diagnostic);
 		}
 		// The ratio sign is the same cell. Print has no space after it (GTM 3.1.1), and one after a colon (GTM 11.5.5).

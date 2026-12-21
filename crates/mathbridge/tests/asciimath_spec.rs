@@ -512,7 +512,7 @@ fn what_is_not_read_as_it_would_be_printed() {
 	}
 	// These are read as they are printed, which may not be what was meant.
 	for (input, latex) in
-		[("f'(x)/2", r"f'\frac{x}{2}"), ("a/b/c", r"\frac{a}{b}/c"), ("1,000", "1,000"), ("3.", "3."), ("sqr", "sqr")]
+		[("f'(x)/2", r"f'\frac{x}{2}"), ("a/b/c", r"\frac{a}{b}/c"), ("1,000", "1,000"), ("3.", "3{.}"), ("sqr", "sqr")]
 	{
 		let t = translate(input, AsciiMath, Latex, &options);
 		assert_eq!(t.text(), latex, "{input}");

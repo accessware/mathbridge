@@ -144,7 +144,7 @@ fn styled_numeral(text: &str, face: Face) -> usize {
 	end
 }
 
-/// How long the numeral is that `text` begins with: digits, with a decimal point only between digits or before them, or before an overbar, as in `0.¯3`, where the digits after it repeat. A comma before three digits is part of it too, as in `1,000`; in `[0,1]` it is not.
+/// How long the numeral is that `text` begins with: digits, with a decimal point between digits or before them, after them where something follows (see [`sym::point_is_decimal`]), or before an overbar, as in `0.¯3`, where the digits after it repeat. A comma before three digits is part of it too, as in `1,000`; in `[0,1]` it is not.
 fn numeral(text: &str) -> usize {
 	let bytes = text.as_bytes();
 	let digits = |from: usize| bytes[from.min(bytes.len())..].iter().take_while(|b| b.is_ascii_digit()).count();
@@ -155,6 +155,14 @@ fn numeral(text: &str) -> usize {
 	if bytes.get(end) == Some(&b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit) {
 		end += 1;
 		end += bytes[end..].iter().take_while(|b| b.is_ascii_digit()).count();
+	} else if end > 0
+		&& bytes.get(end) == Some(&b'.')
+		&& !text[end..].starts_with("..")
+		&& !text[end + 1..].starts_with('\u{AF}')
+		&& sym::point_is_decimal(&text[end + 1..])
+	{
+		// A point after the digits is a decimal point, unless it ends the input.
+		end += 1;
 	}
 	if end > 0 && bytes.get(end) == Some(&b'.') && text[end + 1..].starts_with('\u{AF}') {
 		end += 1;

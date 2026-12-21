@@ -8,7 +8,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 
 | Construct | Notes |
 |---|---|
-| Numbers | ASCII digits with at most one decimal point, which may come first (`.5`) or last (`3.`), and with commas grouping the digits before the point (`1,000`). |
+| Numbers | ASCII digits with at most one decimal point, which may come first (`.5`) or last (`3.`), and with commas grouping the digits before the point (`1,000`). Every notation in print reads a point after the digits as a decimal point where something follows it, and at the very end of the input as a full stop, which is reported as `ambiguous`; a decimal point at the end is written with an empty group after it where the notation has one (`3.{}` in LaTeX, `3.{::}` in AsciiMath, `3.〖〗` in UnicodeMath), and MathML and Office Math, which have none, report it. |
 | Identifiers | English letters, lower case and capital, and Greek letters, lower case and capital, one letter each; `∞`, `∂`, and `∇`; the currency signs `$`, `¢`, `£`, `¥`, `€`, `₣`, and `₦`; and the function names `arccos arcsin arctan arg cos cosh cot coth csc det exp inf lim ln log max min mod sec sin sinh sup tan tanh`. |
 | Letters in a typeface | English letters in bold, double-struck, script, Fraktur, and sans-serif type, and Greek letters in bold, held as Unicode's mathematical letters (`𝐯`, `ℝ`, `ℒ`, `𝔤`, `𝗁`, `𝛂`). A letter in italic is the plain letter, and one in bold italic the bold one, since letters in mathematics are italic anyway. Numerals in bold, double-struck, and sans-serif type, with their digits as Unicode's mathematical digits (`𝟎`, `𝟙`, `𝟣`) and their decimal point and commas plain; Unicode has no script or Fraktur digits. Not bold script or Fraktur, or monospace. |
 | Shapes | `∠`, `△`, `□`, `○`, `⬠`, `⬡`, `▭`, `▱`, `◊`, `☆`, the filled `▲`, `■`, and `●`, and a circle with a letter or a numeral up to twenty in it (`Ⓐ`, `ⓐ`, `⓪`, `①` to `⑳`). They are identifiers in the tree, whether they name something (`△ABC`) or stand for something left out (`2+□=5`). UEB has no sign for `▭`, `◊`, or `☆`. |
@@ -65,7 +65,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\sin`, `\log`, and the other function names above | Function names. |
 | `,` | A comma between items. Directly between one to three digits and exactly three digits, as in `1,000`, it is still read that way, as TeX sets it, and reported as `ambiguous`. |
 | `{,}` between two digits | A comma inside the numeral. |
-| `;`, `?`, `.` | Marks of punctuation. A `.` straight after a digit is a decimal point, and at the very end of the input that reading is reported as `ambiguous`; `3{.}` is a numeral and a full stop. |
+| `;`, `?`, `.` | Marks of punctuation. A `.` straight after a digit is a decimal point, except at the very end of the input, where it is a full stop and reported as `ambiguous` (see Numbers above); `3{.}` is a numeral and a full stop anywhere, and `3.{}` a numeral with a decimal point. |
 | `:` | Between two numerals, or in a row with `::`, a ratio sign, and otherwise a colon. Where it could be the other, that is reported as `ambiguous`: it is not directly in braces (`\{x: x>0\}`) or in a row with an arrow (`f: X\to Y`). |
 | `\colon` | A colon, never a ratio sign. |
 | `::` | A proportion sign. |

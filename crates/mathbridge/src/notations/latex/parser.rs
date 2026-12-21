@@ -922,9 +922,9 @@ impl<'a> Parser<'a> {
 						characters.push((Span::new(end, end + 1), "digit"));
 						end += 1;
 					}
-					// A point is part of the numeral if a digit follows it or comes before it (`3.` is written as such).
+					// A point is part of the numeral if a digit follows it, or comes before it and something follows it (`3.` is written as such, and `3.{}` at the end).
 					b'.' if !point
-						&& (end > start
+						&& ((end > start && sym::point_is_decimal(&self.text[end + 1..]))
 							|| bytes.get(end + 1).is_some_and(u8::is_ascii_digit)
 							|| self.modified_digit_at(end + 1)) =>
 					{
@@ -953,14 +953,11 @@ impl<'a> Parser<'a> {
 			self.sink.seg(span, node.id, Part::Char(i as u32), label);
 		}
 		self.pos = end;
-		if matches!(&node.kind, NodeKind::Number(text) if text.ends_with('.')) && self.text[end..].trim().is_empty() {
-			let diagnostic = Diagnostic::new(
-				DiagnosticCode::AmbiguousSymbol,
-				Span::new(end - 1, end),
-				"read as a decimal point at the end of a numeral",
-			)
-			.with_alternatives(&["a full stop, which can be written {.} to say so"])
-			.with_node(node.id);
+		if !single && end > start && bytes.get(end) == Some(&b'.') && !sym::point_is_decimal(&self.text[end + 1..]) {
+			let diagnostic =
+				Diagnostic::new(DiagnosticCode::AmbiguousSymbol, Span::new(end, end + 1), sym::FULL_STOP_AFTER_NUMERAL)
+					.with_alternatives(&["a decimal point, which can be written with {} after it to say so"])
+					.with_node(node.id);
 			self.sink.diag_full(diagnostic);
 		}
 		node

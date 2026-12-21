@@ -824,13 +824,14 @@ impl<'a> Parser<'a> {
 			self.sink.seg(Span::new(start + i, start + i + 1), node.id, Part::Char(i as u32), label);
 		}
 		self.pos = span.end;
-		if digits.ends_with('.') && self.peek().kind == Kind::End {
+		let rest = &self.text[span.end..];
+		if !digits.ends_with('.') && rest.starts_with('.') && !sym::point_is_decimal(&rest[1..]) {
 			let diagnostic = Diagnostic::new(
 				DiagnosticCode::AmbiguousSymbol,
-				Span::new(span.end - 1, span.end),
-				"read as a decimal point at the end of a numeral",
+				Span::new(span.end, span.end + 1),
+				sym::FULL_STOP_AFTER_NUMERAL,
 			)
-			.with_alternatives(&["a full stop, which can be written after a space to say so"])
+			.with_alternatives(&["a decimal point, which can be written with {::} after it to say so"])
 			.with_node(node.id);
 			self.sink.diag_full(diagnostic);
 		}

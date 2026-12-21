@@ -67,6 +67,8 @@ fn numeral(text: &str) -> usize {
 	}
 	match digits(whole + 1) {
 		0 if whole == 0 => 0,
+		// A point after the digits that ends the input is a full stop.
+		0 if !crate::symbols::point_is_decimal(&text[whole + 1..]) => whole,
 		part => whole + 1 + part,
 	}
 }

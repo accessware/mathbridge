@@ -1137,13 +1137,10 @@ impl<'a> Parser<'a> {
 		for (&stop, mark) in stops.iter().zip(&trail) {
 			items.push(self.sink.node_with(stop, sign_kind(mark), whole));
 			if element == "mn" && *mark == "." {
-				let diagnostic = Diagnostic::new(
-					DiagnosticCode::AmbiguousSymbol,
-					start,
-					"the point at the end of the number was read as a full stop",
-				)
-				.with_alternatives(&["a decimal point"])
-				.with_node(stop);
+				let diagnostic =
+					Diagnostic::new(DiagnosticCode::AmbiguousSymbol, start, crate::symbols::FULL_STOP_AFTER_NUMERAL)
+						.with_alternatives(&["a decimal point"])
+						.with_node(stop);
 				self.sink.diag_full(diagnostic);
 			}
 		}

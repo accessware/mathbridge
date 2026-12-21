@@ -244,6 +244,14 @@ pub const PROPORTION: &str = "\u{2237}";
 pub const SEMICOLON: &str = ";";
 /// `.` FULL STOP, where it is not a decimal point.
 pub const PERIOD: &str = ".";
+
+/// Whether a point straight after the digits of a numeral is its decimal point, given the text after the point. It is, unless nothing but spaces follows it: at the very end of an expression, as at the end of a sentence, it is a full stop, which is reported as ambiguous ([`FULL_STOP_AFTER_NUMERAL`]). Every notation reads it so; in UEB that is the rule of the code itself, since a decimal point there has a digit after it.
+pub(crate) fn point_is_decimal(after: &str) -> bool {
+	!after.trim().is_empty()
+}
+
+/// What is said where a point at the very end, after a numeral, is read as a full stop.
+pub(crate) const FULL_STOP_AFTER_NUMERAL: &str = "read as a full stop after a numeral";
 /// `?` QUESTION MARK, as a mark of punctuation.
 pub const QUESTION: &str = "?";
 /// `“` LEFT DOUBLE QUOTATION MARK, U+201C. Print's straight `"` is made this or [`CLOSE_QUOTE`], by where it stands.

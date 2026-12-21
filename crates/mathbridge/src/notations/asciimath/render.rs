@@ -49,6 +49,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		max_height: options.limits.max_tree_height(),
 	};
 	r.node(tree, 1);
+	r.w.keep_final_point("{::}");
 	colons_lost_in_print(tree, sym::COLON).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));
 	lost_in_print(tree).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));
 	r.w.finish(Notation::AsciiMath)
@@ -520,7 +521,8 @@ impl Renderer {
 	}
 
 	fn number(&mut self, node: &Node, text: &str, digits_follow: bool) {
-		let written = lexer::next(text, 0);
+		// Read with something after it, as a point that ends the input is a full stop; at the end, `{::}` is written after it (see `Writer::keep_final_point`).
+		let written = lexer::next(&format!("{text}+"), 0);
 		let whole = written.kind == Kind::Number && written.span.end == text.len();
 		if whole || (digits_follow && text == ".") {
 			self.make_room(text, node.id);

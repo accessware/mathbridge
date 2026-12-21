@@ -1034,11 +1034,12 @@ fn a_colon_in_ueb() {
 	assert!(is_doubtful(&unspaced), "{:?}", codes(&unspaced));
 }
 
-/// A full stop after a numeral is braille of its own in Nemeth. In UEB it is a decimal point too, and LaTeX input that ends in one may be either.
+/// A full stop after a numeral is braille of its own in Nemeth. In UEB it is a decimal point too, and LaTeX input that ends in one may be either: it is read as a full stop, and `3.{}` is a decimal point.
 #[test]
 fn a_full_stop_after_a_numeral() {
 	assert_eq!(translate("3{.}", Latex, Nemeth, &ascii()).text(), "#3_4");
-	assert_eq!(translate("3.", Latex, Nemeth, &ascii()).text(), "#3.");
+	assert_eq!(translate("3.", Latex, Nemeth, &ascii()).text(), "#3_4");
+	assert_eq!(translate("3.{}", Latex, Nemeth, &ascii()).text(), "#3.");
 	for t in [translate("3.", Latex, Nemeth, &ascii()), translate("#c4", Ueb, Latex, &ascii())] {
 		assert!(is_doubtful(&t), "{}: {:?}", t.text(), codes(&t));
 	}
@@ -4114,5 +4115,46 @@ fn bold_and_another_face_are_read_alike() {
 				"{variant}"
 			);
 		}
+	}
+}
+
+/// Every notation in print reads a point after a numeral alike: a decimal point where something follows it, and at the very end a full stop, which it reports. Where it can, it writes a decimal point at the end so that it is read as one. LaTeX and AsciiMath read `x=5.` with a decimal point, MathML and UEB with a full stop, and Notation::UnicodeMath had a full stop even in `3.+1`, so `x=5.` in LaTeX was said to be misread when written in MathML.
+#[test]
+fn a_point_after_a_numeral_is_read_alike() {
+	let read_as = |text: &str, from: Notation| {
+		let t = translate(text, from, Nemeth, &ascii());
+		(t.text().to_string(), t.diagnostics().any(|d| d.message == "read as a full stop after a numeral"))
+	};
+	for (from, end, middle) in [
+		(Latex, "y=8.", "8.+y"),
+		(AsciiMath, "y=8.", "8.+y"),
+		(Notation::UnicodeMath, "y=8.", "8.+y"),
+		(MathMl, "<math><mi>y</mi><mo>=</mo><mn>8.</mn></math>", "<math><mn>8.</mn><mo>+</mo><mi>y</mi></math>"),
+	] {
+		assert_eq!(read_as(end, from), ("y .k #8_4".to_string(), true), "{from}");
+		assert_eq!(read_as(middle, from), ("#8.\"+y".to_string(), false), "{from}");
+	}
+	// Both ways of ending, from Nemeth and back, with nothing said to be misread.
+	for braille in ["y .k #8.", "y .k #8_4", "#8.\"+y"] {
+		for to in [Latex, AsciiMath, Notation::UnicodeMath] {
+			let there = translate(braille, Nemeth, to, &ascii());
+			assert!(
+				!there.diagnostics().any(|d| d.code == DiagnosticCode::ReadOtherwise),
+				"{braille} in {to}: {}",
+				there.text()
+			);
+			assert_eq!(translate(there.text(), to, Nemeth, &ascii()).text(), braille, "{to}: {}", there.text());
+		}
+		for to in [MathMl, Omml] {
+			let there = translate(braille, Nemeth, to, &ascii());
+			let misread = there.diagnostics().any(|d| d.code == DiagnosticCode::ReadOtherwise);
+			// Neither has a way to write a decimal point at the very end.
+			assert_eq!(misread, braille == "y .k #8.", "{braille} in {to}: {}", there.text());
+		}
+	}
+	// LaTeX that ends a sentence with a numeral is written in the others with nothing misread.
+	for to in [MathMl, Notation::UnicodeMath, AsciiMath, Omml, Ueb] {
+		let t = translate("y=8.", Latex, to, &ascii());
+		assert!(!t.diagnostics().any(|d| d.code == DiagnosticCode::ReadOtherwise), "{to}: {}", t.text());
 	}
 }

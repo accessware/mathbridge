@@ -457,6 +457,15 @@ impl Writer {
 		Writer { text: String::new(), segments: Vec::new(), diagnostics: Vec::new() }
 	}
 
+	/// Writes `mark`, an empty group, after the text if it ends in a decimal point, which would otherwise be read as a full stop there: see [`crate::symbols::point_is_decimal`].
+	pub(crate) fn keep_final_point(&mut self, mark: &str) {
+		if let Some(&Segment { node, label: "decimal point", .. }) = self.segments.last()
+			&& self.text.ends_with('.')
+		{
+			self.push(mark, node, Part::Extra, "empty group that keeps a decimal point");
+		}
+	}
+
 	/// Appends `text` and attributes it to `node`. Empty text is ignored.
 	pub(crate) fn push(&mut self, text: &str, node: NodeId, part: Part, label: &'static str) {
 		if text.is_empty() {

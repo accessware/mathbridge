@@ -1266,6 +1266,20 @@ impl<'a> Parser<'a> {
 			self.sink.seg(Span::new(at, at + c.len_utf8()), node.id, Part::Char(k as u32), label);
 		}
 		self.pos = span.end;
+		let rest = &self.text[span.end..];
+		if written.ends_with(|c: char| c.is_ascii_digit())
+			&& rest.starts_with('.')
+			&& !sym::point_is_decimal(&rest[1..])
+		{
+			let diagnostic = Diagnostic::new(
+				DiagnosticCode::AmbiguousSymbol,
+				Span::new(span.end, span.end + 1),
+				sym::FULL_STOP_AFTER_NUMERAL,
+			)
+			.with_alternatives(&["a decimal point, which can be written with 〖〗 after it to say so"])
+			.with_node(node.id);
+			self.sink.diag_full(diagnostic);
+		}
 		node
 	}
 

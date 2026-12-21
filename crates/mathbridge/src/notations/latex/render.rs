@@ -42,6 +42,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		max_height: options.limits.max_tree_height(),
 	};
 	r.node(tree, 1);
+	r.w.keep_final_point("{}");
 	colons_lost_in_print(tree, sym::COLON).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));
 	lost_in_print(tree).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));
 	double_bars_lost_in_print(tree).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));

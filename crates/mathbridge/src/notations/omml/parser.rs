@@ -325,6 +325,7 @@ impl<'a> Parser<'a> {
 		};
 		let at_end =
 			depth == 0 && self.tokens[self.pos..].iter().all(|(token, _)| !matches!(token, Token::Start { .. }));
+		// A point after a numeral at the very end is a full stop: see `sym::point_is_decimal`. It is read on its own.
 		if let (true, [.., before, Glyph { c: '.', span, style }]) = (at_end, glyphs.as_slice())
 			&& before.c.is_ascii_digit()
 			&& before.style == *style
@@ -332,9 +333,12 @@ impl<'a> Parser<'a> {
 			&& !style.normal
 		{
 			self.sink.diag_full(
-				Diagnostic::new(DiagnosticCode::AmbiguousSymbol, *span, "read as a decimal point")
-					.with_alternatives(&["a full stop"]),
+				Diagnostic::new(DiagnosticCode::AmbiguousSymbol, *span, crate::symbols::FULL_STOP_AFTER_NUMERAL)
+					.with_alternatives(&["a decimal point"]),
 			);
+			let point = glyphs.pop();
+			self.flush(&mut glyphs, &mut items, owner, depth);
+			glyphs.extend(point);
 		}
 		self.flush(&mut glyphs, &mut items, owner, depth);
 		let items = self.delimiters.pair(&mut self.sink, items, depth, spliced);

@@ -31,14 +31,21 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		close_unclosed: options.unicodemath.unclosed == Unclosed::Close,
 		owed: Vec::new(),
 		max_height: options.limits.max_tree_height(),
+		last: match &tree.kind {
+			NodeKind::Row(items) => items.last().map_or(tree.id, |item| item.id),
+			_ => tree.id,
+		},
 	};
 	r.node(tree, 1);
+	r.w.keep_final_point("〖〗");
 	lost_in_print(tree).into_iter().for_each(|diagnostic| r.w.diag_full(diagnostic));
 	r.w.finish(Notation::UnicodeMath)
 }
 
 struct Renderer {
 	w: Writer,
+	/// The last thing in the expression. A full stop straight after a digit is one only there; anywhere else it would be a decimal point.
+	last: NodeId,
 	/// What was written last ends in an operand that a factor written straight after it would join: a script, a root, or the denominator of a fraction. A space has to come between.
 	reach: bool,
 	/// What was written last is a function name, with any scripts it has.
@@ -361,6 +368,12 @@ impl Renderer {
 				&& i > 0
 				&& i + 1 < items.len()
 				&& matches!(items[i - 1].kind, NodeKind::Scripts { .. })
+			{
+				self.space(item.id);
+			}
+			if matches!(&item.kind, NodeKind::Operator(op) if op == sym::PERIOD)
+				&& item.id != self.last
+				&& self.last_char().is_some_and(|c| c.is_ascii_digit())
 			{
 				self.space(item.id);
 			}
