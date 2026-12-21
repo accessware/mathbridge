@@ -15,7 +15,7 @@ use crate::{
 	text::Span,
 	tree::{Node, NodeKind},
 	ueb::symbols::{self as ueb, PUNCTUATION, SIGNS},
-	words::{Spells, ends_in_text, is_abbreviation, is_plainly_a_word, reads_as_word, spells},
+	words::{Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_plainly_a_word, reads_as_word, spells},
 };
 
 /// Letters side by side, with their capitals indicators.
@@ -247,10 +247,7 @@ impl Parser<'_> {
 		if FUNCTION_NAMES.contains(&run.letters.as_str()) {
 			return None;
 		}
-		// `mod` has a space on both sides wherever it is a name, so it is no sign of one here, as in `model`.
-		let mut names = FUNCTION_NAMES.iter().filter(|name| **name != sym::MODULO);
-		let beside_name = names.any(|n| run.letters.starts_with(n) || run.letters.ends_with(n));
-		if beside_name && spelled != Spells::Known && !gap && next.is_none() {
+		if spelled != Spells::Known && !gap && next.is_none() && is_name_beside_letters(&run.letters) {
 			return None;
 		}
 		let sure = spelled == Spells::Known || (spelled == Spells::Perhaps && count >= 5);

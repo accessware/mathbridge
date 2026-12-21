@@ -3,7 +3,7 @@
 //! In print a typeface shows that `ft` is feet and not f times t. Braille has the same cells for both, so a reader goes by what is around them and by whether they spell something. The two lists here serve the second. They were drawn up for this crate from the words in the code book's examples, units of measurement, and words that are common in mathematics. They are not part of any braille code, and a reading that rests on them alone is reported as ambiguous.
 
 use crate::{
-	symbols::{OperatorClass, operator_class},
+	symbols::{FUNCTION_NAMES, MODULO, OperatorClass, operator_class},
 	tree::{Node, NodeKind},
 };
 
@@ -22,6 +22,7 @@ const WORDS: &[&str] = &[
 	"absolute",
 	"acute",
 	"add",
+	"admin",
 	"after",
 	"all",
 	"an",
@@ -30,12 +31,14 @@ const WORDS: &[&str] = &[
 	"any",
 	"are",
 	"area",
+	"argue",
 	"as",
 	"at",
 	"average",
 	"bag",
 	"bags",
 	"base",
+	"basin",
 	"because",
 	"before",
 	"below",
@@ -56,6 +59,7 @@ const WORDS: &[&str] = &[
 	"constant",
 	"cosine",
 	"cost",
+	"costs",
 	"cube",
 	"cubed",
 	"day",
@@ -87,6 +91,7 @@ const WORDS: &[&str] = &[
 	"event",
 	"every",
 	"exists",
+	"explain",
 	"factor",
 	"false",
 	"feet",
@@ -117,6 +122,7 @@ const WORDS: &[&str] = &[
 	"inch",
 	"inches",
 	"increase",
+	"infer",
 	"initial",
 	"integer",
 	"integers",
@@ -133,13 +139,19 @@ const WORDS: &[&str] = &[
 	"length",
 	"less",
 	"let",
+	"limit",
+	"limits",
 	"line",
 	"liter",
 	"liters",
+	"logarithm",
+	"logic",
+	"login",
 	"lower",
 	"many",
 	"marbles",
 	"mass",
+	"maximal",
 	"maximum",
 	"mean",
 	"measure",
@@ -148,7 +160,10 @@ const WORDS: &[&str] = &[
 	"meters",
 	"mile",
 	"miles",
+	"mines",
+	"minimal",
 	"minimum",
+	"minor",
 	"minus",
 	"minute",
 	"minutes",
@@ -230,6 +245,7 @@ const WORDS: &[&str] = &[
 	"side",
 	"sides",
 	"sine",
+	"single",
 	"six",
 	"slope",
 	"solution",
@@ -241,8 +257,11 @@ const WORDS: &[&str] = &[
 	"students",
 	"such",
 	"sum",
+	"super",
 	"surface",
 	"tangent",
+	"tango",
+	"tanks",
 	"tax",
 	"temperature",
 	"ten",
@@ -357,6 +376,24 @@ pub(crate) fn reads_as_word(letters: &str) -> bool {
 	}
 }
 
+/// True if `letters` look like function names with letters beside them and the space between left out, as in `sinab`, and not like a word that begins or ends as a name does, as in `single`. What is left without the names tells: of a word, it is still like a word.
+pub(crate) fn is_name_beside_letters(letters: &str) -> bool {
+	// Longer than any word, and too long to look at again for each name in it.
+	const LONGEST: usize = 40;
+	let mut rest = letters;
+	while rest.len() <= LONGEST {
+		// `mod` has a space on both sides wherever it is a name, so it is no sign of one here, as in `model`.
+		let names = FUNCTION_NAMES.iter().filter(|name| **name != MODULO);
+		let without = names.filter_map(|name| rest.strip_prefix(name).or_else(|| rest.strip_suffix(name)));
+		let Some(shortest) = without.min_by_key(|without| without.len()) else { return false };
+		if spells(shortest) == Spells::Nothing {
+			return true;
+		}
+		rest = shortest;
+	}
+	true
+}
+
 /// True if `word`, one word as printed, is an abbreviation, which takes spaces where a whole word does not (Nemeth Rules 10.6 and 20.1).
 pub(crate) fn is_abbreviation(word: &str) -> bool {
 	let letters: String = word.chars().filter(char::is_ascii_alphabetic).collect();
@@ -416,6 +453,20 @@ pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn names_beside_letters() {
+		for letters in ["sinab", "sinx", "logabc", "cosxyz", "arcsinxy", "sinhx", "absin", "sincosx", "argmax", "lnabc"]
+		{
+			assert!(is_name_beside_letters(letters), "{letters}");
+		}
+		assert!(is_name_beside_letters(&"sin".repeat(1000)));
+		for word in
+			["single", "explain", "logarithm", "maximal", "tangle", "cosmic", "sinusoid", "cousin", "model", "table"]
+		{
+			assert!(!is_name_beside_letters(word), "{word}");
+		}
+	}
 
 	#[test]
 	fn letters_chosen_as_variables_are_not_words() {

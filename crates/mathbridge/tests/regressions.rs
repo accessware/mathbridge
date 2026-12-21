@@ -2934,22 +2934,34 @@ fn mod_from_a_converter_is_kept() {
 	}
 }
 
-/// Longer words that begin with "mod" are words still, and come back from both kinds of braille.
+/// Words that begin or end with a function name are words still, and come back from both kinds of braille. Letters beside a name with the space left out are not a word.
 #[test]
-fn words_that_begin_with_mod_are_words() {
+fn words_that_hold_a_function_name_are_words() {
 	let options = Options::default();
-	for latex in [r"\text{model}=3", r"\text{modern}", r"x\text{ if the model fits}"] {
+	for latex in [
+		r"\text{model}=3",
+		r"\text{modern}",
+		r"x\text{ if the model fits}",
+		r"\text{single}=3",
+		r"\text{limit}=3",
+		r"\text{explain}",
+		r"\text{logic}=1",
+		r"\text{tangle}",
+		r"\frac{\text{maximal}}{\text{minimal}}",
+	] {
 		let print = parse(latex, Latex, &options);
 		for code in [Nemeth, Ueb] {
 			let written = translate(latex, Latex, code, &options);
 			let back = parse(written.text(), code, &options);
-			assert!(
-				back.tree().same_structure(print.tree()),
-				"{latex} in {code:?}, {}: {}",
-				written.text(),
-				back.tree()
-			);
+			assert!(back.tree().same_structure(print.tree()), "{latex} in {code:?}: {}", back.tree());
 		}
+	}
+	// In Nemeth this may be `cou sin`, since a letter before a function name has no space after it.
+	assert_eq!(parse("⠉⠕⠥⠎⠊⠝ ⠐⠶ ⠼⠃", Ueb, &options).tree().to_string(), r#"(row (text "cousin") (op "=") (num "2"))"#);
+	for braille in ["⠎⠊⠝⠁⠃", "⠇⠕⠛⠁⠃⠉", "⠁⠃⠎⠊⠝", "⠎⠊⠝⠓⠭"] {
+		let parsed = parse(braille, Ueb, &options);
+		assert!(!parsed.tree().to_string().contains("text"), "{}", parsed.tree());
+		assert!(parsed.has(DiagnosticClass::Ambiguous), "{braille}");
 	}
 }
 
