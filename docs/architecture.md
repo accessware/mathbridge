@@ -243,7 +243,7 @@ Node ids are not stable across reparses; callers should hold positions, not ids.
 
 ### Two texts of one expression
 
-`Linked` holds two texts, in two notations, and carries an edit to either over to the other. Writing the other one anew each time would be simpler, and wrong for whoever wrote it: their spacing would go, `\dfrac` would become `\frac`, and `\boldsymbol{v}` would become `\mathbf{v}`.
+`Linked` holds two texts, in two notations, and carries an edit to either over to the other. Writing the other one anew each time would be simpler, and wrong for whoever wrote it: their spacing would go, `\dfrac` would become `\frac`, and `\boldsymbol{v}` would become `\mathbf{v}`. The translation of each text, and how the two go together, are worked out when they are first asked for and kept until an edit, so that a cursor can move through a long expression without either being done again.
 
 So it merges. The edited text is translated as it was and as it is, and the difference between the two translations is made in the other text, as a three-way merge of their segments. Two segments match if they write the same part of the same kind of node, so `\dfrac` matches `\frac`. Where the edit touches something that is the author's own, there are several ways to merge, and they are tried in turn.
 

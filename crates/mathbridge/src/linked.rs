@@ -12,6 +12,8 @@
 //!
 //! A fraction that is open in one text is open in the other. So LaTeX, AsciiMath and UnicodeMath are written as far as the expression has got, whatever [`Options`] says. MathML and Office Math have no way to leave one open.
 
+use std::sync::OnceLock;
+
 use crate::{
 	Notation, Options, Parsed, Rendered, Unclosed,
 	diag::{Diagnostic, DiagnosticClass, DiagnosticCode},
@@ -56,8 +58,40 @@ pub enum Change {
 #[derive(Clone, Debug)]
 pub struct Linked {
 	options: Options,
-	first: Parsed,
-	second: Parsed,
+	first: Text,
+	second: Text,
+}
+
+/// One of the texts, with what is worked out from it when it is first asked for, and kept until it is no longer true: a cursor moves far more often than a text changes.
+#[derive(Debug)]
+struct Text {
+	parsed: Parsed,
+	/// The text, translated into the notation of the other. It holds as long as this text does.
+	translation: OnceLock<Rendered>,
+	/// How the two texts go together. It holds as long as both do.
+	link: OnceLock<Link>,
+}
+
+/// How positions in a text go to the other.
+#[derive(Clone, Debug)]
+struct Link {
+	/// From the text to its translation.
+	map: SourceMap,
+	/// From the segments of the translation to those of the other text.
+	pairs: Vec<Option<usize>>,
+}
+
+impl Clone for Text {
+	/// A copy works things out for itself. Copies are kept to undo edits with, and most are never asked for anything.
+	fn clone(&self) -> Text {
+		Text::new(self.parsed.clone())
+	}
+}
+
+impl Text {
+	fn new(parsed: Parsed) -> Text {
+		Text { parsed, translation: OnceLock::new(), link: OnceLock::new() }
+	}
 }
 
 impl Linked {
@@ -69,30 +103,58 @@ impl Linked {
 		options.nemeth.unclosed = Unclosed::AsTyped;
 		options.ueb.unclosed = Unclosed::AsTyped;
 		options.unicodemath.unclosed = Unclosed::AsTyped;
-		Linked { first: parse("", first, &options), second: parse("", second, &options), options }
+		let empty = |notation| Text::new(parse("", notation, &options));
+		Linked { first: empty(first), second: empty(second), options }
 	}
 
 	/// Puts back two texts that were linked before. If they do not say the same, `second` is replaced by a translation of `first`, and the result is [`Change::Rewritten`].
 	pub fn restore(&mut self, first: &str, second: &str) -> Change {
 		let options = &self.options;
-		self.first = parse(first, self.first.notation, options);
-		let second = parse(second, self.second.notation, options);
+		let first = parse(first, self.first.parsed.notation, options);
+		let second = parse(second, self.second.parsed.notation, options);
 		let goal = |from: &Parsed, to: &Parsed| Goal::new(&from.render(to.notation, options), from, to, options);
-		let of_second = goal(&self.first, &second);
-		if of_second.is_met_by(&second, options) || goal(&second, &self.first).is_met_by(&self.first, options) {
-			self.second = second;
-			return Change::None;
-		}
-		self.second = of_second.read;
-		Change::Rewritten
+		let of_second = goal(&first, &second);
+		let (second, change) =
+			if of_second.is_met_by(&second, options) || goal(&second, &first).is_met_by(&first, options) {
+				(second, Change::None)
+			} else {
+				(of_second.read, Change::Rewritten)
+			};
+		(self.first, self.second) = (Text::new(first), Text::new(second));
+		change
 	}
 
 	/// The parse of a text as it stands.
 	pub fn parsed(&self, side: Side) -> &Parsed {
+		&self.of(side).parsed
+	}
+
+	fn of(&self, side: Side) -> &Text {
 		match side {
 			Side::First => &self.first,
 			Side::Second => &self.second,
 		}
+	}
+
+	/// The text of `side` as it is translated into the notation of the other. The text there can be spelled otherwise: it is its author's.
+	///
+	/// This is worked out once for each text, however often it is asked for.
+	pub fn translation(&self, side: Side) -> &Rendered {
+		let text = self.of(side);
+		text.translation.get_or_init(|| text.parsed.render(self.parsed(side.other()).notation, &self.options))
+	}
+
+	/// How positions in the text of `side` go to the other.
+	fn link(&self, side: Side) -> &Link {
+		self.of(side).link.get_or_init(|| {
+			let (this, that, translation) = (self.parsed(side), self.parsed(side.other()), self.translation(side));
+			let from = Pieces::of(&translation.text, &translation.segments, this);
+			let to = Pieces::of(&that.source, &that.segments, that);
+			Link {
+				map: SourceMap::new(&this.segments, this.source.len(), &translation.segments, translation.text.len()),
+				pairs: pair_up(&from, &to),
+			}
+		})
 	}
 
 	/// A text as it stands.
@@ -115,16 +177,17 @@ impl Linked {
 	pub fn set_text(&mut self, side: Side, text: &str) -> Change {
 		let edited = parse(text, self.parsed(side).notation, &self.options);
 		let other = self.parsed(side.other());
-		let before = self.parsed(side).render(other.notation, &self.options);
 		let after = edited.render(other.notation, &self.options);
-		let (change, carried) = carry(&before, &after, other, &edited, &self.options);
+		let (change, carried) = carry(self.translation(side), &after, other, &edited, &self.options);
 		let (this, that) = match side {
 			Side::First => (&mut self.first, &mut self.second),
 			Side::Second => (&mut self.second, &mut self.first),
 		};
-		*this = edited;
-		if let Some(carried) = carried {
-			*that = carried;
+		*this = Text { translation: OnceLock::from(after), ..Text::new(edited) };
+		match carried {
+			Some(carried) => *that = Text::new(carried),
+			// It still says what it did, but goes with another text now.
+			None => that.link = OnceLock::new(),
 		}
 		change
 	}
@@ -143,13 +206,10 @@ impl Linked {
 			}
 			_ => Affinity::Before,
 		};
-		let translation = this.render(that.notation, &self.options);
-		let map = SourceMap::new(&this.segments, this.source.len(), &translation.segments, translation.text.len());
-		let there = map.to_target(offset, affinity)?;
-		let from = Pieces::of(&translation.text, &translation.segments, this);
-		let to = Pieces::of(&that.source, &that.segments, that);
+		let link = self.link(side);
+		let there = link.map.to_target(offset, affinity)?;
 		let mut mapped =
-			map_offset(&translation.segments, &pair_up(&from, &to), &that.segments, there.offset, affinity);
+			map_offset(&self.translation(side).segments, &link.pairs, &that.segments, there.offset, affinity);
 		if there.kind != MapKind::Exact {
 			mapped.kind = there.kind;
 		}
@@ -165,9 +225,7 @@ impl Linked {
 
 	/// What was found in reading the text of `side`, and then what could not be carried to the other. All of the positions are in the text of `side`.
 	pub fn diagnostics(&self, side: Side) -> Vec<Diagnostic> {
-		let parsed = self.parsed(side);
-		let rendered = parsed.render(self.parsed(side.other()).notation, &self.options);
-		parsed.diagnostics.iter().cloned().chain(rendered.diagnostics).collect()
+		self.parsed(side).diagnostics.iter().chain(&self.translation(side).diagnostics).cloned().collect()
 	}
 }
 
@@ -620,6 +678,75 @@ fn choose(sizes: &[usize], most: &[usize], total: usize, found: &mut Vec<Vec<usi
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// What is kept from one question to the next is what would be worked out anew, after every kind of edit, on either side.
+	#[test]
+	#[cfg(all(feature = "latex", feature = "nemeth"))]
+	fn what_is_kept_is_still_true() {
+		fn check(linked: &Linked, after: &str) {
+			let fresh = Linked {
+				options: linked.options.clone(),
+				first: Text::new(linked.first.parsed.clone()),
+				second: Text::new(linked.second.parsed.clone()),
+			};
+			// Asked twice, so that the second answer is from what was kept.
+			for _ in 0..2 {
+				for side in [Side::First, Side::Second] {
+					for offset in 0..=linked.text(side).len() + 1 {
+						assert_eq!(
+							linked.locate(side, offset),
+							fresh.locate(side, offset),
+							"{after}: {side:?} {offset}"
+						);
+					}
+					assert_eq!(linked.diagnostics(side), fresh.diagnostics(side), "{after}: {side:?}");
+					let other = linked.parsed(side.other()).notation;
+					let anew = linked.parsed(side).render(other, &linked.options);
+					assert_eq!(linked.translation(side).text, anew.text, "{after}: {side:?}");
+				}
+			}
+		}
+		let mut linked = Linked::new(Notation::Nemeth, Notation::Latex, Options::default());
+		check(&linked, "nothing");
+		let edits: [(Side, &str, Change); 8] = [
+			(Side::Second, r"\dfrac{1}{2} + x", Change::Merged),
+			// Only the spacing, which the braille does not have.
+			(Side::Second, r"\dfrac{1}{2}  +  x", Change::None),
+			(Side::First, "⠹⠂⠌⠆⠼⠬⠽", Change::Merged),
+			// A superscript that is open here is open there.
+			(Side::First, "⠹⠂⠌⠆⠼⠬⠽⠘", Change::Merged),
+			(Side::First, "⠹⠂⠌⠆⠼⠬⠽⠘⠆", Change::Merged),
+			(Side::Second, r"\dfrac{1}{2}+\cancel{y", Change::Merged),
+			(Side::Second, "", Change::Merged),
+			(Side::First, "⠜⠭", Change::Merged),
+		];
+		for (side, text, change) in edits {
+			let found = linked.set_text(side, text);
+			assert_eq!((found == Change::None), (change == Change::None), "{text}: {found:?}");
+			check(&linked, text);
+		}
+		linked.restore("⠭⠬⠂", "x + 1");
+		check(&linked, "restore");
+		linked.restore("⠭⠬⠂", "y");
+		check(&linked, "restore and rewrite");
+	}
+
+	/// A cursor that moves does not have the text translated again.
+	#[test]
+	#[cfg(all(feature = "latex", feature = "nemeth"))]
+	fn a_text_is_translated_once() {
+		let mut linked = Linked::new(Notation::Nemeth, Notation::Latex, Options::default());
+		linked.set_text(Side::Second, "x+1");
+		let (first, second): (*const _, *const _) = (linked.translation(Side::First), linked.link(Side::First));
+		for offset in 0..3 {
+			linked.locate(Side::First, offset * 3).expect("an offset in the text");
+			linked.diagnostics(Side::First);
+		}
+		assert!(std::ptr::eq(first, linked.translation(Side::First)) && std::ptr::eq(second, linked.link(Side::First)));
+		// It can still be shared between threads.
+		fn shared<T: Send + Sync>(_: &T) {}
+		shared(&linked);
+	}
 
 	/// Every way, in order, by counting through all of them.
 	fn every_way(sizes: &[usize], total: usize) -> Vec<Vec<usize>> {

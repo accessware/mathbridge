@@ -193,8 +193,7 @@ impl Editor {
 
 	/// True if the braille is just what the print translates to, so that a link needs only the print.
 	pub fn braille_follows(&self) -> bool {
-		let print = self.linked.parsed(Side::Second);
-		print.render(self.linked.parsed(Side::First).notation, self.linked.options()).text() == self.text(true)
+		self.linked.translation(Side::Second).text() == self.text(true)
 	}
 
 	/// The expression in MathML, as one of the texts has it.
