@@ -60,18 +60,7 @@ impl Parser<'_> {
 		let span = self.span(i, i + 1);
 		let announces = !baseline && self.announces(i);
 		// Nowhere here is one needed for anything else.
-		let no_other_use = matches!(
-			self.context,
-			Context::Start
-				| Context::Space
-				| Context::ComparisonSpace
-				| Context::CommaSpace
-				| Context::PunctuationSpace
-				| Context::FunctionSpace
-				| Context::Open
-				| Context::OpenQuote
-				| Context::Modifies
-		);
+		let no_other_use = self.context.dot5_announces_only();
 		if no_other_use && !baseline {
 			self.announced.push(span);
 		}

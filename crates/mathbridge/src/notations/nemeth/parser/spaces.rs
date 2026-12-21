@@ -47,7 +47,7 @@ impl<'a> Parser<'a> {
 		}
 		let modified = self.modified_comparison_at(k);
 		let restated = k > j && (modified || self.comparison_at(k, Context::PunctuationSpace).is_some());
-		if matches!(self.context, Context::Punctuation | Context::OpenQuote | Context::Dash) && !restated {
+		if self.context.after_mark() && !restated {
 			// Rule 8.5 has it as in print. Rule 14.8.3: it returns to the baseline, if the mark was not there already, but not if it is the space before an ellipsis (Rule 14.8.6).
 			let mark = self.top().items.last().map_or(owner, |mark| mark.id);
 			self.sink.seg(span, mark, Part::Extra, "space");

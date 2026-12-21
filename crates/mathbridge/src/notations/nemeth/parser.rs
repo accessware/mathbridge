@@ -118,6 +118,9 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 
 /// What came just before the cell being read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Where the parser is, as far as what a cell can mean there depends on it.
+///
+/// The methods that say where something may be name every variant, and not `_`, so that a new one does not compile until each has been decided for it.
 enum Context {
 	/// Nothing yet, apart from spaces.
 	Start,
@@ -161,48 +164,312 @@ enum Context {
 	Numeric,
 	/// Something that was not understood. Whether a numeral after it takes the numeric indicator cannot be known, so either way is accepted.
 	Unknown,
+	/// Anything else.
 	Other,
 }
 
 impl Context {
 	/// Rule 3.3.1: where a numeral takes the numeric indicator. After a comma and its space that is so unless the numeral begins an item of an enclosed list (Rule 3.5.2), which only the closing grouping sign can settle; see [`Parser::begins_group_item`].
 	fn wants_numeric_indicator(self) -> bool {
-		matches!(
-			self,
+		match self {
 			Context::Start
-				| Context::Space
-				| Context::ComparisonSpace
-				| Context::LeadingMinus
-				| Context::CommaSpace
-				| Context::CommaMinus
-				| Context::FunctionSpace
-				| Context::Punctuation
-				| Context::PunctuationSpace
-				| Context::OpenQuote
-				| Context::Dash
-		)
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::LeadingMinus
+			| Context::CommaSpace
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::Punctuation
+			| Context::PunctuationSpace
+			| Context::OpenQuote
+			| Context::Dash => true,
+			Context::Comparison
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::Comma
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
 	}
 
 	/// Where the cells of a comparison sign are read as one.
 	fn admits_comparison(self) -> bool {
-		matches!(
-			self,
+		match self {
 			Context::Start
-				| Context::Space
-				| Context::ComparisonSpace
-				| Context::Joined
-				| Context::Open
-				| Context::Modifies
-				| Context::CommaSpace
-				| Context::PunctuationSpace
-				| Context::OpenQuote
-				| Context::Dash
-		)
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::CommaSpace
+			| Context::PunctuationSpace
+			| Context::OpenQuote
+			| Context::Dash => true,
+			Context::Comparison
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
 	}
 
 	/// True after the space that follows a comma, or a minus sign after it: where an item begins.
 	fn begins_item(self) -> bool {
 		matches!(self, Context::CommaSpace | Context::CommaMinus)
+	}
+
+	/// Just after a mark of punctuation, an opening quotation mark, or a dash: a mark that a quotation mark or a space may follow with no indicator (Rules 8.3 and 8.5).
+	fn after_mark(self) -> bool {
+		match self {
+			Context::Punctuation | Context::OpenQuote | Context::Dash => true,
+			Context::Start
+			| Context::Space
+			| Context::Comparison
+			| Context::ComparisonSpace
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaSpace
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::PunctuationSpace
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Where a minus sign is a leading one: at the start, or after a space or a mark of punctuation, but not after a comma (see `CommaMinus`).
+	fn leads_with_minus(self) -> bool {
+		match self {
+			Context::Start
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::FunctionSpace
+			| Context::Punctuation
+			| Context::PunctuationSpace
+			| Context::OpenQuote
+			| Context::Dash => true,
+			Context::Comparison
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaSpace
+			| Context::CommaMinus
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Rule 8.8.2: where an ellipsis needs no space before it, as at the start, after a space, or after a sign that applies to it.
+	fn lets_ellipsis_touch(self) -> bool {
+		match self {
+			Context::Start
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::CommaSpace
+			| Context::PunctuationSpace
+			| Context::OpenQuote
+			| Context::Dash
+			| Context::Open => true,
+			Context::Comparison
+			| Context::Joined
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Rule 6.3: where a letter, and so the English-letter indicator, may begin: at the start, or after a space, an opening sign, or a mark of punctuation.
+	fn may_begin_letter(self) -> bool {
+		match self {
+			Context::Start
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::Open
+			| Context::CommaSpace
+			| Context::PunctuationSpace
+			| Context::FunctionSpace
+			| Context::OpenQuote
+			| Context::Dash => true,
+			Context::Comparison
+			| Context::Joined
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Where a dot 5 can have no use but to announce what follows.
+	fn dot5_announces_only(self) -> bool {
+		match self {
+			Context::Start
+			| Context::Space
+			| Context::ComparisonSpace
+			| Context::CommaSpace
+			| Context::PunctuationSpace
+			| Context::FunctionSpace
+			| Context::Open
+			| Context::OpenQuote
+			| Context::Modifies => true,
+			Context::Comparison
+			| Context::Joined
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Dash
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Where a sentence of words may begin: at the start, or after a mark of punctuation and its space, an opening quotation mark, or a dash.
+	fn begins_sentence(self) -> bool {
+		match self {
+			Context::Start | Context::PunctuationSpace | Context::OpenQuote | Context::Dash => true,
+			Context::Space
+			| Context::Comparison
+			| Context::ComparisonSpace
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaSpace
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Where an operand begins: at the start, after an opening sign, after a comparison or a comma and its space, or where a sentence may begin.
+	fn begins_operand(self) -> bool {
+		match self {
+			Context::Start
+			| Context::Open
+			| Context::ComparisonSpace
+			| Context::CommaSpace
+			| Context::PunctuationSpace
+			| Context::OpenQuote
+			| Context::Dash => true,
+			Context::Space
+			| Context::Comparison
+			| Context::Joined
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Rule 6.4.7: where what may be compared begins: where a sentence may begin, or after a comma and its space.
+	fn begins_statement(self) -> bool {
+		match self {
+			Context::Start | Context::CommaSpace | Context::PunctuationSpace | Context::OpenQuote | Context::Dash => {
+				true
+			}
+			Context::Space
+			| Context::Comparison
+			| Context::ComparisonSpace
+			| Context::Joined
+			| Context::Open
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
+	}
+
+	/// Where an item begins with nothing before it to compare: at the start, after an opening sign, or after a comma or a mark of punctuation and its space.
+	fn begins_item_alone(self) -> bool {
+		match self {
+			Context::Start | Context::Open | Context::CommaSpace | Context::PunctuationSpace => true,
+			Context::Space
+			| Context::Comparison
+			| Context::ComparisonSpace
+			| Context::Joined
+			| Context::Modifies
+			| Context::BetweenBars
+			| Context::LeadingMinus
+			| Context::Comma
+			| Context::CommaMinus
+			| Context::FunctionSpace
+			| Context::KappaSpace
+			| Context::Ellipsis
+			| Context::Punctuation
+			| Context::OpenQuote
+			| Context::Dash
+			| Context::Numeric
+			| Context::Unknown
+			| Context::Other => false,
+		}
 	}
 }
 
@@ -757,19 +1024,8 @@ impl<'a> Parser<'a> {
 		self.push_item(node);
 		let minus = sign.print == sym::MINUS;
 		self.context = match self.context {
-			Context::Start
-			| Context::Space
-			| Context::ComparisonSpace
-			| Context::FunctionSpace
-			| Context::Punctuation
-			| Context::PunctuationSpace
-			| Context::OpenQuote
-			| Context::Dash
-				if minus =>
-			{
-				Context::LeadingMinus
-			}
 			Context::CommaSpace if minus => Context::CommaMinus,
+			context if minus && context.leads_with_minus() => Context::LeadingMinus,
 			_ => Context::Other,
 		};
 		j
@@ -973,17 +1229,8 @@ impl<'a> Parser<'a> {
 		let id = node.id;
 		self.sink.seg(span, id, Part::Atom, label);
 		// Rule 8.8.1: an ellipsis is spaced, except from a sign that applies to it, which here is an opening grouping sign or indicator, a comma, or a level indicator (Rule 8.8.2).
-		let applies = matches!(
-			self.context,
-			Context::Start
-				| Context::Space
-				| Context::ComparisonSpace
-				| Context::CommaSpace
-				| Context::PunctuationSpace
-				| Context::OpenQuote
-				| Context::Dash
-				| Context::Open
-		) || matches!(self.cell(i.wrapping_sub(1)), Some(c) if c == nem::CONTRACTED_COMMA || c == nem::DOT5 || self.level_step(i - 1).is_some())
+		let applies = self.context.lets_ellipsis_touch()
+			|| matches!(self.cell(i.wrapping_sub(1)), Some(c) if c == nem::CONTRACTED_COMMA || c == nem::DOT5 || self.level_step(i - 1).is_some())
 			|| self.top().items.is_empty();
 		if !applies {
 			self.sink.diag_full(

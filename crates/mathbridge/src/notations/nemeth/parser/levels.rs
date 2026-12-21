@@ -43,18 +43,7 @@ impl<'a> Parser<'a> {
 
 	pub(super) fn level_or_letter_indicator(&mut self, i: usize, after_numeric_subscript: bool) -> usize {
 		// Rule 6.3: the English-letter indicator. It comes before the capitalization indicator.
-		let letter_position = matches!(
-			self.context,
-			Context::Start
-				| Context::Space
-				| Context::ComparisonSpace
-				| Context::Open
-				| Context::CommaSpace
-				| Context::PunctuationSpace
-				| Context::FunctionSpace
-				| Context::OpenQuote
-				| Context::Dash
-		);
+		let letter_position = self.context.may_begin_letter();
 		if self.cell(i) == Some(nem::SUBSCRIPT) && letter_position {
 			let letter = if self.cell(i + 1) == Some(nem::DOT6) { i + 2 } else { i + 1 };
 			// A single letter is followed by a space or by punctuation, or has scripts of its own, as a unit does (`;m^2`) or a chemical element (`;,h;2`). This cell is a subscript indicator with nothing before it, a left subscript (Rule 14.5), only if the level comes back to the baseline for a base after it: a subscript straight after the letter never does.

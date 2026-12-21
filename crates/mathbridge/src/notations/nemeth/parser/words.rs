@@ -410,11 +410,7 @@ impl Parser<'_> {
 		}
 		if !indicator {
 			// A variable between two spaces, or at the beginning, would have the indicator (Rule 6.3.1).
-			let place = gap == Some(true)
-				|| matches!(
-					self.context,
-					Context::Start | Context::PunctuationSpace | Context::OpenQuote | Context::Dash
-				);
+			let place = gap == Some(true) || self.context.begins_sentence();
 			let article = word.text == "a" || word.text == "A" || (word.text == "I" && gap == Some(true));
 			return (article && place && spaced && !scripted && self.at_baseline()).then_some(word);
 		}
@@ -425,16 +421,7 @@ impl Parser<'_> {
 				);
 		let before_sign =
 			self.sign_at(word.end, OPERATION_SIGNS).is_some() && !self.dash_at(word.end) && self.at_baseline();
-		let at_start = matches!(
-			self.context,
-			Context::Start
-				| Context::Open
-				| Context::ComparisonSpace
-				| Context::CommaSpace
-				| Context::PunctuationSpace
-				| Context::OpenQuote
-				| Context::Dash
-		);
+		let at_start = self.context.begins_operand();
 		// Rule 6.4.3: a letter that identifies a shape has no indicator.
 		let after_shape = self.context == Context::FunctionSpace
 			&& self.stack.last().and_then(|top| top.items.last()).is_some_and(sym::may_be_omission);
@@ -454,10 +441,7 @@ impl Parser<'_> {
 			return None;
 		}
 		// Rule 6.4.7: a letter that stands for a quantity has no indicator next to a sign of comparison.
-		let place = matches!(
-			self.context,
-			Context::Start | Context::CommaSpace | Context::PunctuationSpace | Context::OpenQuote | Context::Dash
-		);
+		let place = self.context.begins_statement();
 		let mut j = word.end;
 		while self.is_blank(j) {
 			j += 1;

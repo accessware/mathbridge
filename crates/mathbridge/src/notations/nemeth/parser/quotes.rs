@@ -153,8 +153,7 @@ impl Parser<'_> {
 			return Some(end);
 		}
 		// Rules 8.3.2 and 8.3.4: with no indicator after a word, or after another mark.
-		let bare = self.mark_after_word == Some(i)
-			|| matches!(self.context, Context::Punctuation | Context::OpenQuote | Context::Dash);
+		let bare = self.mark_after_word == Some(i) || self.context.after_mark();
 		let (at, sign) = match self.closing_quote_at(i).filter(|_| self.cell(i) == Some(nem::DOTS456)) {
 			Some(sign) => (i + 1, sign),
 			None if bare => (i, self.closes_quotation_at(i)?),

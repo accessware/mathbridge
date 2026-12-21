@@ -112,9 +112,7 @@ impl<'a> Parser<'a> {
 		if context == Context::Modifies && modified && matches!(sign.print, sym::EQUALS | sym::GREATER) {
 			return self.sign_is_modified(end).then_some(sign);
 		}
-		if matches!(sign.print, sym::RATIO | sym::PROPORTION)
-			&& matches!(context, Context::Start | Context::Open | Context::CommaSpace | Context::PunctuationSpace)
-		{
+		if matches!(sign.print, sym::RATIO | sym::PROPORTION) && context.begins_item_alone() {
 			return None;
 		}
 		if sign.print == sym::EQUALS {
@@ -134,7 +132,21 @@ impl<'a> Parser<'a> {
 				| Context::PunctuationSpace => !self.stands_as_comparison(end),
 				// `"="` (Example 8-19).
 				Context::OpenQuote => !self.stands_as_comparison(end) && self.punctuation_at(end).is_none(),
-				_ => false,
+				// Elsewhere it is read as an equals sign.
+				Context::Space
+				| Context::Comparison
+				| Context::Joined
+				| Context::BetweenBars
+				| Context::LeadingMinus
+				| Context::Comma
+				| Context::CommaMinus
+				| Context::FunctionSpace
+				| Context::KappaSpace
+				| Context::Ellipsis
+				| Context::Punctuation
+				| Context::Numeric
+				| Context::Unknown
+				| Context::Other => false,
 			};
 			if kappa {
 				return None;
