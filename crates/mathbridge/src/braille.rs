@@ -66,6 +66,42 @@ impl Cell {
 		if c < 128 { FROM_ASCII[c as usize] } else { None }
 	}
 
+	/// `text`, which has to be ASCII braille: in a constant, anything else does not compile. The tables of signs are made with this, so that a mistake in one is found at once and not left out of what is written.
+	pub(crate) const fn checked(text: &'static str) -> &'static str {
+		let bytes = text.as_bytes();
+		let mut i = 0;
+		while i < bytes.len() {
+			if !Cell::is_ascii_braille(bytes[i]) {
+				panic!("not ASCII braille");
+			}
+			i += 1;
+		}
+		text
+	}
+
+	/// Whether `b` is an ASCII braille character.
+	pub(crate) const fn is_ascii_braille(b: u8) -> bool {
+		Cell::from_ascii_byte(b).is_some()
+	}
+
+	/// The same as [`Cell::checked`] for the second of each pair in `table`.
+	pub(crate) const fn check_pairs<T>(table: &[(T, &'static str)]) {
+		let mut i = 0;
+		while i < table.len() {
+			Cell::checked(table[i].1);
+			i += 1;
+		}
+	}
+
+	/// The cells of `text`, which is ASCII braille from a table or a constant of this crate.
+	///
+	/// Panics if it is not, which is a mistake in the crate: such a character was once left out without a word.
+	pub(crate) fn of_table(text: &str) -> Vec<Cell> {
+		text.chars()
+			.map(|c| Cell::from_ascii(c).unwrap_or_else(|| panic!("{c:?} in {text:?} is not ASCII braille")))
+			.collect()
+	}
+
 	/// The cell an ASCII braille character stands for.
 	pub fn from_ascii(c: char) -> Option<Cell> {
 		u8::try_from(c).ok().and_then(Cell::from_ascii_byte)

@@ -15,6 +15,29 @@ use std::sync::OnceLock;
 use crate::braille::Cell;
 
 /// The words that are contracted, and how. RUEB 10.10.2 to 10.10.5 decide between two ways of contracting the same letters, as in `ye>` for `year`, where the strong groupsign `ar` is used rather than the lower groupsign `ea`.
+/// Checks that the braille of each piece of each form in `table` is ASCII braille, so that a mistake does not compile. Letters standing for themselves are, and a piece with braille of its own has it after a `|`, up to the next space.
+const fn check_forms(table: &[(&str, &str)]) {
+	let mut i = 0;
+	while i < table.len() {
+		let form = table[i].1.as_bytes();
+		let (mut j, mut braille) = (0, false);
+		while j < form.len() {
+			match form[j] {
+				b' ' => braille = false,
+				b'|' if !braille => braille = true,
+				b if (braille || b.is_ascii_lowercase()) && Cell::is_ascii_braille(b) => {}
+				_ if braille => panic!("not ASCII braille"),
+				_ => panic!("a letter of a contracted word that is not a small letter"),
+			}
+			j += 1;
+		}
+		i += 1;
+	}
+}
+
+const _: () = check_forms(WORDS);
+const _: () = check_forms(INSIDE);
+
 pub(crate) static WORDS: &[(&str, &str)] = &[
 	("and", "and|&"),
 	("are", "ar|> e"),
@@ -262,7 +285,7 @@ pub(crate) fn readings() -> &'static [Reading] {
 				let pieces: Vec<Piece> = pieces(form).collect();
 				Reading {
 					word,
-					cells: pieces.iter().flat_map(|p| p.braille.chars().filter_map(Cell::from_ascii)).collect(),
+					cells: pieces.iter().flat_map(|p| Cell::of_table(p.braille)).collect(),
 					pieces: pieces.iter().map(|p| (p.letters.len(), p.braille.len())).collect(),
 					place,
 				}
@@ -283,9 +306,6 @@ mod tests {
 			let letters: String = pieces(form).map(|p| p.letters).collect();
 			assert_eq!(letters, word, "{form}");
 			assert!(pieces(form).any(|p| p.letters != p.braille), "{word} is not contracted");
-			for piece in pieces(form) {
-				assert!(piece.braille.chars().all(|c| Cell::from_ascii(c).is_some()), "{form}");
-			}
 		}
 		for &(word, _) in INSIDE {
 			assert!(form(word, true).is_some(), "{word}");

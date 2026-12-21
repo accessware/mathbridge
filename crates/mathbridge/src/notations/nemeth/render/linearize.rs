@@ -10,8 +10,9 @@ use super::{
 };
 use crate::diag::quote;
 
+/// The cells of a string of ASCII braille from the tables.
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
-	ascii.chars().filter_map(Cell::from_ascii).collect()
+	Cell::of_table(ascii)
 }
 
 fn is_whole_number(node: &Node) -> bool {

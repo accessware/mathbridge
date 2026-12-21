@@ -38,7 +38,7 @@ pub(crate) const RADICAL: Cell = Cell::ascii(b'>');
 /// Index-of-radical indicator (Rule 16.2).
 pub(crate) const RADICAL_INDEX: Cell = Cell::ascii(b'<');
 /// The proportion sign (Rule 21), which is also the subscript indicator and a 2.
-pub(crate) const PROPORTION: &str = ";2";
+pub(crate) const PROPORTION: &str = Cell::checked(";2");
 /// Directly-over indicator (Rule 15). Two of them are of the second order, and so on (15.3).
 pub(crate) const OVER: Cell = RADICAL_INDEX;
 /// Directly-under indicator (Rule 15).
@@ -49,6 +49,8 @@ pub(crate) const HORIZONTAL_BAR: Cell = Cell::ascii(b':');
 pub(crate) const TERMINATION: Cell = Cell::ascii(b']');
 
 /// The typeform indicators for letters (Rule 7), and the German-letter indicator (Rule 6.2), which is the same cell as the boldface one and is itself the alphabetic indicator. After any of the others comes the English-letter or the Greek-letter indicator.
+const _: () = Cell::check_pairs(&TYPEFORMS);
+
 pub(crate) const TYPEFORMS: [(crate::faces::Face, &str); 5] = [
 	(crate::faces::Face::DoubleStruck, ",_"),
 	(crate::faces::Face::SansSerif, ",."),
@@ -80,7 +82,7 @@ pub(crate) struct Sign {
 }
 
 const fn sign(print: &'static str, braille: &'static str, name: &'static str) -> Sign {
-	Sign { print, braille, name }
+	Sign { print, braille: Cell::checked(braille), name }
 }
 
 /// Signs of operation: Rule 20, symbol list. They are unspaced (20.1.2).
@@ -502,7 +504,6 @@ mod tests {
 	fn tables_have_no_duplicates() {
 		for table in [OPERATION_SIGNS, PREFIX_SIGNS, COMPARISON_SIGNS, GROUPING_SIGNS, INTEGRALS, MODIFIERS] {
 			for (i, a) in table.iter().enumerate() {
-				assert!(a.braille.bytes().all(|b| Cell::from_ascii(b as char).is_some()), "{}", a.name);
 				for b in &table[i + 1..] {
 					assert_ne!(a.print, b.print);
 					assert_ne!(a.braille, b.braille);

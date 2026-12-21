@@ -72,13 +72,13 @@ pub(crate) const DOTS46: Cell = Cell::ascii(b'.');
 pub(crate) const DOT5: Cell = Cell::ascii(b'"');
 
 /// Indicators for what is printed directly below and directly above the item before them (GTM 7.9).
-pub(crate) const DIRECTLY_BELOW: &str = ".5";
-pub(crate) const DIRECTLY_ABOVE: &str = ".9";
+pub(crate) const DIRECTLY_BELOW: &str = Cell::checked(".5");
+pub(crate) const DIRECTLY_ABOVE: &str = Cell::checked(".9");
 /// Integral sign (GTM 11, symbol list). A double and a triple one are written with as many: see `docs/limitations.md`.
 pub(crate) const INTEGRAL: Cell = Cell::ascii(b'!');
 
 /// The therefore sign (GTM 11). In grade 2 it is a capital and `ch`, which alone is `child` (GTM 11.3).
-pub(crate) const THEREFORE: &str = ",*";
+pub(crate) const THEREFORE: &str = Cell::checked(",*");
 
 /// Arrow indicator (GTM 13.1). It needs grade 1 mode, and what follows it up to the sign for the arrow's direction belongs to the arrow.
 pub(crate) const ARROW: Cell = Cell::ascii(b'\\');
@@ -100,7 +100,7 @@ pub(crate) struct Sign {
 }
 
 const fn sign(print: &'static str, braille: &'static str, name: &'static str) -> Sign {
-	Sign { print, braille, name }
+	Sign { print, braille: Cell::checked(braille), name }
 }
 
 /// Signs of operation and comparison, and signs that come before what they apply to: GTM 3 (2018), symbol lists, where no other section is named. The slash is GTM 6.3. Where one sign begins another, the longer comes first.
@@ -420,6 +420,17 @@ pub(crate) fn is_contraction(braille: &[Cell]) -> bool {
 }
 
 /// Function names as contracted braille spells them, for those it spells differently. GTM 9.3 (2014) writes `s9` for `sin`; the rest follow from the same rules, which use these groupsigns wherever their letters come (RUEB 10.4.1 for `ar`, `sh`, and `th`, 10.6.8 for `in`). They are only read: the 2025 revision of GTM 1.7 says that function names are not words, and they are written in full.
+const _: () = Cell::check_pairs(CONTRACTED_NAMES);
+
+// The names of functions are written as they are spelled, so they have to be ASCII braille too.
+const _: () = {
+	let mut i = 0;
+	while i < sym::FUNCTION_NAMES.len() {
+		Cell::checked(sym::FUNCTION_NAMES[i]);
+		i += 1;
+	}
+};
+
 pub(crate) static CONTRACTED_NAMES: &[(&str, &str)] = &[
 	("arccos", ">ccos"),
 	("arcsin", ">cs9"),
@@ -542,6 +553,14 @@ pub(crate) fn is_final_groupsign(letter: Cell) -> bool {
 }
 
 /// The typeform symbol indicators (RUEB 9.2), in ASCII braille, with their names. UEB has its own for bold and script. RUEB 9.2.1 writes a Fraktur `ℜ` with the script one. Sans serif and double-struck type have none, and RUEB 9.5.1 calls for a transcriber-defined typeform: here the first is double-struck and the second sans serif.
+const _: () = {
+	let mut i = 0;
+	while i < TYPEFORMS.len() {
+		Cell::checked(TYPEFORMS[i].1);
+		i += 1;
+	}
+};
+
 pub(crate) const TYPEFORMS: [(Face, &str, &str); 5] = [
 	(Face::Bold, "^2", "bold symbol indicator"),
 	(Face::Script, "@2", "script symbol indicator"),
@@ -568,13 +587,13 @@ pub(crate) fn typeform_prefix(face: Face) -> &'static str {
 }
 
 /// The cell that ends a typeform word indicator, in ASCII braille.
-pub(crate) const TYPEFORM_WORD: &str = "1";
+pub(crate) const TYPEFORM_WORD: &str = Cell::checked("1");
 /// The cell that ends a typeform terminator, in ASCII braille.
-pub(crate) const TYPEFORM_END: &str = "'";
+pub(crate) const TYPEFORM_END: &str = Cell::checked("'");
 
 /// The cells of a string of ASCII braille from the tables above.
 pub(crate) fn cells(braille: &str) -> Vec<Cell> {
-	braille.chars().filter_map(Cell::from_ascii).collect()
+	Cell::of_table(braille)
 }
 
 /// Looks up a sign by its printed character.
