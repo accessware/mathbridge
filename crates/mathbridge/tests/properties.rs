@@ -187,6 +187,11 @@ const LATEX_PIECES: &[&str] = &[
 	r"\text{18+ C++ - +a =}",
 	r"\text{ -7° }",
 	r"x_{\text{day }2}",
+	r"\text{cousin}",
+	r"\underline{\text{(}x\text{)}}",
+	r"\text{ (}",
+	r"\text{)}",
+	r"cou\sin ",
 	r"_{y^2\text{ day }2}",
 	"::",
 	r"\text{ 60km/h 4x4a3}",
@@ -201,10 +206,11 @@ const NEMETH_PIECES: &[&str] = &[
 	" .1 ", ":", " ", "0", "1", "23", "4.5", "x", "y", "a", "_?", "_#", ",?", ",/", ",#", ".k", "k", "%", "$", "=",
 	"é", "|", "|", "|\"|", "'", "'''", "&", "sin", " | ", " | ", " @e ", " _\"k ", "/", ".+", ".%", "_0", "_*", "@&",
 	"@=", "@=|", "@:", "@:", " @: ", "@+", "@%", " $o ", " $[33 ", "$[77o", "$<33o", "33o", "3", "o", "_3", "_2", "_4",
-	"_8", " \"1 ", " ;2 ", "x;day ;2", " ;day", " ;;2", "ft", "ft4", " ft4 ", "rate", "if", " of ", ";m", ";,w ",
-	",,sd", ",mary1 ", "-plane", "4", " ;c4", "max", "_/sec4", "'s", "<:]", "%:", "\"x", "]", "<", "%", "\"", "<_<]",
-	"%%", "<<", "<*", "lim", "\"lim%", "<lim", "%lim", "!", "!!", "\"!%", "<!", ",=", ".,s", "\".,s%n", " \".k<",
-	"$33o", "x:", "8", " 8", "_0", ",8", "_,0", ",0", "_8", "8;x_0", "8#4", "--", "----", " -- ", "8rate0", "0",
+	"_8", " \"1 ", " ;2 ", "cousin", "cousin ", "x;day ;2", " ;day", " ;;2", "ft", "ft4", " ft4 ", "rate", "if",
+	" of ", ";m", ";,w ", ",,sd", ",mary1 ", "-plane", "4", " ;c4", "max", "_/sec4", "'s", "<:]", "%:", "\"x", "]",
+	"<", "%", "\"", "<_<]", "%%", "<<", "<*", "lim", "\"lim%", "<lim", "%lim", "!", "!!", "\"!%", "<!", ",=", ".,s",
+	"\".,s%n", " \".k<", "$33o", "x:", "8", " 8", "_0", ",8", "_,0", ",0", "_8", "8;x_0", "8#4", "--", "----", " -- ",
+	"8rate0", "0",
 ];
 
 const UEB_PIECES: &[&str] = &[
@@ -352,6 +358,10 @@ const MATHML_PIECES: &[&str] = &[
 	"<mo>“</mo>",
 	"<mo>”</mo>",
 	"<mtext>“a”</mtext>",
+	"<mtext>(</mtext>",
+	"<mtext>)</mtext>",
+	"<mtext>if x = 2 (</mtext>",
+	"<mtext>-5°</mtext>",
 	"<mtext>—</mtext>",
 	"<mi>’</mi>",
 	"<ms>a</ms>",
@@ -457,6 +467,10 @@ const MATHML_PIECES: &[&str] = &[
 ];
 
 const OMML_PIECES: &[&str] = &[
+	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">(</m:t></m:r>"#,
+	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">)</m:t></m:r>"#,
+	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if x = 2 (</m:t></m:r>"#,
+	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">-5° </m:t></m:r>"#,
 	"<m:oMath>",
 	"</m:oMath>",
 	"<m:r>",

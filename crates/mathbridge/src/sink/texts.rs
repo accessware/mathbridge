@@ -187,7 +187,23 @@ impl Sink<'_> {
 			debug_assert!(row.open.is_empty(), "a bracket in a text has no other");
 			*items = row.items;
 		}
+		if let NodeKind::Scripts { base, .. } | NodeKind::Modified { base, .. } = &mut node.kind {
+			self.unwrap_base(base, by_node);
+		}
 		self.measure(node);
+	}
+
+	/// Puts the one item of `base` in its place, if it is a row with one: brackets in two texts are one group with what is between them. A base is never such a row.
+	fn unwrap_base(&mut self, base: &mut Node, by_node: &HashMap<NodeId, Vec<usize>>) {
+		if let NodeKind::Row(items) = &mut base.kind
+			&& items.len() == 1
+		{
+			let item = items.pop().expect("one item");
+			for &at in by_node.get(&base.id).into_iter().flatten() {
+				self.segments[at].node = item.id;
+			}
+			*base = item;
+		}
 	}
 
 	/// How each of `items`, a row that is the `level`th node from the root down, is divided, if it is.
@@ -214,8 +230,8 @@ impl Sink<'_> {
 				.filter(|pieces| {
 					fits || !pieces.iter().any(|piece| piece.is_scripted() || piece.kind == Kind::Fraction)
 				})
-				// The script would be on what is in the brackets.
-				.filter(|pieces| !scripted || pieces.last().is_none_or(|piece| piece.kind != Kind::Close))
+				// The script is on the bracket, and would be on the whole group, or on nothing.
+				.filter(|pieces| !scripted || !pieces.last().is_some_and(Piece::is_bracket))
 				.filter(|pieces| !runs_into(pieces, before, after))
 				.and_then(|pieces| self.division(base.id, pieces, by_node));
 			divisions.push(division);

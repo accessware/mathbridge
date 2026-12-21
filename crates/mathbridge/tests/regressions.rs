@@ -3835,3 +3835,39 @@ fn a_two_after_a_word_in_a_subscript() {
 		back.diagnostics
 	);
 }
+
+/// Brackets in two texts became one group in a row of its own, where what a script or a bar is on is never a row of one thing. Found by the property tests.
+#[test]
+fn brackets_in_two_texts_under_a_bar() {
+	let text = |s: &str| format!(r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">{s}</m:t></m:r>"#);
+	let word = format!(
+		r#"<m:oMath><m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>{}<m:r><m:t>x</m:t></m:r>{}</m:e></m:bar></m:oMath>"#,
+		text("("),
+		text(")"),
+	);
+	for (input, notation, same) in [
+		(r"\underline{\text{(}x\text{)}}", Latex, r"\underline{(x)}"),
+		(r"{\text{(}x\text{)}}^2", Latex, r"{(x)}^2"),
+		(r"\overline{\text{ (}x\text{) }}+1", Latex, r"\overline{(x)}+1"),
+		(&word, Omml, r"\underline{(x)}"),
+	] {
+		let parsed = parse(input, notation, &ascii());
+		assert!(parsed.tree().same_structure(parse(same, Latex, &ascii()).tree()), "{input} gave {}", parsed.tree());
+		check_everything(input, notation, &ascii());
+	}
+}
+
+/// A script on a text that ends in an opening bracket, which is a text of its own then, was a panic. Found by the property tests.
+#[test]
+fn scripts_on_texts_that_end_in_brackets() {
+	for first in ["(", "a (", "(a", "(a)", "((", "[", ")", "7 (", "= ("] {
+		for script in ["", r"^\circ", "^2", "_2", "_a^2"] {
+			for last in [")", "a)", ") a", "))", "]", "(", ""] {
+				let latex = format!(r"\text{{{first}}}{script}\text{{{last}}}{script}");
+				check_everything(&latex, Latex, &ascii());
+				check_everything(&format!(r"\underline{{{latex}}}"), Latex, &ascii());
+			}
+		}
+	}
+	check_everything("(<mo>°</mo>)", MathMl, &ascii());
+}
