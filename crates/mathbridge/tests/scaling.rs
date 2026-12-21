@@ -142,6 +142,8 @@ fn cases() -> Vec<Case> {
 		case("Nemeth twos after words in subscripts", repeated("x", ";day ;2 ", "a"), everywhere(Nemeth)),
 		case("Nemeth twos after a long word", repeated("x;", "d", " ;2"), everywhere(Nemeth)),
 		case("Nemeth words at a restated level", repeated("x;y", ";^2 ;day ", "a"), everywhere(Nemeth)),
+		case("Nemeth words that end in a function name", repeated("", "cousin ", ""), everywhere(Nemeth)),
+		case("Nemeth words before ellipses", repeated("", "cousin ''' ", ""), everywhere(Nemeth)),
 		case("Nemeth full stops", repeated("", ".", ""), everywhere(Nemeth)),
 		case("Nemeth commas before a letter", repeated("", ",", "a"), everywhere(Nemeth)),
 		case("Nemeth percent signs", repeated("", "%", ""), everywhere(Nemeth)),

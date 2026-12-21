@@ -16,7 +16,8 @@ use crate::{
 	text::Span,
 	tree::{Node, NodeKind},
 	words::{
-		Spells, ends_in_text, is_abbreviation, is_ordinal_ending, is_plainly_a_word, is_text, reads_as_word, spells,
+		Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_ordinal_ending, is_plainly_a_word, is_text,
+		reads_as_word, spells,
 	},
 };
 
@@ -205,7 +206,17 @@ impl Parser<'_> {
 			let is_name = run.letters == *name;
 			let unit = spelled == Spells::Known && (after_unit || (gap.is_some() && self.after_number()));
 			let shown = gap == Some(true) || after_word_in_list;
-			let word = if is_name { unit } else { spelled == Spells::Known || (shown && spelled > Spells::Nothing) };
+			// `cousin`: the name would need something after it.
+			let alone = || {
+				reads_as_word(&run.letters)
+					&& !is_name_beside_letters(&run.letters)
+					&& !self.argument_follows(word.end, after, next, next_is_word && next_is_letters)
+			};
+			let word = if is_name {
+				unit
+			} else {
+				spelled == Spells::Known || (shown && spelled > Spells::Nothing) || alone()
+			};
 			if !word {
 				return None;
 			}
@@ -291,6 +302,26 @@ impl Parser<'_> {
 			word.doubt = word.doubt.or(Some(LETTERS));
 		}
 		Some(word)
+	}
+
+	/// True if what is after the letters that end at `end` could be what a function name there applies to. `next` is where the next thing is after a space at `after`, if there is one.
+	fn argument_follows(&self, end: usize, after: usize, next: Option<usize>, next_is_word: bool) -> bool {
+		if after != end && self.level_step(end).is_some() {
+			// The names have scripts of their own.
+			return true;
+		}
+		let Some(next) = next else {
+			let mut j = after;
+			while self.is_blank(j) {
+				j += 1;
+			}
+			return j > after && self.ellipsis_at(self.after_level_indicators(j));
+		};
+		// Rule 6.4.2: a letter that a function name applies to has no indicator.
+		let indicated = self.cell(next) == Some(nem::SUBSCRIPT)
+			&& self.level().is_empty()
+			&& self.run_at(next + 1).is_some_and(|run| run.letters.len() == 1);
+		!indicated && !next_is_word
 	}
 
 	/// `run` as the ending of an ordinal, if there is a numeral that it ends straight before it, and nothing after it but what comes after a word.

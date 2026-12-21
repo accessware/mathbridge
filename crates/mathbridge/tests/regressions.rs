@@ -2952,6 +2952,12 @@ fn words_that_hold_a_function_name_are_words() {
 		r"\text{logic}=1",
 		r"\text{tangle}",
 		r"\frac{\text{maximal}}{\text{minimal}}",
+		r"\text{cousin}",
+		r"\text{cousin}=2",
+		r"\text{Raisin}+1",
+		r"\text{catalog }x",
+		r"x_{\text{catalog}}",
+		r"\frac{\text{raisin}}{\text{cousin}}",
 	] {
 		let print = parse(latex, Latex, &options);
 		for code in [Nemeth, Ueb] {
@@ -2960,7 +2966,6 @@ fn words_that_hold_a_function_name_are_words() {
 			assert!(back.tree().same_structure(print.tree()), "{latex} in {code:?}: {}", back.tree());
 		}
 	}
-	// In Nemeth this may be `cou sin`, since a letter before a function name has no space after it.
 	assert_eq!(parse("⠉⠕⠥⠎⠊⠝ ⠐⠶ ⠼⠃", Ueb, &options).tree().to_string(), r#"(row (text "cousin") (op "=") (num "2"))"#);
 	for braille in ["⠎⠊⠝⠁⠃", "⠇⠕⠛⠁⠃⠉", "⠁⠃⠎⠊⠝", "⠎⠊⠝⠓⠭"] {
 		let parsed = parse(braille, Ueb, &options);
@@ -3834,6 +3839,30 @@ fn a_two_after_a_word_in_a_subscript() {
 		"{:?}",
 		back.diagnostics
 	);
+}
+
+/// Letters that end in a function name are letters and the name where there is something for it to apply to, and where what is left does not look like part of a word.
+#[test]
+fn letters_before_a_function_name_are_not_a_word() {
+	for (nemeth, latex) in [
+		("cousin x", r"cou\sin x"),
+		("cousin #2", r"cou\sin2"),
+		("cousin^2 x", r"cou\sin^2x"),
+		("cousin (x)", r"cou\sin(x)"),
+		("cousin ?x/7#", r"cou\sin\frac{x}{7}"),
+		("cousin ab", r"cou\sin ab"),
+		("absin", r"ab\sin"),
+		("resin", r"re\sin"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		let back = parse(nemeth, Nemeth, &ascii());
+		assert!(back.tree().same_structure(print.tree()), "{nemeth} gave {}", back.tree());
+		check_everything(nemeth, Nemeth, &ascii());
+	}
+	// Rule 6.4.2: a letter that a function name applies to has no indicator, so this is a word.
+	let back = parse("cousin ;x", Nemeth, &ascii());
+	assert_eq!(back.tree().to_string(), r#"(row (text "cousin") (id "x"))"#);
+	assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
 }
 
 /// Brackets in two texts became one group in a row of its own, where what a script or a bar is on is never a row of one thing. Found by the property tests.
