@@ -187,7 +187,7 @@ These are the places where the library does something the book does not spell ou
 ## MathML
 
 - The reader is not a conforming XML parser. It does not process document type declarations or entity declarations, does not check that names are valid, and does not resolve namespaces: a prefix is ignored, and an element of the right local name in a foreign namespace would be read as MathML. CDATA sections are reported, not read.
-- Only the entity names listed in `mathml.rs` are decoded. Others are reported.
+- Of the names that HTML and MathML have for characters, only those of characters the library has are decoded; they are listed in `mathml.rs`. Others, such as `&Bumpeq;` and `&eacute;`, are reported and kept as they are written.
 - Delimiters are recognised by their characters, not by the operator dictionary's `fence` property or by `form` attributes.
 - `<mfenced>` is not read.
 - A token with more than one sign in it, as in `<mo>).</mo>` or `<mo>= −</mo>`, is read as one unknown sign. Signs and punctuation are split off a number or a name, not off each other.

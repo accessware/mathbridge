@@ -3225,3 +3225,44 @@ fn an_office_math_delimiter_can_close_a_bracket_before_it() {
 		assert!(latex.text().starts_with(&format!("[v{open}+1")), "{open} {close}: {}", latex.text());
 	}
 }
+
+/// MathML on the web names its characters as HTML does. Every name for a character this library has is known, whichever of its names is used.
+#[test]
+fn html_names_for_characters() {
+	let options = Options::default();
+	for (names, latex) in [
+		("oplus CirclePlus", r"a\oplus b"),
+		("otimes CircleTimes", r"a\otimes b"),
+		("not", r"a\neg b"),
+		("geqslant GreaterSlantEqual ges", r"a\geq b"),
+		("ne NotEqual", r"a\neq b"),
+		("in isin Element isinv", r"a\in b"),
+		("notin NotElement", r"a\notin b"),
+		("rarr rightarrow ShortRightArrow", r"a\to b"),
+		("Colon Proportion", "a::b"),
+		("comma", "a,b"),
+		("triangle utri", r"a\triangle b"),
+		("Ropf reals", r"a\mathbb{R}b"),
+		("Lscr Laplacetrf", r"a\mathcal{L}b"),
+		("gfr", r"a\mathfrak{g}b"),
+		("bigcup xcup Union", r"a\bigcup b"),
+		("mdash", "a—b"),
+		("ThinSpace thinsp emsp", "ab"),
+	] {
+		for name in names.split(' ') {
+			let text = format!("<math><mi>a</mi><mo>&{name};</mo><mi>b</mi></math>");
+			let t = translate(&text, MathMl, Latex, &options);
+			let print = parse(latex, Latex, &options);
+			assert!(t.parsed().tree().same_structure(print.tree()), "{name}: {}", t.parsed().tree());
+			assert!(!codes(&t).contains(&DiagnosticCode::UnknownName), "{name}: {:?}", codes(&t));
+			check_everything(&text, MathMl, &options);
+		}
+	}
+	let pair = "<math><mo>&Vert;</mo><mi>v</mi><mo>&Verbar;</mo></math>";
+	assert_eq!(translate(pair, MathMl, Latex, &options).text(), r"\|v\|");
+	// A name for a character the library does not have, and one that is no name.
+	for name in ["Bumpeq", "nosuchname"] {
+		let t = translate(&format!("<math><mi>a</mi><mo>&{name};</mo></math>"), MathMl, Latex, &options);
+		assert!(codes(&t).contains(&DiagnosticCode::UnknownName), "{name}");
+	}
+}

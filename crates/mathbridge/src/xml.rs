@@ -208,11 +208,11 @@ pub(crate) fn is_one_element(text: &str) -> bool {
 	open.is_empty() && !tokens.is_empty()
 }
 
-/// The named character references that XML itself has.
+/// The named character references that XML itself has, in order of name.
 pub(crate) const XML_ENTITIES: &[(&str, &str)] =
-	&[("amp", "&"), ("lt", "<"), ("gt", ">"), ("quot", "\""), ("apos", "'")];
+	&[("amp", "&"), ("apos", "'"), ("gt", ">"), ("lt", "<"), ("quot", "\"")];
 
-/// Replaces character references in `raw` with the characters they stand for. `names` are those with names, and what they stand for. A reference that is unknown, malformed, or cut off is left as written and listed in the second result.
+/// Replaces character references in `raw` with the characters they stand for. `names` are those with names, in order of name, and what they stand for. A reference that is unknown, malformed, or cut off is left as written and listed in the second result.
 pub(crate) fn decode<'a>(raw: &'a str, names: &[(&str, &str)]) -> (String, Vec<&'a str>) {
 	let mut out = String::with_capacity(raw.len());
 	let mut unknown = Vec::new();
@@ -232,7 +232,7 @@ pub(crate) fn decode<'a>(raw: &'a str, names: &[(&str, &str)]) -> (String, Vec<&
 		} else if let Some(decimal) = body.strip_prefix('#') {
 			decimal.parse::<u32>().ok().and_then(char::from_u32).filter(|c| is_allowed(*c)).map(String::from)
 		} else {
-			names.iter().find(|(name, _)| *name == body).map(|(_, value)| value.to_string())
+			names.binary_search_by_key(&body, |&(name, _)| name).ok().map(|at| names[at].1.to_string())
 		};
 		let len = 1 + body_len + usize::from(terminated);
 		match decoded {
@@ -409,7 +409,7 @@ mod tests {
 
 	#[test]
 	fn decoding() {
-		let names = &[("amp", "&"), ("lt", "<"), ("minus", "\u{2212}"), ("InvisibleTimes", "\u{2062}")];
+		let names = &[("InvisibleTimes", "\u{2062}"), ("amp", "&"), ("lt", "<"), ("minus", "\u{2212}")];
 		let decode = |raw| decode(raw, names);
 		assert_eq!(decode("a &lt; b"), ("a < b".to_string(), vec![]));
 		assert_eq!(decode("&#x2212;&#8722;&minus;"), ("\u{2212}\u{2212}\u{2212}".to_string(), vec![]));
