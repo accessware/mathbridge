@@ -155,7 +155,8 @@ impl Renderer {
 				self.tag("</mrow>", node.id);
 			}
 			NodeKind::Number(text) => {
-				if text.contains(['<', '>', '&']) {
+				// A numeral that was not understood may have anything in it, even a character that XML does not allow.
+				if text.contains(['<', '>', '&']) || escape(text, &mut String::new()) {
 					self.token("mn", text, node.id, Part::Char(0), "digits");
 				} else {
 					self.tag("<mn>", node.id);

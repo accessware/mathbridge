@@ -4158,3 +4158,11 @@ fn a_point_after_a_numeral_is_read_alike() {
 		assert!(!t.diagnostics().any(|d| d.code == DiagnosticCode::ReadOtherwise), "{to}: {}", t.text());
 	}
 }
+
+/// A numeral that was not understood is written in MathML as XML allows, with U+FFFD for a character that it does not. A NUL in one was written as it was.
+#[test]
+fn a_numeral_with_a_control_character_is_well_formed_mathml() {
+	let t = translate("<mn>\u{0}1</mn>", MathMl, MathMl, &Options::default());
+	assert!(!t.text().contains('\u{0}'), "{:?}", t.text());
+	assert!(t.text().contains("<mn>\u{FFFD}1</mn>"), "{:?}", t.text());
+}
