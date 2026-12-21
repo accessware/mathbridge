@@ -411,7 +411,9 @@ pub(crate) fn command(name: &str) -> Option<CommandKind> {
 
 /// True if some command's name begins with `prefix` and is longer.
 pub(crate) fn is_command_prefix(prefix: &str) -> bool {
-	COMMANDS.iter().any(|(n, _)| n.len() > prefix.len() && n.starts_with(prefix))
+	// `\degree` is no kind of command: the parser reads it as it does the character.
+	let names = COMMANDS.iter().map(|&(name, _)| name).chain(["degree"]);
+	names.into_iter().any(|name| name.len() > prefix.len() && name.starts_with(prefix))
 }
 
 /// The command that writes the letter `c`, if there is one.
@@ -483,6 +485,7 @@ mod tests {
 		assert_eq!(command_for_operator("\u{2264}"), Some("le"));
 		assert_eq!(command_for_operator("+"), None);
 		assert!(is_command_prefix("fra"));
+		assert!(is_command_prefix("degre") && !is_command_prefix("degree"));
 		assert!(is_command_prefix("le"), "\\le is a prefix of \\left and \\leq");
 		assert!(!is_command_prefix("frac"));
 		assert!(!is_command_prefix("zzz"));

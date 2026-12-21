@@ -9,6 +9,9 @@ description = "The web page on which mathbridge can be tried: an editor with the
 # Its own workspace, so that wasm-bindgen stays out of the library's build and lock file.
 [workspace]
 
+[lints.rust]
+unsafe_code = "deny"
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

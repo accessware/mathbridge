@@ -8,7 +8,7 @@ use super::{NAMESPACE, parser::parallels_around};
 use crate::{
 	Notation, Options, Rendered,
 	bars::{colons_lost_in_print, double_bars_lost_in_print, is_bar, lost_in_print},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	left::carriers,
 	map::Part,
 	modified::bars,
@@ -299,8 +299,10 @@ impl Renderer {
 				self.tag(&open, node.id);
 				self.token("mtext", text, node.id, Part::Atom, "unrecognized");
 				self.tag("</merror>", node.id);
-				let message =
-					format!("{text:?} was not understood as {notation}; it is shown as written inside <merror>");
+				let message = format!(
+					"{text} was not understood as {notation}; it is shown as written inside <merror>",
+					text = quote(text)
+				);
 				self.w.diag(DiagnosticCode::NotRepresentable, node.id, message);
 			}
 		}

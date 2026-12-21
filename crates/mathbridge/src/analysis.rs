@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use crate::{
-	diag::{self, Diagnostic, DiagnosticCode},
+	diag::{self, Diagnostic, DiagnosticCode, quote},
 	left::{carriers, is_left_script},
 	modified::{bars, core_sign, large_operator, only_sign},
 	symbols::{
@@ -31,7 +31,7 @@ pub(crate) fn check(root: &Node, spans: &[Span], out: &mut Vec<Diagnostic>) {
 			check_row(items, &span_of, out);
 		}
 		NodeKind::Group { open, close: None, .. } => {
-			let msg = format!("the group opened by {open:?} is not closed");
+			let msg = format!("the group opened by {open} is not closed", open = quote(open));
 			push(out, DiagnosticCode::UnclosedGroup, span_of(node), node, msg);
 		}
 		NodeKind::Fraction { numerator, denominator, closed } => {
@@ -253,11 +253,11 @@ fn check_row(items: &[Node], span_of: &dyn Fn(&Node) -> Span, out: &mut Vec<Diag
 		// `∴` and `∵` may begin a statement.
 		let begins = matches!(op, THEREFORE | BECAUSE);
 		if needs_left && !has_left && !begins {
-			let msg = format!("{op:?} has nothing before it");
+			let msg = format!("{op} has nothing before it", op = quote(op));
 			push(out, DiagnosticCode::MissingOperand, Span::empty(span.start), node, msg);
 		}
 		if needs_right && !has_right {
-			let msg = format!("{op:?} has nothing after it");
+			let msg = format!("{op} has nothing after it", op = quote(op));
 			push(out, DiagnosticCode::MissingOperand, Span::empty(span.end), node, msg);
 		}
 	}

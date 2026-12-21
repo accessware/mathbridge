@@ -24,7 +24,7 @@ use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::{Place, ends_operand, is_bar_group},
 	braille::{BrailleEncoding, Cell},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	double_bars,
 	faces::{self, Face},
 	letters,
@@ -309,8 +309,9 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 				DiagnosticCode::AmbiguousSymbol,
 				node,
 				format!(
-					"letters written side by side here are the same braille as the function name {name:?}, which is \
-					 how they will be read"
+					"letters written side by side here are the same braille as the function name {name}, which is \
+					 how they will be read",
+					name = quote(name)
 				),
 			)
 			.with_alternatives(&["the letters, each on its own"]),

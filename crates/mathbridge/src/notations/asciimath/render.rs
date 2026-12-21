@@ -16,7 +16,7 @@ use super::{
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::{Place, colons_lost_in_print, colons_to_spell_out, ends_operand, is_bar_group, lost_in_print},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	faces,
 	map::Part,
 	modified::{bars, is_accent, is_mark, is_modified_numeral, only_sign},
@@ -449,9 +449,12 @@ impl Renderer {
 					None if c.is_alphabetic() || sym::is_shape(text) || sym::is_currency(text) => {
 						self.put(text, node.id, Part::Atom, "letter");
 					}
-					None => self.problem(node, format!("{text:?} is not a letter and was left out")),
+					None => self.problem(node, format!("{text} is not a letter and was left out", text = quote(text))),
 				},
-				None => self.problem(node, format!("the multi-letter name {text:?} is not supported and was left out")),
+				None => self.problem(
+					node,
+					format!("the multi-letter name {text} is not supported and was left out", text = quote(text)),
+				),
 			},
 			NodeKind::Text(text) => self.text(node, text, text_spaces),
 			NodeKind::Operator(op) => self.operator(node, op, lone_bar),
@@ -498,7 +501,10 @@ impl Renderer {
 			NodeKind::Unknown { notation, text } => {
 				self.problem(
 					node,
-					format!("{text:?} was not understood as {notation} and was left out of the AsciiMath"),
+					format!(
+						"{text} was not understood as {notation} and was left out of the AsciiMath",
+						text = quote(text)
+					),
 				);
 			}
 		}
@@ -523,7 +529,10 @@ impl Renderer {
 			self.w.push("\"", node.id, Part::Extra, "quotation mark");
 			self.wrote_quoted();
 		} else {
-			let message = format!("the numeral {text:?} cannot be written in AsciiMath as it stands and was left out");
+			let message = format!(
+				"the numeral {text} cannot be written in AsciiMath as it stands and was left out",
+				text = quote(text)
+			);
 			self.problem(node, message);
 		}
 	}
@@ -562,7 +571,10 @@ impl Renderer {
 		}
 		let marks = [("\"", "\""), ("text(", ")"), ("text[", "]"), ("text{", "}")];
 		let Some((open, close)) = marks.into_iter().find(|(_, close)| !text.contains(close)) else {
-			self.problem(node, format!("the text {text:?} cannot be written in AsciiMath and was left out"));
+			self.problem(
+				node,
+				format!("the text {text} cannot be written in AsciiMath and was left out", text = quote(text)),
+			);
 			return;
 		};
 		self.make_room(open, node.id);
@@ -654,7 +666,8 @@ impl Renderer {
 		match open {
 			sym::BAR => self.open("|:", node.id, Part::Open, "left bracket"),
 			_ if is_bracket(open) => self.open(spelling(open), node.id, Part::Open, "left bracket"),
-			_ => self.problem(node, format!("the delimiter {open:?} is not supported and was left out")),
+			_ => self
+				.problem(node, format!("the delimiter {open} is not supported and was left out", open = quote(open))),
 		}
 		if close.is_some() && open != sym::BAR {
 			let is_single_bar =
@@ -674,7 +687,10 @@ impl Renderer {
 		match close {
 			Some(sym::BAR) => self.close(":|", node.id, Part::Close, "right bracket"),
 			Some(close) if is_bracket(close) => self.close(spelling(close), node.id, Part::Close, "right bracket"),
-			Some(close) => self.problem(node, format!("the delimiter {close:?} is not supported and was left out")),
+			Some(close) => self.problem(
+				node,
+				format!("the delimiter {close} is not supported and was left out", close = quote(close)),
+			),
 			// With nothing after it, this is all. Otherwise something has to say where it ends, and `:}` prints nothing.
 			None => self.owed.push((":}", node.id, Part::Extra, "invisible bracket")),
 		}
@@ -931,7 +947,9 @@ impl Renderer {
 						self.put(op, id, Part::Atom, "operator");
 					}
 					None if class == OperatorClass::Invisible => {}
-					None => self.problem(node, format!("the sign {op:?} is not supported and was left out")),
+					None => {
+						self.problem(node, format!("the sign {op} is not supported and was left out", op = quote(op)))
+					}
 				}
 			}
 		}

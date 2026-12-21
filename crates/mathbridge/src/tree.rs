@@ -218,52 +218,37 @@ impl Node {
 	}
 
 	/// The direct children, each with the slot it occupies. Row items come back with `None`. The order is the canonical one used throughout the crate: index before radicand, base before subscript before superscript, and what is under before what is over.
-	pub fn children(&self) -> Vec<(Option<Slot>, &Node)> {
-		match &self.kind {
-			NodeKind::Row(items) => items.iter().map(|n| (None, n)).collect(),
+	pub fn children(&self) -> impl DoubleEndedIterator<Item = (Option<Slot>, &Node)> {
+		/// The parts of a construct, each with its place, of which there are at most three.
+		type Parts<'a> = [Option<(Slot, &'a Node)>; 3];
+		/// A part that may be missing.
+		fn part(slot: Slot, node: &Option<Box<Node>>) -> Option<(Slot, &Node)> {
+			node.as_deref().map(|node| (slot, node))
+		}
+		let (items, parts): (&[Node], Parts<'_>) = match &self.kind {
+			NodeKind::Row(items) => (items, [None; 3]),
 			NodeKind::Number(_)
 			| NodeKind::Identifier(_)
 			| NodeKind::Text(_)
 			| NodeKind::Operator(_)
-			| NodeKind::Unknown { .. } => Vec::new(),
-			NodeKind::Group { body, .. } => vec![(Some(Slot::Body), body.as_ref())],
+			| NodeKind::Unknown { .. } => (&[], [None; 3]),
+			NodeKind::Group { body, .. } => (&[], [Some((Slot::Body, body)), None, None]),
 			NodeKind::Fraction { numerator, denominator, .. } => {
-				let mut v = vec![(Some(Slot::Numerator), numerator.as_ref())];
-				if let Some(d) = denominator {
-					v.push((Some(Slot::Denominator), d.as_ref()));
-				}
-				v
+				(&[], [Some((Slot::Numerator, numerator)), part(Slot::Denominator, denominator), None])
 			}
-			NodeKind::Stack { upper, lower, .. } => {
-				let mut v = vec![(Some(Slot::Upper), upper.as_ref())];
-				v.extend(lower.iter().map(|n| (Some(Slot::Lower), n.as_ref())));
-				v
-			}
+			NodeKind::Stack { upper, lower, .. } => (&[], [Some((Slot::Upper, upper)), part(Slot::Lower, lower), None]),
 			NodeKind::Radical { index, radicand, .. } => {
-				let mut v = Vec::new();
-				if let Some(i) = index {
-					v.push((Some(Slot::Index), i.as_ref()));
-				}
-				v.push((Some(Slot::Radicand), radicand.as_ref()));
-				v
+				(&[], [part(Slot::Index, index), Some((Slot::Radicand, radicand)), None])
 			}
 			NodeKind::Scripts { base, sub, sup, .. } => {
-				let mut v = vec![(Some(Slot::Base), base.as_ref())];
-				if let Some(s) = sub {
-					v.push((Some(Slot::Subscript), s.as_ref()));
-				}
-				if let Some(s) = sup {
-					v.push((Some(Slot::Superscript), s.as_ref()));
-				}
-				v
+				(&[], [Some((Slot::Base, base)), part(Slot::Subscript, sub), part(Slot::Superscript, sup)])
 			}
 			NodeKind::Modified { base, under, over, .. } => {
-				let mut v = vec![(Some(Slot::Base), base.as_ref())];
-				v.extend(under.iter().map(|n| (Some(Slot::Under), n.as_ref())));
-				v.extend(over.iter().map(|n| (Some(Slot::Over), n.as_ref())));
-				v
+				(&[], [Some((Slot::Base, base)), part(Slot::Under, under), part(Slot::Over, over)])
 			}
-		}
+		};
+		let parts = parts.into_iter().flatten().map(|(slot, node)| (Some(slot), node));
+		items.iter().map(|node| (None, node)).chain(parts)
 	}
 
 	/// The nodes directly inside this one, in reading order.
@@ -314,14 +299,14 @@ impl Node {
 			if level > height {
 				return true;
 			}
-			stack.extend(node.children().into_iter().map(|(_, child)| (child, level + 1)));
+			stack.extend(node.children().map(|(_, child)| (child, level + 1)));
 		}
 		false
 	}
 
 	/// How many levels of nodes this subtree has. A leaf has depth 1.
 	pub fn depth(&self) -> usize {
-		1 + self.children().iter().map(|(_, c)| c.depth()).max().unwrap_or(0)
+		1 + self.children().map(|(_, c)| c.depth()).max().unwrap_or(0)
 	}
 
 	/// True if the last thing in this node is open, so that a delimiter written after it might close that.

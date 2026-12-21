@@ -3,6 +3,7 @@
 use super::{
 	Diagnostic, DiagnosticCode, Node, NodeKind, Parser, Part, Slot, Span, is_grouped_number, is_numeral_start, ueb,
 };
+use crate::diag::quote;
 
 impl Parser<'_> {
 	/// Reads a numeral, or a simple numeric fraction (GTM 6.1).
@@ -105,7 +106,8 @@ impl Parser<'_> {
 			self.sink.diag(DiagnosticCode::PartialToken, self.span(self.pos - 1, self.pos), message);
 		} else if !is_grouped_number(&text) {
 			let span = Span::new(start, self.here());
-			let message = format!("the numeral {text:?} is written in a way this crate cannot translate");
+			let message =
+				format!("the numeral {text} is written in a way this crate cannot translate", text = quote(&text));
 			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnsupportedConstruct, span, message).with_node(id));
 		} else if text.ends_with('.') {
 			let diagnostic = Diagnostic::new(

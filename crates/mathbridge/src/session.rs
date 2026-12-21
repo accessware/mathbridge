@@ -59,6 +59,13 @@ impl Edit {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum EditError {
+	/// The range ends before it begins.
+	Reversed {
+		/// Where the range begins.
+		start: usize,
+		/// Where it ends.
+		end: usize,
+	},
 	/// The range reaches past the end of the text.
 	OutOfRange {
 		/// The end of the offending range.
@@ -76,6 +83,9 @@ pub enum EditError {
 impl std::fmt::Display for EditError {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
+			EditError::Reversed { start, end } => {
+				write!(f, "the edit ends at offset {end}, before it begins at offset {start}")
+			}
 			EditError::OutOfRange { end, len } => {
 				write!(f, "the edit reaches offset {end}, but the text is {len} bytes long")
 			}
@@ -91,8 +101,11 @@ impl std::error::Error for EditError {}
 /// `text` after `edit`.
 pub(crate) fn apply_edit(text: &str, edit: &Edit) -> Result<String, EditError> {
 	let Span { start, end } = edit.range;
-	if end > text.len() || start > end {
-		return Err(EditError::OutOfRange { end: end.max(start), len: text.len() });
+	if start > end {
+		return Err(EditError::Reversed { start, end });
+	}
+	if end > text.len() {
+		return Err(EditError::OutOfRange { end, len: text.len() });
 	}
 	for offset in [start, end] {
 		if !text.is_char_boundary(offset) {
@@ -227,7 +240,7 @@ mod tests {
 		let mut s = Session::with_text(Notation::Nemeth, Options::default(), "⠼⠂");
 		assert_eq!(s.insert(7, "⠬"), Err(EditError::OutOfRange { end: 7, len: 6 }));
 		assert_eq!(s.insert(1, "⠬"), Err(EditError::NotCharBoundary { offset: 1 }));
-		assert_eq!(s.delete(Span { start: 4, end: 3 }), Err(EditError::OutOfRange { end: 4, len: 6 }));
+		assert_eq!(s.delete(Span { start: 4, end: 3 }), Err(EditError::Reversed { start: 4, end: 3 }));
 		assert_eq!(s.text(), "⠼⠂");
 		assert_eq!(s.revision(), 0);
 	}

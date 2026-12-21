@@ -13,7 +13,7 @@ use crate::{
 	Notation, Options, Parsed,
 	bars::{bar_sign, could_pair_otherwise, ends_operand, may_open, settle, settle_colons},
 	characters::{script_char, script_run},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	faces::{self, Face},
 	letters,
 	map::Part,
@@ -255,7 +255,7 @@ impl<'a> Parser<'a> {
 					break;
 				}
 				let node = self.leaf(NodeKind::Operator(close.to_string()), span, "right delimiter");
-				let message = format!("this {close:?} closes nothing");
+				let message = format!("this {close} closes nothing", close = quote(close));
 				self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnmatchedClose, span, message).with_node(node.id));
 				items.push(node);
 				continue;
@@ -693,11 +693,11 @@ impl<'a> Parser<'a> {
 							let op = op.to_string();
 							return Piece::One(self.leaf(NodeKind::Identifier(op), span, "letter"));
 						}
-						let message = format!("the character {c:?} is not supported");
+						let message = format!("the character {c} is not supported", c = quote(c));
 						return Piece::One(self.unknown(span, DiagnosticCode::UnsupportedConstruct, message));
 					}
 					c => {
-						let message = format!("the character {c:?} is not supported here");
+						let message = format!("the character {c} is not supported here", c = quote(c));
 						return Piece::One(self.unknown(span, DiagnosticCode::UnsupportedConstruct, message));
 					}
 				},

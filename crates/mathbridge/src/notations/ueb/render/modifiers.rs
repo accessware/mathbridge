@@ -3,6 +3,7 @@
 use super::{Kind, Linearizer, linearize::level};
 use crate::{
 	Unclosed,
+	diag::quote,
 	map::Part,
 	modified::{bars, core_sign, is_mark, only_sign},
 	symbols::{self as sym, OperatorClass, is_function_name, operator_class},
@@ -124,7 +125,11 @@ impl Linearizer {
 				} else if let Some(sign) = sign_for(DOTS, op) {
 					Modifier::Dots(sign, id)
 				} else if is_mark(op) && sign_for(SIGNS, op).is_none() {
-					let message = format!("UEB has no sign for {op:?} {} an expression; it was left out", slot.name());
+					let message = format!(
+						"UEB has no sign for {op} {} an expression; it was left out",
+						slot.name(),
+						op = quote(op)
+					);
 					self.unsupported(node, message);
 					return;
 				} else {

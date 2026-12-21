@@ -11,7 +11,7 @@ use crate::{
 		Place, colons_lost_in_print, colons_to_spell_out, double_bars_lost_in_print, ends_operand, is_any_bar_group,
 		is_bar, is_function_base, lost_in_print,
 	},
-	diag::DiagnosticCode,
+	diag::{DiagnosticCode, quote},
 	faces,
 	map::Part,
 	modified::{self, bars, is_accent, is_modified_numeral, large_operator, only_sign},
@@ -271,7 +271,10 @@ impl Renderer {
 				} else {
 					self.problem(
 						node,
-						format!("the numeral {text:?} cannot be written in LaTeX as it stands and was left out"),
+						format!(
+							"the numeral {text} cannot be written in LaTeX as it stands and was left out",
+							text = quote(text)
+						),
 					);
 				}
 			}
@@ -297,18 +300,22 @@ impl Renderer {
 						self.problem(
 							node,
 							format!(
-								"LaTeX has no command for {text:?}; it was written as the character itself, which needs a Unicode-aware engine"
+								"LaTeX has no command for {text}; it was written as the character itself, which needs a Unicode-aware engine",
+								text = quote(text)
 							),
 						);
 					}
-					None => self.problem(node, format!("{text:?} is not a letter and was left out")),
+					None => self.problem(node, format!("{text} is not a letter and was left out", text = quote(text))),
 				},
 				// A name of several letters, which is upright as a function name is.
 				None if text.bytes().all(|b| b.is_ascii_alphabetic()) => {
 					self.put(&format!("\\operatorname{{{text}}}"), node.id, Part::Atom, "function name");
 					self.after_function = true;
 				}
-				None => self.problem(node, format!("the multi-letter name {text:?} is not supported and was left out")),
+				None => self.problem(
+					node,
+					format!("the multi-letter name {text} is not supported and was left out", text = quote(text)),
+				),
 			},
 			NodeKind::Text(text) => self.text(node, text, text_spaces),
 			NodeKind::Operator(op) => self.operator(node, op),
@@ -364,7 +371,10 @@ impl Renderer {
 					};
 					match side(open) {
 						Some(text) => self.put(&format!("\\left{text}"), node.id, Part::Open, "left delimiter"),
-						None => self.problem(node, format!("the delimiter {open:?} is not supported and was left out")),
+						None => self.problem(
+							node,
+							format!("the delimiter {open} is not supported and was left out", open = quote(open)),
+						),
 					}
 					self.place = Place::inside(open);
 					self.in_braces = false;
@@ -372,9 +382,13 @@ impl Renderer {
 					if let Some(close) = close {
 						match side(close) {
 							Some(text) => self.put(&format!("\\right{text}"), node.id, Part::Close, "right delimiter"),
-							None => {
-								self.problem(node, format!("the delimiter {close:?} is not supported and was left out"))
-							}
+							None => self.problem(
+								node,
+								format!(
+									"the delimiter {close} is not supported and was left out",
+									close = quote(close)
+								),
+							),
 						}
 					}
 					return;
@@ -389,7 +403,10 @@ impl Renderer {
 				}
 				match delimiter(open, "\\lvert") {
 					Some(text) => self.put(text, node.id, Part::Open, "left delimiter"),
-					None => self.problem(node, format!("the delimiter {open:?} is not supported and was left out")),
+					None => self.problem(
+						node,
+						format!("the delimiter {open} is not supported and was left out", open = quote(open)),
+					),
 				}
 				self.place = Place::inside(open);
 				self.in_braces = open == "{";
@@ -397,9 +414,10 @@ impl Renderer {
 				if let Some(close) = close {
 					match delimiter(close, "\\rvert") {
 						Some(text) => self.put(text, node.id, Part::Close, "right delimiter"),
-						None => {
-							self.problem(node, format!("the delimiter {close:?} is not supported and was left out"))
-						}
+						None => self.problem(
+							node,
+							format!("the delimiter {close} is not supported and was left out", close = quote(close)),
+						),
 					}
 				}
 			}
@@ -482,7 +500,13 @@ impl Renderer {
 				self.put(text, node.id, Part::Atom, "unrecognized")
 			}
 			NodeKind::Unknown { notation, text } => {
-				self.problem(node, format!("{text:?} was not understood as {notation} and was left out of the LaTeX"));
+				self.problem(
+					node,
+					format!(
+						"{text} was not understood as {notation} and was left out of the LaTeX",
+						text = quote(text)
+					),
+				);
 			}
 		}
 	}
@@ -610,7 +634,10 @@ impl Renderer {
 	/// Text goes in `\text`, with the spaces that print needs around it.
 	fn text(&mut self, node: &Node, text: &str, (before, after): (bool, bool)) {
 		if text.contains(['\\', '^', '~']) {
-			self.problem(node, format!("the text {text:?} cannot be written in \\text and was left out"));
+			self.problem(
+				node,
+				format!("the text {text} cannot be written in \\text and was left out", text = quote(text)),
+			);
 			return;
 		}
 		self.put("\\text", node.id, Part::Extra, "text command");
@@ -703,7 +730,7 @@ impl Renderer {
 			text.push_str(&"}".repeat(usize::from(under.is_some()) + usize::from(over.is_some())));
 			self.put(&text, node.id, Part::Atom, "operator");
 		} else if operator_class(op) != OperatorClass::Invisible {
-			self.problem(node, format!("the sign {op:?} is not supported and was left out"));
+			self.problem(node, format!("the sign {op} is not supported and was left out", op = quote(op)));
 		}
 	}
 }

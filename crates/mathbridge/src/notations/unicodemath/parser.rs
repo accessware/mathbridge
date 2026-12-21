@@ -6,7 +6,10 @@
 //!
 //! A function name is followed by U+2061 in Word, by a space, or by brackets, and what follows it is its argument. As in the other print notations, the tree does not say how far that goes: it is what comes next in the row.
 
-use std::collections::HashMap;
+use std::{
+	cell::OnceCell,
+	collections::{HashMap, HashSet},
+};
 
 use super::{
 	BRACKETS_OVER_UNDER, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, is_combining, keyword_begun_by,
@@ -17,7 +20,7 @@ use crate::{
 	Notation, Options, Parsed,
 	bars::{ends_operand, may_open, settle, settle_colons},
 	characters::{fraction_char, script_char},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	map::Part,
 	modified::{Modifiers, mark, modify},
 	quotes::settle_quotes,
@@ -36,7 +39,8 @@ const TOO_DEEP: &str = "this is nested too deeply to be read";
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 	let mut sink = Sink::new(input, Notation::UnicodeMath, &options.limits);
 	let root_id = sink.fresh();
-	let mut parser = Parser { text: input, pos: 0, sink, parens: HashMap::new(), plain_until: 0 };
+	let mut parser =
+		Parser { text: input, pos: 0, sink, parens: HashMap::new(), plain_until: 0, indexed: OnceCell::new() };
 	let items = parser.row(root_id, Stop::default(), 0);
 	let mut root = parser.sink.node_with(root_id, NodeKind::Row(items), Span::new(0, input.len()));
 	let mut doubtful = Vec::new();
@@ -82,6 +86,8 @@ struct Parser<'a> {
 	parens: HashMap<NodeId, Parens>,
 	/// The letters before this position are known to be no function name.
 	plain_until: usize,
+	/// Where the brackets that hold the index of a radical and its `&` begin, just after the left one. Found when first asked for.
+	indexed: OnceCell<HashSet<usize>>,
 }
 
 /// The right brackets, which close any left one.
@@ -231,7 +237,7 @@ impl<'a> Parser<'a> {
 					if stop.close {
 						break;
 					}
-					let message = format!("this {c:?} closes nothing");
+					let message = format!("this {c} closes nothing", c = quote(c));
 					let node = match override_sign(c) {
 						Some(sign) if c != '\u{2524}' => self.operator(sign, span, "right bracket"),
 						_ => self.unknown(span, DiagnosticCode::UnmatchedClose, message.clone()),
@@ -310,22 +316,13 @@ impl<'a> Parser<'a> {
 			self.skip_spaces(owner);
 			let Token { kind, span: mark } = self.peek();
 			let line = kind != Kind::Char('\u{00A6}');
-			self.fraction(owner, start, mark, line, stop, depth, out);
+			self.fraction(start, mark, line, stop, depth, out);
 		}
 	}
 
 	/// The fraction line at `mark`, after the items from `start` on, which are what is over it. Fractions go from left to right, so that `a/b/c` has `a/b` over the second line. Without `line`, the mark is one that puts nothing between the two.
 	#[allow(clippy::too_many_arguments)]
-	fn fraction(
-		&mut self,
-		owner: NodeId,
-		start: usize,
-		mark: Span,
-		line: bool,
-		stop: Stop,
-		depth: usize,
-		out: &mut Vec<Node>,
-	) {
+	fn fraction(&mut self, start: usize, mark: Span, line: bool, stop: Stop, depth: usize, out: &mut Vec<Node>) {
 		let (first, second) = if line { (Slot::Numerator, Slot::Denominator) } else { (Slot::Upper, Slot::Lower) };
 		// Fractions go to the left, so each line makes the numerator taller: a long run of them stops where the tree would be too tall.
 		let tall = out[start..].iter().any(|item| !self.sink.can_enclose(item, depth, false));
@@ -357,7 +354,6 @@ impl<'a> Parser<'a> {
 			NodeKind::Stack { upper: above, lower: below, closed }
 		};
 		let node = self.sink.node_with(id, kind, Span::new(begin, self.pos));
-		let _ = owner;
 		out.push(self.sink.item(node, depth));
 	}
 
@@ -523,11 +519,11 @@ impl<'a> Parser<'a> {
 					'(' if self.text[span.end..].starts_with(['_', '^']) => {
 						return Some((self.prescript(span, depth), false));
 					}
-					'(' | '[' | '{' => return Some((self.group(owner, span, override_sign(c), stop, depth), false)),
+					'(' | '[' | '{' => return Some((self.group(owner, span, override_sign(c), depth), false)),
 					c if is_other_open(c) => {
-						return Some((self.group(owner, span, override_sign(c), stop, depth), false));
+						return Some((self.group(owner, span, override_sign(c), depth), false));
 					}
-					'\u{3016}' => return Some((self.group(owner, span, None, stop, depth), false)),
+					'\u{3016}' => return Some((self.group(owner, span, None, depth), false)),
 					'\u{251C}' => {
 						// `├` and the bracket it makes a left one, if any.
 						let next = self.text[span.end..].chars().next();
@@ -536,7 +532,7 @@ impl<'a> Parser<'a> {
 							(Some(_), Some(next)) => Span::new(span.start, span.end + next.len_utf8()),
 							_ => span,
 						};
-						return Some((self.group(owner, span, sign, stop, depth), false));
+						return Some((self.group(owner, span, sign, depth), false));
 					}
 					'|' if self.text[span.end..].starts_with(['_', '^']) => {
 						// "Evaluated at", which carries scripts.
@@ -621,7 +617,7 @@ impl<'a> Parser<'a> {
 			} else if matches!(c, '\u{252C}' | '\u{2534}') {
 				self.limits(from, base, stop, depth)
 			} else {
-				self.scripts(owner, from, base, stop, depth, scripts, None)
+				self.scripts(from, base, stop, depth, scripts, None)
 			});
 		}
 	}
@@ -634,7 +630,7 @@ impl<'a> Parser<'a> {
 		let (sign, over) = combining(c).unwrap_or((mark(&written), true));
 		let sign_node = self.operator(sign, span, "accent");
 		if combining(c).is_none() {
-			let message = format!("the mark {c:?} is not supported");
+			let message = format!("the mark {c} is not supported", c = quote(c));
 			self.sink.diag_full(
 				Diagnostic::new(DiagnosticCode::UnsupportedConstruct, span, message).with_node(sign_node.id),
 			);
@@ -675,7 +671,6 @@ impl<'a> Parser<'a> {
 	#[allow(clippy::too_many_arguments)]
 	fn scripts(
 		&mut self,
-		owner: NodeId,
 		from: usize,
 		base: Node,
 		stop: Stop,
@@ -769,7 +764,6 @@ impl<'a> Parser<'a> {
 				sup = Some(script);
 			}
 		}
-		let _ = owner;
 		let span = Span::new(start, self.pos);
 		let primes_only = sub.is_none() && sup.as_ref().is_some_and(sym::is_primes);
 		if limits && !primes_only && (sub.is_some() || sup.is_some()) {
@@ -876,7 +870,7 @@ impl<'a> Parser<'a> {
 				NodeKind::Row(mut items) if items.len() == 1 => items.remove(0),
 				kind => Node { id: row.id, kind },
 			};
-			let inner = self.scripts(id, from, base, stop, depth + 1, true, Some(mark));
+			let inner = self.scripts(from, base, stop, depth + 1, true, Some(mark));
 			closed = !inner.ends_open();
 			row = self.sink.node(NodeKind::Row(vec![inner]), Span::new(start, self.pos));
 		}
@@ -901,7 +895,7 @@ impl<'a> Parser<'a> {
 		self.take(open, owner, Part::Extra, "left bracket");
 		let from = self.sink.mark();
 		let base = self.sink.empty_row(self.pos);
-		let node = self.scripts(owner, from, base, Stop { close: true, ..Stop::default() }, depth, true, None);
+		let node = self.scripts(from, base, Stop { close: true, ..Stop::default() }, depth, true, None);
 		let token = self.peek();
 		if token.kind == Kind::Char(')') {
 			self.take(token.span, node.id, Part::Extra, "right bracket");
@@ -911,8 +905,7 @@ impl<'a> Parser<'a> {
 	}
 
 	/// Brackets and what they enclose. `open` is the left bracket's sign, or nothing for `〖` and a bare `├`, which group and are not printed.
-	fn group(&mut self, owner: NodeId, open_span: Span, open: Option<&'static str>, stop: Stop, depth: usize) -> Last {
-		let _ = stop;
+	fn group(&mut self, owner: NodeId, open_span: Span, open: Option<&'static str>, depth: usize) -> Last {
 		let id = self.sink.fresh();
 		let from = self.sink.mark();
 		self.take(open_span, id, Part::Open, "left bracket");
@@ -976,7 +969,7 @@ impl<'a> Parser<'a> {
 					}
 				} else {
 					let written = &self.text[open_span.start..open_span.end];
-					let message = format!("this {:?} is not closed", open.unwrap_or(written));
+					let message = format!("this {} is not closed", quote(open.unwrap_or(written)));
 					self.sink.diag(DiagnosticCode::UnclosedDelimiter, open_span, message);
 				}
 				if open.is_none() {
@@ -1074,19 +1067,21 @@ impl<'a> Parser<'a> {
 
 	/// True if the brackets that begin at `from` have `&` in them, not in other brackets, before they close.
 	fn has_index(&self, from: usize) -> bool {
-		let mut depth = 0usize;
-		for c in self.text[from..].chars().take(4096) {
-			match c {
-				'&' if depth == 0 => return true,
-				c if matches!(c, '(' | '[' | '{' | '\u{3016}' | '\u{251C}') || is_other_open(c) => depth += 1,
-				c if is_close(c) => match depth.checked_sub(1) {
-					Some(less) => depth = less,
-					None => return false,
-				},
-				_ => {}
+		// All of them are found at once: to look for each in turn would read what is in nested ones again and again.
+		let find = || {
+			let (mut open, mut indexed) = (Vec::new(), HashSet::new());
+			for (i, c) in self.text.char_indices() {
+				if c == '&' {
+					indexed.extend(open.last().copied());
+				} else if matches!(c, '(' | '[' | '{' | '\u{3016}' | '\u{251C}') || is_other_open(c) {
+					open.push(i + c.len_utf8());
+				} else if is_close(c) {
+					open.pop();
+				}
 			}
-		}
-		false
+			indexed
+		};
+		self.indexed.get_or_init(find).contains(&from)
 	}
 
 	/// `⒭n▒x`, the root of index `n` of `x`, which `\root n\of x` gives.
@@ -1248,7 +1243,7 @@ impl<'a> Parser<'a> {
 				} else if op == "\u{2062}" || op == "\u{2063}" || op == "\u{2064}" {
 					self.operator(op, span, "invisible operator")
 				} else {
-					let message = format!("the character {c:?} is not supported");
+					let message = format!("the character {c} is not supported", c = quote(c));
 					self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
 				}
 			}

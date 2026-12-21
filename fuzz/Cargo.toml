@@ -12,6 +12,9 @@ description = "Fuzz targets for mathbridge. Development only."
 [package.metadata]
 cargo-fuzz = true
 
+[lints.rust]
+unsafe_code = "deny"
+
 [dependencies]
 libfuzzer-sys = "0.4"
 mathbridge = { path = "../crates/mathbridge" }

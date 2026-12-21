@@ -24,7 +24,7 @@ use super::{
 use crate::{
 	Notation, Options, Parsed,
 	bars::{could_pair_otherwise, ends_operand, is_bar, may_open, settle, settle_colons},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	faces::{self, Face},
 	letters,
 	map::Part,
@@ -184,7 +184,7 @@ impl<'a> Parser<'a> {
 	}
 
 	fn unsupported(&mut self, span: Span) -> Node {
-		let message = format!("{:?} is not supported", &self.text[span.start..span.end]);
+		let message = format!("{} is not supported", quote(&self.text[span.start..span.end]));
 		self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
 	}
 
@@ -228,7 +228,7 @@ impl<'a> Parser<'a> {
 						"right bracket",
 					),
 				};
-				let message = format!("this {:?} closes nothing", &self.text[span.start..span.end]);
+				let message = format!("this {} closes nothing", quote(&self.text[span.start..span.end]));
 				self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnmatchedClose, span, message).with_node(node.id));
 				items.push(node);
 				continue;
@@ -735,12 +735,12 @@ impl<'a> Parser<'a> {
 				} else if sym::is_sign_identifier(op) || c.is_alphabetic() {
 					self.leaf(NodeKind::Identifier(op.to_string()), span, "letter")
 				} else {
-					let message = format!("the character {c:?} is not supported");
+					let message = format!("the character {c} is not supported", c = quote(c));
 					self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
 				}
 			}
 			c => {
-				let message = format!("the character {c:?} is not supported here");
+				let message = format!("the character {c} is not supported here", c = quote(c));
 				self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
 			}
 		})
@@ -1015,7 +1015,7 @@ impl<'a> Parser<'a> {
 				// Only the right one of the two is printed.
 				let sign = Self::right_bracket(kind).unwrap_or(sym::BAR);
 				let node = self.operator(sign, span, "right bracket");
-				let message = format!("this {sign:?} has no left bracket that is printed");
+				let message = format!("this {sign} has no left bracket that is printed", sign = quote(sign));
 				self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnmatchedClose, span, message).with_node(node.id));
 				all.push(node);
 			}

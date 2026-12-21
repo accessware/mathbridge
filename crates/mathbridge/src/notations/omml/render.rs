@@ -8,7 +8,7 @@ use super::{ACCENTS, BLANK_PART, NAMESPACE, WORD_NAMESPACE};
 use crate::{
 	Notation, Options, Rendered,
 	bars::{colons_lost_in_print, double_bars_lost_in_print, is_bar, is_function_base, lost_in_print},
-	diag::DiagnosticCode,
+	diag::{DiagnosticCode, quote},
 	left::carriers,
 	map::Part,
 	modified::{bars, is_accent, large_operator, only_sign},
@@ -39,7 +39,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		open.push_str(&format!(" xmlns:m=\"{NAMESPACE}\""));
 		let mut word = false;
 		tree.walk(&mut |node| {
-			word |= matches!(&node.kind, NodeKind::Unknown { notation: Notation::Omml, text } if text.contains("w:"));
+			word |= matches!(&node.kind, NodeKind::Unknown { notation: Notation::Omml, text } if xml::uses_prefix(text, "w"));
 		});
 		if word {
 			open.push_str(&format!(" xmlns:w=\"{WORD_NAMESPACE}\""));
@@ -341,8 +341,10 @@ impl Renderer {
 					self.text(Style::Upright, text, id, Part::Atom, "name");
 					self.last = Last::Name;
 					if !is_function_name(text) {
-						let message =
-							format!("{text:?} is not a function name that this crate knows, and was written upright");
+						let message = format!(
+							"{text} is not a function name that this crate knows, and was written upright",
+							text = quote(text)
+						);
 						self.w.diag(DiagnosticCode::UnknownName, id, message);
 					}
 				} else {
@@ -433,7 +435,8 @@ impl Renderer {
 			NodeKind::Unknown { notation, text } => {
 				self.text(Style::Normal, text, id, Part::Atom, "unrecognized");
 				self.last = Last::Words;
-				let message = format!("{text:?} was not understood as {notation}; it is shown as written");
+				let message =
+					format!("{text} was not understood as {notation}; it is shown as written", text = quote(text));
 				self.w.diag(DiagnosticCode::NotRepresentable, id, message);
 			}
 		}

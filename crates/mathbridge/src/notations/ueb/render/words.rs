@@ -5,6 +5,7 @@
 use super::{Kind, Linearizer, Token};
 use crate::{
 	braille::Cell,
+	diag::quote,
 	letters,
 	map::Part,
 	notations::ueb::contractions,
@@ -18,8 +19,8 @@ impl Linearizer {
 	pub(super) fn text(&mut self, node: &Node, text: &str) {
 		let other = not_written(text, true);
 		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphanumeric() || is_text_sign(c)) {
-			let what = other.map_or_else(|| "no letters".to_string(), |c| format!("{c:?}"));
-			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
+			let what = other.map_or_else(|| "no letters".to_string(), quote);
+			self.unsupported(node, format!("the text {text} has {what} in it, and was left out", text = quote(text)));
 			return;
 		}
 		let joined = std::mem::take(&mut self.joined);

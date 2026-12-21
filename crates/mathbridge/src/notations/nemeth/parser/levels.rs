@@ -88,7 +88,7 @@ impl<'a> Parser<'a> {
 		let punctuation = self.punctuation_at(j).is_some();
 		// Rule 15.7: so it is before the multipurpose indicator.
 		let modifies = self.cell(j) == Some(nem::DOT5) && self.announces(j);
-		let why = if (punctuation || modifies) && self.level() == target {
+		let why = if (punctuation || modifies) && self.level().eq(target.iter().copied()) {
 			Why::Space
 		} else {
 			Why::Indicator { operand_follows: self.operand_follows(j) }
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
 	pub(super) fn dot_5(&mut self, i: usize) -> usize {
 		let span = self.span(i, i + 1);
 		let from = self.sink.mark();
-		if self.stated == Some(i) && !self.level().is_empty() && self.announces(i) {
+		if self.stated == Some(i) && !self.at_baseline() && self.announces(i) {
 			// Rule 15.7: straight after a level indicator it does not return to the baseline.
 			let owner = self.top().id;
 			self.sink.seg(span, owner, Part::Extra, "multipurpose indicator");
@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
 		}
 		// Rule 24.1.i: a right and a left vertical bar are kept apart by the multipurpose indicator. In a script dot 5 is the baseline indicator.
 		let between_bars = i > 0 && self.at(i - 1, nem::BAR.braille) && self.at(i + 1, nem::BAR.braille);
-		if between_bars && self.level().is_empty() {
+		if between_bars && self.at_baseline() {
 			let frame = self.top();
 			let owner = frame.id;
 			let after_pair = frame.items.last().is_some_and(is_bar_group);
@@ -198,7 +198,7 @@ impl<'a> Parser<'a> {
 			return i + 1;
 		}
 		// Otherwise it is the baseline indicator (Rule 14), or, when the baseline is already in effect, the multipurpose indicator (Rule 24), which only keeps its neighbours apart or comes before an expression with something over or under it.
-		let baseline = !self.level().is_empty();
+		let baseline = !self.at_baseline();
 		let why = Why::Indicator { operand_follows: self.operand_follows(i + 1) };
 		self.set_level(&[], span, why, false);
 		self.mark(i, from, baseline);
@@ -210,7 +210,11 @@ impl<'a> Parser<'a> {
 		// Leave everything that is not at, or on the way to, the new level.
 		let mut left_script = false;
 		let mut left_any = false;
-		while !target.starts_with(&self.level()) {
+		let leads_to_target = |parser: &Self| {
+			let mut steps = target.iter();
+			parser.level().all(|step| steps.next() == Some(&step))
+		};
+		while !leads_to_target(self) {
 			let is_script = self.top().is_script();
 			if !is_script && !self.top().may_be_single_bar() {
 				// The level of a construct is the level of its opening indicator. Leaving that level leaves the construct.
@@ -247,7 +251,7 @@ impl<'a> Parser<'a> {
 			left_any = true;
 		}
 
-		let reached = self.level().len();
+		let reached = self.level().count();
 		if reached == target.len() {
 			let label = match (target.is_empty(), left_any) {
 				(true, true) => "baseline indicator",

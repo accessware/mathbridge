@@ -54,7 +54,7 @@ use crate::{
 	Notation, Options, Parsed,
 	bars::{could_pair_otherwise, ends_operand, is_bar_group, may_open, such_that_is_due},
 	braille::{self, Cell},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	double_bars::join,
 	faces::{self, Face},
 	left::is_left_script,
@@ -413,14 +413,16 @@ impl<'a> Parser<'a> {
 	}
 
 	/// The level in effect: the script frames on the stack, outermost first.
-	fn level(&self) -> Vec<Step> {
-		self.stack
-			.iter()
-			.filter_map(|f| match f.kind {
-				FrameKind::Script { step, .. } => Some(step),
-				_ => None,
-			})
-			.collect()
+	fn level(&self) -> impl Iterator<Item = Step> {
+		self.stack.iter().filter_map(|f| match f.kind {
+			FrameKind::Script { step, .. } => Some(step),
+			_ => None,
+		})
+	}
+
+	/// True if no level but the baseline is in effect.
+	fn at_baseline(&self) -> bool {
+		!self.stack.iter().any(Frame::is_script)
 	}
 
 	fn can_push(&self) -> bool {
@@ -652,7 +654,7 @@ impl<'a> Parser<'a> {
 		// The indicators are recorded first, so that the last digit is still the last segment, as a bar over it expects.
 		let owner = self.top().id;
 		let from = self.sink.mark();
-		self.sink.seg(self.span(i, j), owner, Part::Extra, "typeform indicator");
+		self.sink.seg(self.span(i, j), owner, Part::Extra, nem::typeform_label(face));
 		self.sink.seg(self.span(j, j + 1), owner, Part::Extra, "numeric indicator");
 		let end = self.number(j + 1, false);
 		if let Some(number) = self.top().items.last_mut()
@@ -721,7 +723,7 @@ impl<'a> Parser<'a> {
 					self.pop_open(start);
 				}
 			}
-			if !self.level().is_empty() {
+			if !self.at_baseline() {
 				let message = "in something that is itself in a superscript or subscript, the level is stated again before \
 				               the punctuation indicator, which would otherwise return to the baseline (Nemeth Rule \
 				               14.8.2)";
@@ -839,7 +841,7 @@ impl<'a> Parser<'a> {
 			j += 1;
 		}
 		let span = self.span(i, j);
-		let message = format!("{:?} is not six-dot braille", &self.text[span.start..span.end]);
+		let message = format!("{} is not six-dot braille", quote(&self.text[span.start..span.end]));
 		self.unknown(i, j, DiagnosticCode::InvalidCharacter, message)
 	}
 

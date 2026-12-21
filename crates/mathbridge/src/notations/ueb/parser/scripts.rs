@@ -193,10 +193,9 @@ impl Parser<'_> {
 	/// Puts `node` at the end of `items`, after a row left there to be a base has been taken apart: a row must not hold another.
 	pub(super) fn put_back(&mut self, items: &mut Vec<Node>, node: Node) {
 		if items.last().is_some_and(|last| last.row_items().is_some())
-			&& let Some(Node { id, kind: NodeKind::Row(inner) }) = items.pop()
+			&& let Some(Node { kind: NodeKind::Row(inner), .. }) = items.pop()
 		{
 			// Nothing belongs to the row itself: see `grouped_base`.
-			let _ = id;
 			items.extend(inner);
 		}
 		items.push(node);

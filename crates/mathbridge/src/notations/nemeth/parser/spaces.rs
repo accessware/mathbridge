@@ -4,6 +4,7 @@ use super::{
 	Context, Diagnostic, DiagnosticCode, FrameKind, Node, NodeKind, Parser, Part, Span, Step, Why, closes_quotation,
 	ends_in_text, nem, sym, takes_space,
 };
+use crate::diag::quote;
 
 impl<'a> Parser<'a> {
 	pub(super) fn space(&mut self, i: usize) -> usize {
@@ -50,7 +51,7 @@ impl<'a> Parser<'a> {
 			// Rule 8.5 has it as in print. Rule 14.8.3: it returns to the baseline, if the mark was not there already, but not if it is the space before an ellipsis (Rule 14.8.6).
 			let mark = self.top().items.last().map_or(owner, |mark| mark.id);
 			self.sink.seg(span, mark, Part::Extra, "space");
-			if !self.level().is_empty() && !self.ellipsis_at(self.after_level_indicators(j)) {
+			if !self.at_baseline() && !self.ellipsis_at(self.after_level_indicators(j)) {
 				self.set_level(&[], Span::empty(span.end), Why::Space, false);
 			}
 			// What comes after the space after a quotation is not joined to it, as a word would not be.
@@ -146,7 +147,7 @@ impl<'a> Parser<'a> {
 					Diagnostic::new(
 						DiagnosticCode::AmbiguousSymbol,
 						span,
-						format!("read as the space after {:?}, inside the superscript or subscript", owed.name),
+						format!("read as the space after {}, inside the superscript or subscript", quote(owed.name)),
 					)
 					.with_alternatives(&[
 						"the space after the superscript or subscript, back at the level of the function name it belongs to",
@@ -162,7 +163,7 @@ impl<'a> Parser<'a> {
 
 		// Rule 14.8.3: any other space also returns to the baseline, and there is a word on one side of it. In a superscript or subscript the level is stated again before each part of a phrase (Example 14-107).
 		let after_word = self.after_word();
-		let level = self.level();
+		let level: Vec<Step> = self.level().collect();
 		let same_level = !level.is_empty() && target == level;
 		if same_level {
 			let in_script = self.top().items.last().is_some_and(ends_in_text);

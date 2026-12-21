@@ -4,6 +4,7 @@ use super::{
 	Context, Diagnostic, DiagnosticCode, FUNCTION_NAMES, FrameKind, NodeKind, Owed, Parser, Part, Step, ends_in_text,
 	letters, nem, sym,
 };
+use crate::diag::quote;
 
 impl<'a> Parser<'a> {
 	/// The longest function name spelled by the letters at `i`, if what follows it is something that can follow a function name.
@@ -32,9 +33,9 @@ impl<'a> Parser<'a> {
 			// A superscript or subscript of the name, or a prime.
 			Some('^' | ';' | '\'') => true,
 			// The baseline indicator, where the script the name is in ends. On the baseline dot 5 is the multipurpose indicator, which comes between a letter and a numeral (Rule 24.1.b).
-			Some('"') => !self.level().is_empty(),
+			Some('"') => !self.at_baseline(),
 			// A numeric subscript without an indicator (Rule 14.6).
-			Some('0'..='9') => self.level().is_empty(),
+			Some('0'..='9') => self.at_baseline(),
 			// Signs that close what the name is inside. Example 18-21 has a closing fraction indicator straight after `cos`.
 			Some('/' | '#' | ']' | '[') => true,
 			Some('>') => self.stack.iter().any(|f| matches!(f.kind, FrameKind::RadicalIndex { .. })),
@@ -54,7 +55,7 @@ impl<'a> Parser<'a> {
 				}
 			}
 			// A numeric subscript that begins with a decimal point.
-			Some('.') if self.level().is_empty() && self.is_digit(j + 1) => true,
+			Some('.') if self.at_baseline() && self.is_digit(j + 1) => true,
 			Some('.') => {
 				// The termination indicator of a nested radical.
 				let mut k = j;
@@ -108,7 +109,7 @@ impl<'a> Parser<'a> {
 		sym::is_shape(owed.name)
 			&& self.stack.len() > owed.depth
 			&& !target.is_empty()
-			&& target == self.level()
+			&& self.level().eq(target.iter().copied())
 			&& self.stack.last().and_then(|top| top.items.last()).is_some_and(ends_in_text)
 			&& self.letters_end(k) > k
 	}
@@ -132,7 +133,7 @@ impl<'a> Parser<'a> {
 			Diagnostic::new(
 				DiagnosticCode::AmbiguousSymbol,
 				owed.span,
-				format!("read as the function name {:?}", owed.name),
+				format!("read as the function name {}", quote(owed.name)),
 			)
 			.with_node(owed.node)
 			.with_alternatives(&["letters written side by side, which are the same braille"]),

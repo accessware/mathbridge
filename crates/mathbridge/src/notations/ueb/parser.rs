@@ -31,7 +31,7 @@ use crate::{
 	Notation, Options, Parsed,
 	bars::{could_pair_otherwise, ends_operand, is_function_base, may_open, settle, such_that_is_due},
 	braille::{self, Cell},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	double_bars::join,
 	faces::{self, Face},
 	letters::{self, cell_greek, cell_letter},
@@ -244,7 +244,8 @@ impl Parser<'_> {
 	fn needs_grade1(&mut self, grade1: bool, span: Span, what: &str, contraction: &str) {
 		if !grade1 {
 			let message = format!(
-				"read as {what}, but without a grade 1 indicator these cells are the contraction {contraction:?} (RUEB 5.1)"
+				"read as {what}, but without a grade 1 indicator these cells are the contraction {contraction} (RUEB 5.1)",
+				contraction = quote(contraction)
 			);
 			self.sink.diag(DiagnosticCode::MissingIndicator, span, message);
 		}
@@ -464,7 +465,7 @@ impl Parser<'_> {
 		let (what, contraction) = match close {
 			Close::Bracket(sign) => {
 				let node = self.operator(count, sign.print, sign.name);
-				let message = format!("{:?} closes nothing", sign.print);
+				let message = format!("{} closes nothing", quote(sign.print));
 				let span = self.sink.span(node.id);
 				self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnmatchedClose, span, message).with_node(node.id));
 				return node;
@@ -477,7 +478,10 @@ impl Parser<'_> {
 		};
 		match contraction {
 			Some(contraction) if !grade1 => {
-				let message = format!("the contraction {contraction:?} is not supported; only mathematics is read");
+				let message = format!(
+					"the contraction {contraction} is not supported; only mathematics is read",
+					contraction = quote(contraction)
+				);
 				self.unknown(count, DiagnosticCode::UnsupportedConstruct, message)
 			}
 			_ => {
@@ -503,9 +507,13 @@ impl Parser<'_> {
 		};
 		// A typeform word indicator is read before a numeral only.
 		if let Some((face, count)) = ueb::TYPEFORMS.iter().find_map(|&(face, _, _)| {
-			let (word, _) = ueb::typeform_word_braille(face);
-			(self.matches(self.pos, &word) && self.cell(self.pos + word.len()) == Some(ueb::NUMERIC))
-				.then_some((face, word.len()))
+			let prefix = ueb::typeform_prefix(face);
+			let end = self.pos + prefix.len();
+			let count = prefix.len() + 1;
+			(self.matches(self.pos, prefix)
+				&& self.matches(end, ueb::TYPEFORM_WORD)
+				&& self.cell(self.pos + count) == Some(ueb::NUMERIC))
+			.then_some((face, count))
 		}) {
 			return self.styled_numeral(items, owner, depth, face, count);
 		}

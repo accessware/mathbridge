@@ -300,6 +300,21 @@ pub(crate) fn push_capped(list: &mut Vec<Diagnostic>, d: Diagnostic) {
 	}
 }
 
+/// `text` in quotation marks, for a message. It is shown as it was written, but for characters that cannot be seen, which are named by their code points: a message is read by people, not by a compiler, so `\frac` keeps its one backslash.
+pub(crate) fn quote(text: impl std::fmt::Display) -> String {
+	let text = text.to_string();
+	let mark = if text.contains('"') { '\'' } else { '"' };
+	let mut out = String::from(mark);
+	for c in text.chars() {
+		match c {
+			'\\' | '"' | '\'' => out.push(c),
+			_ => out.extend(c.escape_debug()),
+		}
+	}
+	out.push(mark);
+	out
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

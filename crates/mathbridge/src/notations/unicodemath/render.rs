@@ -8,7 +8,7 @@ use super::{BRACKETS_OVER_UNDER, OVER_MARKS, UNDER_MARKS, lexer};
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::lost_in_print,
-	diag::DiagnosticCode,
+	diag::{DiagnosticCode, quote},
 	map::Part,
 	modified::{bars, is_accent, only_sign},
 	sink::Writer,
@@ -502,7 +502,10 @@ impl Renderer {
 			NodeKind::Unknown { notation, text } => {
 				self.problem(
 					node,
-					format!("{text:?} was not understood as {notation} and was left out of the UnicodeMath"),
+					format!(
+						"{text} was not understood as {notation} and was left out of the UnicodeMath",
+						text = quote(text)
+					),
 				);
 			}
 		}
@@ -683,7 +686,10 @@ impl Renderer {
 				Marked::None(sign) => {
 					self.problem(
 						node,
-						format!("UnicodeMath has no way of writing {sign:?} over or under something; it was left out"),
+						format!(
+							"UnicodeMath has no way of writing {sign} over or under something; it was left out",
+							sign = quote(sign)
+						),
 					);
 				}
 				Marked::Limits => {}

@@ -15,7 +15,7 @@ impl<'a> Parser<'a> {
 				self.pop_open(span.start);
 			}
 		}
-		if !self.level().is_empty() {
+		if !self.at_baseline() {
 			self.sink.diag(
 				DiagnosticCode::UnexpectedToken,
 				span,
@@ -57,7 +57,7 @@ impl<'a> Parser<'a> {
 		let span = self.span(i, i + 1);
 		let node = self.sink.node(NodeKind::Operator(sym::COMMA.to_string()), span);
 		self.sink.seg(span, node.id, Part::Atom, "contracted comma");
-		if self.level().is_empty() {
+		if self.at_baseline() {
 			self.sink.diag_full(
 				Diagnostic::new(
 					DiagnosticCode::UnexpectedToken,
@@ -159,7 +159,7 @@ impl<'a> Parser<'a> {
 		let base_fits =
 			self.stack.last().and_then(|frame| frame.items.last()).is_some_and(|base| self.sink.can_wrap(base, depth));
 		if after_letter
-			&& self.level().is_empty()
+			&& self.at_baseline()
 			&& base_fits
 			&& let Some(base) = self.top().items.pop()
 		{

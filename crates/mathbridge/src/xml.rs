@@ -173,6 +173,18 @@ pub(crate) fn attribute<'a>(attributes: &'a str, wanted: &str) -> Option<&'a str
 	list.into_iter().find(|(name, _)| local_name(name) == wanted).and_then(|(_, value)| value)
 }
 
+/// True if a tag in `text`, or an attribute of one, has a name with the namespace prefix `prefix`.
+pub(crate) fn uses_prefix(text: &str, prefix: &str) -> bool {
+	let has = |name: &str| name.split_once(':').is_some_and(|(before, _)| before == prefix);
+	tokenize(text).iter().any(|(token, _)| match *token {
+		Token::Start { name, attributes, .. } => {
+			let (Ok(list) | Err(list)) = attribute_list(attributes);
+			has(name) || list.iter().any(|(name, _)| has(name))
+		}
+		_ => false,
+	})
+}
+
 /// True if `text` is exactly one well-formed element: its tags balance by name and nothing is cut off or stray.
 pub(crate) fn is_one_element(text: &str) -> bool {
 	let tokens = tokenize(text);

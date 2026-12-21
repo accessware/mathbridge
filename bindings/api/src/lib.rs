@@ -2,6 +2,8 @@
 //!
 //! Each binding wraps this thinly, so that what they offer is the same, and is written once. Nothing here panics on any input.
 
+#![forbid(unsafe_code)]
+
 use std::fmt;
 
 pub use mathbridge::text::OffsetUnit;
@@ -319,8 +321,8 @@ impl Editor {
 		let current = self.text(side);
 		let range = into(current, start, self.unit)?..into(current, end, self.unit)?;
 		let edit = Edit::replace(range, text);
-		// The offsets were checked, so this cannot fail.
-		Ok(self.linked.apply(side.into(), &edit).map_or(Change::None, Change::from))
+		// The offsets were checked, so this does not fail.
+		self.linked.apply(side.into(), &edit).map(Change::from).map_err(|_| Error::BadRange { start, end })
 	}
 
 	/// Sets both texts as they were, as when a document is opened again. The second is kept if it still says the same as the first, and translated again if not.

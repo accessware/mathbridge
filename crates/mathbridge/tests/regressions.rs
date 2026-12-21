@@ -3927,3 +3927,43 @@ fn a_span_the_wrong_way_round_is_empty() {
 	assert!(span.is_empty());
 	assert_eq!(span.len(), 0);
 }
+
+/// A message names what was written as it was written: a backslash is not doubled, and what cannot be seen is named.
+#[test]
+fn messages_show_what_was_written() {
+	let messages = |text: &str, from, to| -> Vec<String> {
+		translate(text, from, to, &Options::default()).diagnostics().map(|d| d.message.clone()).collect()
+	};
+	let found = messages(r"\oiint", Notation::Latex, Notation::Nemeth);
+	assert!(found.iter().any(|m| m.starts_with(r#""\oiint" was not understood"#)), "{found:?}");
+	let found = messages("\u{200B}", Notation::Latex, Notation::Nemeth);
+	assert!(found.iter().any(|m| m.contains(r#""\u{200b}""#)), "{found:?}");
+}
+
+/// The index of a radical in UnicodeMath is found however long it is. It was looked for in the first 4,096 characters only.
+#[test]
+fn a_long_index_of_a_radical() {
+	for terms in [2, 3000] {
+		let index = vec!["n"; terms].join("+");
+		let read = parse(&format!("\u{221A}({index}&x)"), Notation::UnicodeMath, &Options::default());
+		let NodeKind::Row(items) = &read.tree().kind else { panic!("the root is a row") };
+		assert!(
+			matches!(&items[..], [mathbridge::Node { kind: NodeKind::Radical { index: Some(_), .. }, .. }]),
+			"{terms} terms"
+		);
+	}
+	// Brackets that have an `&` in others inside them have none of their own.
+	let read = parse("\u{221A}(a+(b&c))", Notation::UnicodeMath, &Options::default());
+	let NodeKind::Row(items) = &read.tree().kind else { panic!("the root is a row") };
+	assert!(matches!(&items[0].kind, NodeKind::Radical { index: None, .. }));
+}
+
+/// Word's own namespace is declared where an element or an attribute of it is kept, not where a text says `w:`.
+#[test]
+fn words_namespace_is_declared_where_it_is_used() {
+	let written = |text: &str| translate(text, Notation::Omml, Notation::Omml, &Options::default()).text().to_string();
+	let kept = written("<m:oMath><m:borderBox><m:e><m:r><m:t>w:x</m:t></m:r></m:e></m:borderBox></m:oMath>");
+	assert!(kept.contains("borderBox") && !kept.contains("xmlns:w"), "{kept}");
+	let kept = written("<m:oMath><m:borderBox><m:e><m:r><w:rPr/><m:t>x</m:t></m:r></m:e></m:borderBox></m:oMath>");
+	assert!(kept.contains("<w:rPr") && kept.contains("xmlns:w"), "{kept}");
+}

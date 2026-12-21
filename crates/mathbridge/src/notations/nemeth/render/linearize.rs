@@ -8,6 +8,7 @@ use super::{
 	is_primes, is_text, is_text_sign, is_unit_of_numeral, layers, leading_primes, letters, nem, not_written,
 	numeral_length, only_sign, operator_class, prime_count, sign_for, single_char, sym,
 };
+use crate::diag::quote;
 
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
 	ascii.chars().filter_map(Cell::from_ascii).collect()
@@ -93,7 +94,7 @@ fn ends_in_empty_script(node: &Node, budget: usize) -> bool {
 		_ => false,
 	};
 	// Past an empty radicand, to the index before it.
-	let last = node.children().into_iter().rev().map(|(_, child)| child).find(|child| !child.is_empty_row());
+	let last = node.children().rev().map(|(_, child)| child).find(|child| !child.is_empty_row());
 	goes_on && last.is_some_and(|last| ends_in_empty_script(last, budget))
 }
 
@@ -111,13 +112,13 @@ fn rules_out_list(node: &Node, budget: usize) -> bool {
 			let omission = matches!(&item.kind, NodeKind::Operator(op) if op == sym::QUESTION);
 			!(omission && !ends_operand(&items[..i])) && rules_out_list(item, budget)
 		}),
-		_ => node.children().into_iter().any(|(_, child)| rules_out_list(child, budget)),
+		_ => node.children().any(|(_, child)| rules_out_list(child, budget)),
 	}
 }
 
 fn holds_text(node: &Node, budget: usize) -> bool {
 	let Some(budget) = budget.checked_sub(1) else { return false };
-	is_text(node) || node.children().into_iter().any(|(_, child)| holds_text(child, budget))
+	is_text(node) || node.children().any(|(_, child)| holds_text(child, budget))
 }
 
 /// Rule 3.5.1: an enclosed list is a sequence of items inside grouping signs, separated by commas, with no sign of comparison in it, no other mark of punctuation, and no word or abbreviation. Rule 3.5.4 lets set notation, which is in braces, have words. `body` is what the grouping signs enclose, and `open` is the first of them.
@@ -189,8 +190,11 @@ impl Linearizer {
 	/// Rule 7.2.1: a letter in a typeface has its typeform indicator and then, always, its alphabetic indicator. A German letter (Rule 6.2) has only the German-letter indicator.
 	fn styled_letter(&mut self, node: &Node, face: Face, plain: char, level: LevelId) {
 		let Some(spelling) = letters::letter_spelling(plain) else {
-			let message =
-				format!("{plain:?} in {} type is not a letter this crate writes; it was left out", face.name());
+			let message = format!(
+				"{plain} in {} type is not a letter this crate writes; it was left out",
+				face.name(),
+				plain = quote(plain)
+			);
 			return self.unsupported(node, message);
 		};
 		let typeform = nem::TYPEFORMS.iter().find(|(f, _)| *f == face).map_or("", |(_, braille)| braille);
@@ -271,13 +275,13 @@ impl Linearizer {
 		let words = text.trim_start_matches(MARKS);
 		let leading = &text[..text.len() - words.len()];
 		// Words are divided as they are written below, by single spaces, so that what is checked is what is written. A text is made with single spaces between its words, but a tree built by hand can have anything.
-		let other = not_written(words, false).map(|c| format!("{c:?}")).or_else(|| {
+		let other = not_written(words, false).map(quote).or_else(|| {
 			let written =
 				|word: &str| word == "-" || word.contains(|c: char| c.is_ascii_alphanumeric() || is_text_sign(c));
-			words.split(' ').find(|word| !word.is_empty() && !written(word)).map(|word| format!("{word:?}"))
+			words.split(' ').find(|word| !word.is_empty() && !written(word)).map(quote)
 		});
 		if let Some(what) = other {
-			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
+			self.unsupported(node, format!("the text {text} has {what} in it, and was left out", text = quote(text)));
 			return;
 		}
 		self.marks(node, leading, 0, level);
@@ -530,24 +534,23 @@ impl Linearizer {
 					let typeform = nem::TYPEFORMS.iter().find(|(f, _)| *f == face).map_or("", |(_, braille)| braille);
 					let mut indicators = cells(typeform);
 					indicators.push(nem::NUMERIC);
-					let label = match face {
-						Face::Bold => "boldface indicator",
-						Face::DoubleStruck => "barred indicator",
-						Face::SansSerif => "sans-serif indicator",
-						Face::Script => "script indicator",
-						Face::Fraktur => "German indicator",
-					};
-					self.push(Kind::Typeform, indicators, level, node.id, Part::Extra, label);
+					self.push(Kind::Typeform, indicators, level, node.id, Part::Extra, nem::typeform_label(face));
 					self.push(Kind::Number, numeral_cells(&plain), level, node.id, Part::Char(0), "digit");
 				} else {
-					self.unsupported(node, format!("the numeral {text:?} is not plain digits and was left out"));
+					self.unsupported(
+						node,
+						format!("the numeral {text} is not plain digits and was left out", text = quote(text)),
+					);
 				}
 			}
 			NodeKind::Number(text) => {
 				if is_grouped_number(text) || (digits_follow && sym::is_numeral_start(text)) {
 					self.push(Kind::Number, numeral_cells(text), level, node.id, Part::Char(0), "digit");
 				} else {
-					self.unsupported(node, format!("the numeral {text:?} is not plain digits and was left out"));
+					self.unsupported(
+						node,
+						format!("the numeral {text} is not plain digits and was left out", text = quote(text)),
+					);
 				}
 			}
 			NodeKind::Identifier(text) if is_function_name(text) => {
@@ -605,13 +608,20 @@ impl Linearizer {
 						cells.push(nem::DOT6);
 					}
 					cells.push(spelling.cell);
-					let label = if spelling.greek { "Greek letter" } else { "letter" };
+					let label = match (spelling.greek, spelling.capital) {
+						(true, _) => "Greek letter",
+						(false, true) => "capital letter",
+						(false, false) => "letter",
+					};
 					let kind = Kind::Letter { english: !spelling.greek, list_item: self.in_list };
 					self.push(kind, cells, level, node.id, Part::Atom, label);
 				}
 				None => self.unsupported(
 					node,
-					format!("{text:?} is not a letter or a function name that is supported, and was left out"),
+					format!(
+						"{text} is not a letter or a function name that is supported, and was left out",
+						text = quote(text)
+					),
 				),
 			},
 			NodeKind::Operator(op) if op == sym::BAR => {
@@ -645,7 +655,10 @@ impl Linearizer {
 				match delimiter_for(open) {
 					_ if open.is_empty() => {}
 					Some(sign) => self.sign(Kind::OpenGroup, sign, level, node.id, Part::Open),
-					None => self.unsupported(node, format!("the delimiter {open:?} is not supported and was left out")),
+					None => self.unsupported(
+						node,
+						format!("the delimiter {open} is not supported and was left out", open = quote(open)),
+					),
 				}
 				self.list_row = is_enclosed_list(open, body, self.max_height);
 				self.place = Place::inside(open);
@@ -656,9 +669,10 @@ impl Linearizer {
 				if let Some(close) = close.as_ref().filter(|close| !close.is_empty()) {
 					match delimiter_for(close) {
 						Some(sign) => self.sign(Kind::CloseGroup, sign, level, node.id, Part::Close),
-						None => {
-							self.unsupported(node, format!("the delimiter {close:?} is not supported and was left out"))
-						}
+						None => self.unsupported(
+							node,
+							format!("the delimiter {close} is not supported and was left out", close = quote(close)),
+						),
 					}
 				}
 				if bars {
@@ -772,7 +786,10 @@ impl Linearizer {
 				if cells.len() < text.chars().count() {
 					self.unsupported(
 						node,
-						format!("{text:?} contains characters that are not braille cells; they were left out"),
+						format!(
+							"{text} contains characters that are not braille cells; they were left out",
+							text = quote(text)
+						),
 					);
 				}
 				if !cells.is_empty() {
@@ -782,7 +799,10 @@ impl Linearizer {
 			NodeKind::Unknown { notation, text } => {
 				self.unsupported(
 					node,
-					format!("{text:?} was not understood as {notation} and was left out of the braille"),
+					format!(
+						"{text} was not understood as {notation} and was left out of the braille",
+						text = quote(text)
+					),
 				);
 			}
 		}
@@ -903,7 +923,7 @@ impl Linearizer {
 			               \"not\" is the tilde, \"∼\" (Rule 20.9)";
 			self.unsupported(node, message.to_string());
 		} else if operator_class(op) != OperatorClass::Invisible {
-			self.unsupported(node, format!("the sign {op:?} is not supported and was left out"));
+			self.unsupported(node, format!("the sign {op} is not supported and was left out", op = quote(op)));
 		}
 	}
 

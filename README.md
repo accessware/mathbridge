@@ -62,7 +62,7 @@ malformed at 3..4: this ")" closes nothing
 $ mathbridge translate --from latex --to nemeth --ascii '\oiint x'
 x
 unsupported at 0..6: the command \oiint is not supported
-unsupported at 0..6: "\\oiint" was not understood as latex and was left out of the braille
+unsupported at 0..6: "\oiint" was not understood as latex and was left out of the braille
 ```
 
 ## Using the library

@@ -86,7 +86,8 @@ impl Delimiters {
 					continue;
 				}
 				let body: Vec<Node> = out.drain(open_at + 1..).collect();
-				let Some(open) = out.pop() else { continue };
+				// It is the last thing left in the row, now that what is in it was taken out.
+				let open = out.remove(open_at);
 				match item {
 					Node { id, kind: NodeKind::Scripts { base, sub, sup, open: open_script } } => {
 						let end = sink.span(id).end;
@@ -134,10 +135,9 @@ impl Delimiters {
 				continue;
 			}
 			let body: Vec<Node> = out.drain(open_at + 1..).collect();
-			if let Some(open) = out.pop() {
-				let group = self.group(sink, open, body, None);
-				out.push(group);
-			}
+			let open = out.remove(open_at);
+			let group = self.group(sink, open, body, None);
+			out.push(group);
 		}
 		out
 	}

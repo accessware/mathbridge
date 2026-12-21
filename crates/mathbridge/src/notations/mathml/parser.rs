@@ -14,7 +14,7 @@ use crate::{
 	bars::{ends_operand, settle, settle_colons},
 	characters::{self, script_char},
 	delimiters::{Delimiters, content_end},
-	diag::{Diagnostic, DiagnosticCode},
+	diag::{Diagnostic, DiagnosticCode, quote},
 	faces::{self, Face},
 	letters,
 	map::Part,
@@ -1076,8 +1076,8 @@ impl<'a> Parser<'a> {
 					Some(_) if !own_variant => None,
 					Some(_) => {
 						let message = format!(
-							"the mathvariant {:?} is not supported; the letter was read as plain",
-							variant.unwrap_or_default()
+							"the mathvariant {} is not supported; the letter was read as plain",
+							quote(variant.unwrap_or_default())
 						);
 						self.sink.diag(DiagnosticCode::UnsupportedConstruct, start, message);
 						None

@@ -319,7 +319,7 @@ impl Parser<'_> {
 		};
 		// Rule 6.4.2: a letter that a function name applies to has no indicator.
 		let indicated = self.cell(next) == Some(nem::SUBSCRIPT)
-			&& self.level().is_empty()
+			&& self.at_baseline()
 			&& self.run_at(next + 1).is_some_and(|run| run.letters.len() == 1);
 		!indicated && !next_is_word
 	}
@@ -416,7 +416,7 @@ impl Parser<'_> {
 					Context::Start | Context::PunctuationSpace | Context::OpenQuote | Context::Dash
 				);
 			let article = word.text == "a" || word.text == "A" || (word.text == "I" && gap == Some(true));
-			return (article && place && spaced && !scripted && self.level().is_empty()).then_some(word);
+			return (article && place && spaced && !scripted && self.at_baseline()).then_some(word);
 		}
 		let after_sign =
 			self.context == Context::Other
@@ -424,7 +424,7 @@ impl Parser<'_> {
 					|last| matches!(&last.kind, NodeKind::Operator(op) if op == sym::SLASH || op == sym::DOT),
 				);
 		let before_sign =
-			self.sign_at(word.end, OPERATION_SIGNS).is_some() && !self.dash_at(word.end) && self.level().is_empty();
+			self.sign_at(word.end, OPERATION_SIGNS).is_some() && !self.dash_at(word.end) && self.at_baseline();
 		let at_start = matches!(
 			self.context,
 			Context::Start
@@ -450,7 +450,7 @@ impl Parser<'_> {
 			word.doubt = Some(VARIABLE);
 			return Some(word);
 		}
-		if scripted || gap == Some(true) || !self.level().is_empty() {
+		if scripted || gap == Some(true) || !self.at_baseline() {
 			return None;
 		}
 		// Rule 6.4.7: a letter that stands for a quantity has no indicator next to a sign of comparison.

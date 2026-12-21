@@ -57,6 +57,18 @@ pub(crate) const TYPEFORMS: [(crate::faces::Face, &str); 5] = [
 	(crate::faces::Face::Fraktur, "_"),
 ];
 
+/// What the typeform indicator for `face` is called.
+pub(crate) fn typeform_label(face: crate::faces::Face) -> &'static str {
+	use crate::faces::Face;
+	match face {
+		Face::Bold => "boldface indicator",
+		Face::DoubleStruck => "barred indicator",
+		Face::Script => "script indicator",
+		Face::SansSerif => "sans-serif indicator",
+		Face::Fraktur => "German indicator",
+	}
+}
+
 /// A printed character and the cells that stand for it.
 pub(crate) struct Sign {
 	/// The character, as the tree stores it.

@@ -7,6 +7,7 @@ use super::{
 	is_primes, leading_primes, letters, modified, modifiers, operator_class, prime_count, sign_for, single_char,
 	such_that_is_due, sym, ueb, words,
 };
+use crate::diag::quote;
 
 pub(super) struct Linearizer {
 	/// The encoding braille input is read in, if one was given.
@@ -266,15 +267,20 @@ impl Linearizer {
 				// Read as the parser read it, so that what was not braille to it is not made into braille here.
 				let cells: Vec<Cell> = text.chars().filter_map(|c| crate::braille::decode(c, self.input)).collect();
 				if cells.len() < text.chars().count() {
-					let message =
-						format!("{text:?} contains characters that are not braille cells; they were left out");
+					let message = format!(
+						"{text} contains characters that are not braille cells; they were left out",
+						text = quote(text)
+					);
 					self.unsupported(node, message);
 				}
 				self.incomplete = true;
 				self.push(Kind::Unknown, cells, node.id, Part::Atom, "unknown braille");
 			}
 			NodeKind::Unknown { notation, text } => {
-				let message = format!("{text:?} was not understood as {notation} and was left out of the braille");
+				let message = format!(
+					"{text} was not understood as {notation} and was left out of the braille",
+					text = quote(text)
+				);
 				self.unsupported(node, message);
 			}
 		}
@@ -282,7 +288,10 @@ impl Linearizer {
 
 	fn number(&mut self, node: &Node, text: &str, indicator: bool) {
 		if !is_grouped_number(text) {
-			self.unsupported(node, format!("the numeral {text:?} cannot be written in UEB by this crate"));
+			self.unsupported(
+				node,
+				format!("the numeral {text} cannot be written in UEB by this crate", text = quote(text)),
+			);
 			return;
 		}
 		self.digits(node, text, 0, indicator);
@@ -291,7 +300,10 @@ impl Linearizer {
 	/// A numeral in a typeface, whose indicator goes before the numeric indicator (GTM 2.7). A symbol indicator covers one digit (RUEB 9.2.1); for more, the word indicator covers the rest of the symbols-sequence, and the terminator ends it if something else follows.
 	fn styled_number(&mut self, node: &Node, face: Face, plain: &str) {
 		if !is_grouped_number(plain) {
-			self.unsupported(node, format!("the numeral {plain:?} cannot be written in UEB by this crate"));
+			self.unsupported(
+				node,
+				format!("the numeral {plain} cannot be written in UEB by this crate", plain = quote(plain)),
+			);
 			return;
 		}
 		if plain.chars().count() == 1 {
@@ -344,8 +356,10 @@ impl Linearizer {
 		} else if let Some(sign) = sign_for(ueb::SHAPES, text) {
 			self.sign(Kind::Shape, sign, node.id, Part::Atom);
 		} else if sym::is_shape(text) {
-			let message =
-				format!("UEB has no symbol for {text:?} but one that the transcriber makes up; it was left out");
+			let message = format!(
+				"UEB has no symbol for {text} but one that the transcriber makes up; it was left out",
+				text = quote(text)
+			);
 			self.unsupported(node, message);
 		} else if let Some((face, plain)) = single_char(text).and_then(faces::split)
 			&& let Some(letter) = letters::letter_spelling(plain)
@@ -365,7 +379,10 @@ impl Linearizer {
 			let label = if letter.greek { "Greek letter" } else { "letter" };
 			self.push(kind, vec![letter.cell], node.id, Part::Atom, label);
 		} else {
-			self.unsupported(node, format!("{text:?} is not a letter this crate can write in UEB; it was left out"));
+			self.unsupported(
+				node,
+				format!("{text} is not a letter this crate can write in UEB; it was left out", text = quote(text)),
+			);
 		}
 	}
 
@@ -470,7 +487,7 @@ impl Linearizer {
 		} else if let Some(parts) = modified::decompose(op) {
 			self.compound(id, parts);
 		} else if class != OperatorClass::Invisible {
-			self.unsupported(node, format!("the sign {op:?} is not supported and was left out"));
+			self.unsupported(node, format!("the sign {op} is not supported and was left out", op = quote(op)));
 		}
 	}
 
@@ -515,7 +532,10 @@ impl Linearizer {
 				};
 				self.sign(kind, sign, node.id, Part::Open);
 			}
-			None => self.unsupported(node, format!("the delimiter {open:?} is not supported and was left out")),
+			None => self.unsupported(
+				node,
+				format!("the delimiter {open} is not supported and was left out", open = quote(open)),
+			),
 		}
 		self.followed(close.is_some(), |lin| lin.node(body, height + 1));
 		self.incomplete |= close.is_none();
@@ -533,7 +553,10 @@ impl Linearizer {
 				};
 				self.sign(kind, sign, node.id, Part::Close);
 			}
-			None => self.unsupported(node, format!("the delimiter {close:?} is not supported and was left out")),
+			None => self.unsupported(
+				node,
+				format!("the delimiter {close} is not supported and was left out", close = quote(close)),
+			),
 		}
 	}
 

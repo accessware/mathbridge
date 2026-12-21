@@ -5,6 +5,7 @@ use super::{
 	NodeKind, PUNCTUATION, Parser, Part, cell_greek, cell_letter, faces, is_function_name, letters, misreading,
 	single_char, sym, ueb,
 };
+use crate::diag::quote;
 
 impl Parser<'_> {
 	/// A typeform symbol indicator in `count` cells, and the letter it sets in `face` (RUEB 9.2). The indicator is the letter's. Before anything but a letter it is passed over, and reported.
@@ -97,9 +98,9 @@ impl Parser<'_> {
 			return;
 		};
 		self.sink.give(from..from + 1, id, false);
-		let (_, terminator) = ueb::typeform_word_braille(face);
-		if self.matches(self.pos, &terminator) {
-			self.take(terminator.len(), id, Part::Extra, "typeform terminator");
+		let prefix = ueb::typeform_prefix(face);
+		if self.matches(self.pos, prefix) && self.matches(self.pos + prefix.len(), ueb::TYPEFORM_END) {
+			self.take(prefix.len() + 1, id, Part::Extra, "typeform terminator");
 		}
 	}
 
@@ -160,8 +161,9 @@ impl Parser<'_> {
 		let letters = self.letters_at(start, end);
 		if misreading(&letters) != Misreading::None {
 			let message = format!(
-				"read as {}, but standing alone without a grade 1 indicator {letters:?} is a word (RUEB 5.7)",
-				if letters.len() == 1 { "a letter" } else { "letters" }
+				"read as {}, but standing alone without a grade 1 indicator {letters} is a word (RUEB 5.7)",
+				if letters.len() == 1 { "a letter" } else { "letters" },
+				letters = quote(letters)
 			);
 			self.sink.diag(DiagnosticCode::MissingIndicator, self.span(start, end), message);
 		}
@@ -182,7 +184,10 @@ impl Parser<'_> {
 				let diagnostic = Diagnostic::new(
 					DiagnosticCode::AmbiguousSymbol,
 					self.sink.span(node.id),
-					format!("read as the function name {name:?}, though there is no space before it (GTM 9.3.3)"),
+					format!(
+						"read as the function name {name}, though there is no space before it (GTM 9.3.3)",
+						name = quote(name)
+					),
 				)
 				.with_alternatives(&["letters side by side"])
 				.with_node(node.id);
@@ -201,7 +206,7 @@ impl Parser<'_> {
 		// GTM 9.3 puts a space between a function name and a letter. Without one, it cannot be told that a name was meant.
 		let partly = FUNCTION_NAMES.iter().any(|name| text.starts_with(name) || text.ends_with(name));
 		if partly && self.capitals == Capitals::Off {
-			let message = format!("{text:?} is read as letters side by side");
+			let message = format!("{text} is read as letters side by side", text = quote(text));
 			let diagnostic = Diagnostic::new(DiagnosticCode::AmbiguousSymbol, self.span(start, end), message)
 				.with_alternatives(&["a function name and letters, with the space between them left out"]);
 			self.sink.diag_full(diagnostic);
@@ -282,7 +287,7 @@ impl Parser<'_> {
 			name[..1].make_ascii_uppercase();
 			self.begin_symbol();
 			let node = self.function_name(&name, count + 1);
-			let message = format!("a function name with a capital, {name:?}, is not supported");
+			let message = format!("a function name with a capital, {name}, is not supported", name = quote(name));
 			let span = self.sink.span(node.id);
 			let diagnostic = Diagnostic::new(DiagnosticCode::UnsupportedConstruct, span, message).with_node(node.id);
 			self.sink.diag_full(diagnostic);

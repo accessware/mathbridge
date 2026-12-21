@@ -124,7 +124,7 @@ impl<'a> Sink<'a> {
 	}
 
 	fn height_from_children(&self, node: &Node) -> usize {
-		1 + node.children().iter().map(|(_, child)| self.height(child)).max().unwrap_or(0)
+		1 + node.children().map(|(_, child)| self.height(child)).max().unwrap_or(0)
 	}
 
 	/// Whether no node of the tree at `root` is taller than it was measured to be. A parser that changes a finished node in place and does not measure it again asks [`Sink::can_wrap`] about a height that is no longer right.

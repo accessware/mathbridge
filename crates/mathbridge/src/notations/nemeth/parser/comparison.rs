@@ -58,7 +58,7 @@ impl<'a> Parser<'a> {
 		let word = word_end - letters;
 		let stated =
 			|| (word - before(word, &indicator)..word).filter_map(|k| self.level_step(k)).eq(level.iter().copied());
-		if letters < 2 || !(self.level() == level || stated()) {
+		if letters < 2 || !(self.level().eq(level.iter().copied()) || stated()) {
 			return false;
 		}
 		// A proportion sign has a space after it (Rule 21.13), then what it relates, and is between two ratios.
@@ -102,7 +102,7 @@ impl<'a> Parser<'a> {
 		let Some(sign) = self.comparison_sign(i).or_else(tilde) else { return self.such_that_at(i, context) };
 		let end = i + sign.braille.len();
 		let modified = matches!(self.cell(end), Some(nem::OVER | nem::UNDER));
-		if self.cell(i) == Some(nem::DOT5) && !self.sign_ends_at(end) | modified && self.announces(i) {
+		if self.cell(i) == Some(nem::DOT5) && (modified || !self.sign_ends_at(end)) && self.announces(i) {
 			// This dot 5 is the multipurpose indicator, unless the one before it is, and this is the sign that is modified.
 			let sign_modified = context == Context::Modifies && modified && self.sign_is_modified(end);
 			if !sign_modified {

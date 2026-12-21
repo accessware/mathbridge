@@ -283,7 +283,7 @@ fn extents(tree: &Node, segments: &[Segment]) -> Vec<(NodeId, Span)> {
 
 /// Adds to `out` the stretch of what was written for `node` and all in it, and the same for each node in it, where something was, given in `own` what was written for each node itself. Gives that stretch.
 fn extent(node: &Node, own: &HashMap<NodeId, Span>, out: &mut Vec<(NodeId, Span)>) -> Option<Span> {
-	let inner = node.children().into_iter().filter_map(|(_, child)| extent(child, own, out));
+	let inner = node.children().filter_map(|(_, child)| extent(child, own, out));
 	let all = own.get(&node.id).copied().into_iter().chain(inner).reduce(Span::cover)?;
 	out.push((node.id, all));
 	Some(all)
@@ -513,7 +513,7 @@ fn outline(node: &Node, notation: Notation, out: &mut Vec<(String, NodeId)>, ski
 		NodeKind::Unknown { text, .. } => format!("unknown {text}"),
 	};
 	out.push((head, node.id));
-	node.children().iter().for_each(|(_, child)| outline(child, notation, out, skip));
+	node.children().for_each(|(_, child)| outline(child, notation, out, skip));
 	if matches!(node.kind, NodeKind::Stack { lower: None, .. }) {
 		out.extend([("row".to_string(), node.id), ("end".to_string(), node.id)]);
 	}

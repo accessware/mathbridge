@@ -16,6 +16,17 @@ use crate::text::Span;
 /// ASCII braille, indexed by dot mask.
 const ASCII: &[u8; 64] = b" A1B'K2L@CIF/MSP\"E3H9O6R^DJG>NTQ,*5<-U8V.%[$+X!&;:4\\0Z7(_?W]#Y)=";
 
+/// The cell each ASCII braille character stands for: `ASCII` the other way round.
+const FROM_ASCII: [Option<Cell>; 128] = {
+	let mut cells = [None; 128];
+	let mut i = 0;
+	while i < 64 {
+		cells[ASCII[i] as usize] = Some(Cell(i as u8));
+		i += 1;
+	}
+	cells
+};
+
 /// A six-dot braille cell.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Cell(u8);
@@ -52,14 +63,7 @@ impl Cell {
 	const fn from_ascii_byte(c: u8) -> Option<Cell> {
 		// Fold U+0060..=U+007E onto U+0040..=U+005E.
 		let c = if c >= 0x60 && c <= 0x7E { c - 0x20 } else { c };
-		let mut i = 0;
-		while i < 64 {
-			if ASCII[i] == c {
-				return Some(Cell(i as u8));
-			}
-			i += 1;
-		}
-		None
+		if c < 128 { FROM_ASCII[c as usize] } else { None }
 	}
 
 	/// The cell an ASCII braille character stands for.

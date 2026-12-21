@@ -557,16 +557,20 @@ pub(crate) fn typeform(face: Face) -> (&'static str, &'static str) {
 
 /// The typeform word indicator for `face` and its terminator (RUEB 9.3 and 9.4): the symbol indicator with its last cell dots 2 and dots 3.
 pub(crate) fn typeform_word(face: Face) -> (Vec<Cell>, Vec<Cell>) {
-	let (word, terminator) = typeform_word_braille(face);
-	(cells(&word), cells(&terminator))
+	let prefix = typeform_prefix(face);
+	(cells(&format!("{prefix}{TYPEFORM_WORD}")), cells(&format!("{prefix}{TYPEFORM_END}")))
 }
 
-/// [`typeform_word`] in ASCII braille.
-pub(crate) fn typeform_word_braille(face: Face) -> (String, String) {
+/// What the typeform indicators for `face` begin with, in ASCII braille.
+pub(crate) fn typeform_prefix(face: Face) -> &'static str {
 	let (braille, _) = typeform(face);
-	let prefix = braille.strip_suffix('2').unwrap_or(braille);
-	(format!("{prefix}1"), format!("{prefix}'"))
+	braille.strip_suffix('2').unwrap_or(braille)
 }
+
+/// The cell that ends a typeform word indicator, in ASCII braille.
+pub(crate) const TYPEFORM_WORD: &str = "1";
+/// The cell that ends a typeform terminator, in ASCII braille.
+pub(crate) const TYPEFORM_END: &str = "'";
 
 /// The cells of a string of ASCII braille from the tables above.
 pub(crate) fn cells(braille: &str) -> Vec<Cell> {
