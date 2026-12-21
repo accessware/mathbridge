@@ -37,6 +37,8 @@ pub(crate) const DOTS456: Cell = Cell::ascii(b'_');
 pub(crate) const RADICAL: Cell = Cell::ascii(b'>');
 /// Index-of-radical indicator (Rule 16.2).
 pub(crate) const RADICAL_INDEX: Cell = Cell::ascii(b'<');
+/// The proportion sign (Rule 21), which is also the subscript indicator and a 2.
+pub(crate) const PROPORTION: &str = ";2";
 /// Directly-over indicator (Rule 15). Two of them are of the second order, and so on (15.3).
 pub(crate) const OVER: Cell = RADICAL_INDEX;
 /// Directly-under indicator (Rule 15).
@@ -140,7 +142,7 @@ pub(crate) static COMPARISON_SIGNS: &[Sign] = &[
 	sign(sym::NOT_SUPERSET_EQUAL, "/_.1:", "negated reverse inclusion sign with a bar under it"),
 	// "Ratio (is to)" and "Proportion (as)" (Rule 21 list; Examples 21-34, 21-35).
 	sign(sym::RATIO, "\"1", "ratio sign"),
-	sign(sym::PROPORTION, ";2", "proportion sign"),
+	sign(sym::PROPORTION, PROPORTION, "proportion sign"),
 	// "Tilde: Simple" (Rule 21 list, 21.6; Example 21-16).
 	sign(sym::TILDE, "@:", "tilde"),
 	// Arrows (Rule 21 list, Rule 22). Right-pointing, contracted (22.1; Examples 21-8, 22-4), left-pointing (21-7, 22-6), and two-way (21-9, 22-7).

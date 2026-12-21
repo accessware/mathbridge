@@ -190,7 +190,8 @@ impl<'a> Parser<'a> {
 				)
 				.with_alternatives(&["an opening quotation mark"]),
 			);
-		} else if self.context.wants_numeric_indicator() {
+		} else if self.context.wants_numeric_indicator() && !(i > 0 && self.level_step(i - 1).is_some()) {
+			// Rule 3.4.1: a numeral straight after a level indicator has none.
 			self.sink.diag(
 				DiagnosticCode::MissingIndicator,
 				span,

@@ -97,6 +97,7 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 		mark_after_word: None,
 		quotes: Quotes::default(),
 		seen_abbreviation: false,
+		seen_ratio: false,
 		ends,
 		announced: Vec::new(),
 		before_marker: Context::Start,
@@ -353,6 +354,8 @@ struct Parser<'a> {
 	quotes: Quotes,
 	/// An abbreviation has been read.
 	seen_abbreviation: bool,
+	/// A ratio sign has been read, so that a proportion sign can come.
+	seen_ratio: bool,
 	/// For each cell, which of a radical sign and a termination indicator is the first there or after it.
 	ends: Vec<Option<Cell>>,
 	/// The dots 5 that can only be multipurpose indicators of expressions with something over or under them, while that has not come.

@@ -6,6 +6,7 @@ use super::{
 	COMPARISON_SIGNS, Context, Diagnostic, DiagnosticCode, GROUPING_SIGNS, NodeKind, OperatorClass, Parser, Part, Sign,
 	closes_quotation, ends_operand, nem, operator_class, such_that_is_due, sym,
 };
+use crate::letters;
 
 impl<'a> Parser<'a> {
 	/// The comparison sign spelled by the cells at `i`, if nothing but where it stands could make them something else.
@@ -29,7 +30,8 @@ impl<'a> Parser<'a> {
 			// This is also "not" and the Greek letter kappa.
 			sym::CONGRUENT => self.sign_ends_at(end),
 			// These are also an indicator and a digit.
-			sym::RATIO | sym::PROPORTION => self.sign_ends_at(end),
+			sym::RATIO => self.sign_ends_at(end),
+			sym::PROPORTION => self.sign_ends_at(end) && !self.restates_subscript(i, end),
 			// This is also the euro sign (Rule 23.13), which is unspaced from what it applies to. The membership sign relates something to what comes after a space.
 			sym::ELEMENT => {
 				(end >= self.cells.len() || self.is_blank(end))
@@ -38,6 +40,38 @@ impl<'a> Parser<'a> {
 			_ => true,
 		};
 		is_one.then_some(sign)
+	}
+
+	/// True if the proportion sign from `i` to `end` is the subscript indicator and a 2, as in `x;day ;2`. Rule 14.8.3: the level is stated again after a space between the parts of a phrase.
+	fn restates_subscript(&self, i: usize, end: usize) -> bool {
+		let is_letter = |k: usize| self.cell(k).and_then(letters::cell_letter).is_some();
+		let before = |k: usize, holds: &dyn Fn(usize) -> bool| (0..k).rev().take_while(|&k| holds(k)).count();
+		let indicator = |k: usize| self.level_step(k).is_some();
+		// The other indicators of a deeper level come first, as in `;;2`.
+		let first = i - before(i, &indicator);
+		let level: Vec<_> = (first..=i).filter_map(|k| self.level_step(k)).collect();
+		let Some(space) = first.checked_sub(1).filter(|&k| self.is_blank(k)) else { return false };
+		// The word before it can end in a period.
+		let period = space > 0 && self.cell(space - 1) == Some(nem::LITERARY_PERIOD);
+		let word_end = space - usize::from(period);
+		let letters = before(word_end, &is_letter);
+		let word = word_end - letters;
+		let stated =
+			|| (word - before(word, &indicator)..word).filter_map(|k| self.level_step(k)).eq(level.iter().copied());
+		if letters < 2 || !(self.level() == level || stated()) {
+			return false;
+		}
+		// A proportion sign has a space after it (Rule 21.13), then what it relates, and is between two ratios.
+		if end >= self.cells.len() || !self.is_blank(end) {
+			return true;
+		}
+		let next = end + 1;
+		if self.comparison_sign(next).is_some() {
+			return true;
+		}
+		let capitals = (next..self.cells.len()).take(2).take_while(|&k| self.ascii(k) == Some(',')).count();
+		let next_word = next + capitals;
+		!self.seen_ratio && (indicator(next) || (is_letter(next_word) && is_letter(next_word + 1)))
 	}
 
 	/// True if the arrow that this crate knows and that ends before `i` is all of what is there. A longer shaft, another arrowhead, or another arrow printed above or below it would follow directly.
@@ -247,6 +281,7 @@ impl<'a> Parser<'a> {
 			);
 		}
 		self.push_item(node);
+		self.seen_ratio |= sign.print == sym::RATIO;
 		// Rule 3.5.1.f: a sign of comparison anywhere inside grouping signs means they do not enclose a list.
 		for frame in &mut self.stack {
 			frame.rules_out_list = true;

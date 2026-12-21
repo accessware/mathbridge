@@ -3801,3 +3801,37 @@ fn signs_that_stay_in_a_text() {
 	// A degree sign was taken for the ring of an operation, which has no space after it.
 	assert_eq!(translate(r"75^\circ\text{ angle}", Latex, Nemeth, &ascii()).text(), "#75^.* angle");
 }
+
+/// The subscript indicator and a numeral that begins with 2, after a word in the subscript, were read as a proportion sign, which is the same cells. That has a space after it, and then what it relates.
+#[test]
+fn a_two_after_a_word_in_a_subscript() {
+	for (latex, nemeth) in [
+		(r"x_{\text{week }2}", "x;week ;2"),
+		(r"x_{\text{week }2}+1", "x;week ;2\"+1"),
+		(r"x_{\text{week }2}=7", "x;week ;2 .k #7"),
+		(r"x_{\text{week }2}\text{ was}", "x;week ;2 was"),
+		(r"\frac{x_{\text{week }2}}{7}", "?x;week ;2\"/7#"),
+		(r"x_{y_{\text{week }2}}", "x;y;;week ;;2"),
+		(r"x_{y^2\text{ week }2}", "x;y;^2 ;week ;2"),
+		(r"x_{y^2\text{ week }7}", "x;y;^2 ;week ;7"),
+		// These are proportion signs.
+		(r"x_{\text{week}}::2", "x;week ;2 #2"),
+		(r"x_{\text{week}}::b", "x;week ;2 b"),
+		(r"a:x_{\text{week}}::2:7", "a \"1 x;week ;2 #2 \"1 #7"),
+		(r"a:x_{\text{week }2}::2:7", "a \"1 x;week ;2 ;2 #2 \"1 #7"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		let back = parse(nemeth, Nemeth, &ascii());
+		assert!(back.tree().same_structure(print.tree()), "{nemeth} gave {}", back.tree());
+		check_everything(latex, Latex, &ascii());
+		check_everything(nemeth, Nemeth, &ascii());
+	}
+	// Either could be meant here.
+	let back = parse("x;week ;2 was", Nemeth, &ascii());
+	assert!(
+		back.diagnostics.iter().any(|d| d.alternatives.contains(&"a proportion sign".into())),
+		"{:?}",
+		back.diagnostics
+	);
+}

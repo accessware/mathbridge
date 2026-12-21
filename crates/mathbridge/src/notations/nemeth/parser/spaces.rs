@@ -2,7 +2,7 @@
 
 use super::{
 	Context, Diagnostic, DiagnosticCode, FrameKind, Node, NodeKind, Parser, Part, Span, Step, Why, closes_quotation,
-	ends_in_text, sym, takes_space,
+	ends_in_text, nem, sym, takes_space,
 };
 
 impl<'a> Parser<'a> {
@@ -179,9 +179,27 @@ impl<'a> Parser<'a> {
 						.with_alternatives(&["the English-letter indicator of a letter on the baseline"]),
 					);
 				}
+				if self.at(k - 1, nem::PROPORTION) && self.is_blank(k + 1) {
+					self.sink.diag_full(
+						Diagnostic::new(
+							DiagnosticCode::AmbiguousSymbol,
+							self.span(k - 1, k + 1),
+							"read as the subscript indicator and a numeral",
+						)
+						.with_alternatives(&["a proportion sign"]),
+					);
+				}
 				self.context = Context::Space;
 				return k;
 			}
+		}
+		// The space ends the scripts of what is before it too, as in `x;y;^2 ;day`.
+		if !target.is_empty() && level.len() > target.len() && level.starts_with(&target) && self.word_at(k).is_some() {
+			self.sink.seg(self.span(j, k), owner, Part::Extra, "level indicator");
+			self.set_level(&target, Span::empty(span.start), Why::Space, false);
+			self.context = Context::Space;
+			self.gap = Some((k, after_word));
+			return k;
 		}
 		self.set_level(&[], Span::empty(span.end), Why::Space, false);
 		self.context = Context::Space;
