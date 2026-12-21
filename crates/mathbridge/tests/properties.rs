@@ -10,16 +10,25 @@ mod checks;
 mod editing;
 #[path = "support/equivalence.rs"]
 mod equivalence;
+#[path = "support/pieces.rs"]
+mod pieces;
 
 use checks::check_everything;
 use editing::{TypedEdit, check_edits};
 use equivalence::{check_read_back, check_through_others, read_otherwise, same_but_for_dashes};
 use mathbridge::{
-	Affinity, Diagnostic, DiagnosticClass, DiagnosticCode, Node, NodeId, NodeKind, Notation, Options, Part, Span,
-	Unclosed,
-	braille::ascii_to_unicode,
-	parse, render, translate,
+	Affinity, Diagnostic, DiagnosticClass, DiagnosticCode, Edit, Linked, Node, NodeId, NodeKind, Notation, Options,
+	Part, Session, Side, Span, Unclosed,
+	braille::{BrailleEncoding, ascii_to_unicode},
+	map::check_coverage,
+	parse, render,
+	text::{OffsetUnit, convert_offset, floor_char_boundary},
+	translate,
 	tree::{SubSup, TreeBuilder, UnderOver},
+};
+use pieces::{
+	ASCIIMATH_PIECES, LATEX_PIECES, MATHML_PIECES, NEMETH_PIECES, OMML_PIECES, STRAY, UEB_PIECES, UNICODEMATH_PIECES,
+	pieces_of,
 };
 use proptest::{collection::vec, option, prelude::*, sample::select, test_runner::Config};
 
@@ -32,631 +41,108 @@ fn config(cases: u32) -> Config {
 
 // ----- arbitrary text -----
 
-const LATEX_PIECES: &[&str] = &[
-	"\\triangle",
-	"\\square ",
-	"\\angle ",
-	"\\%",
-	"\\nabla",
-	"⬠",
-	"{",
-	"}",
-	"^",
-	"_",
-	"(",
-	")",
-	"[",
-	"]",
-	"\\{",
-	"\\}",
-	"\\frac",
-	"\\binom",
-	"\\genfrac{}{}{0pt}{}",
-	"\\genfrac{",
-	"\\sqrt",
-	"\\left",
-	"\\right",
-	"\\alpha",
-	"\\pm",
-	"\\le",
-	"\\foo",
-	"\\",
-	"+",
-	"-",
-	"=",
-	"<",
-	"/",
-	".",
-	",",
-	" ",
-	"0",
-	"1",
-	"23",
-	"4.5",
-	"x",
-	"y",
-	"A",
-	"$",
-	"&",
-	"#",
-	"é",
-	"α",
-	"−",
-	"|",
-	"|",
-	"\\|",
-	"\\|",
-	"\\lVert",
-	"\\rVert",
-	"\\parallel",
-	"\\therefore",
-	"\\not",
-	"\\lvert",
-	"\\rvert",
-	"\\vert",
-	"\\mid",
-	"\\mid",
-	"\\not",
-	"\\in",
-	"\\subset",
-	"\\cup",
-	"\\emptyset",
-	"∣",
-	"\\forall",
-	"\\exists",
-	"\\exists!",
-	"\\neg",
-	"\\sim",
-	"\\land",
-	"\\to",
-	"\\iff",
-	":",
-	"::",
-	"\\colon",
-	";",
-	"?",
-	"\\text",
-	"\\text{ft.}",
-	"\\text{ if }",
-	"\\text{rate",
-	"\\bar",
-	"\\overline",
-	"\\overline{x",
-	"\\underline",
-	"\\underbrace",
-	"\\overset",
-	"\\underset",
-	"\\underaccent{\\check}",
-	"\\hat",
-	"\\dot",
-	"\\lim",
-	"\\varliminf",
-	"\\sum",
-	"\\sum_",
-	"\\int",
-	"\\int\\limits",
-	"\\oint",
-	"\\oplus",
-	"\\nolimits",
-	"\\infty",
-	"°",
-	"²",
-	"₁",
-	"½",
-	"\\degree",
-	"\\$",
-	"\\pounds",
-	"\\bigcap",
-	"\\Sigma",
-	"“",
-	"”",
-	"‘",
-	"’",
-	"«",
-	"»",
-	"\"",
-	"—",
-	"–",
-	"\\text{``",
-	"''}",
-	"\\text{\"a\"}",
-	"\\text{--}",
-	"\\text{’}",
-	"\\mathit",
-	"\\mathtt",
-	r"\text{m²·s/kg}",
-	r"\text{H₂O}",
-	r"\text{ for 2½ days, 10³ m²: 5/6 }",
-	r"\text{3 1st}",
-	r"\text{the 2nd 5-day, 2-to-1 type-3}",
-	"3\\text{rd}",
-	r"\text{-}",
-	r"\text{(2 of [3])}",
-	r"\text{at 20 °C (or 5°)}",
-	r"\text{(if }",
-	r"\text{ or)}",
-	r"\text{] so}",
-	r"\text{ (mod 7)}",
-	r"\text{ x2 B12, 20yr}",
-	r"\text{version2 (5m²) .5 7-}",
-	r"\text{4B}",
-	r"\text{ if x = 2, y=-5}",
-	r"\text{=}",
-	r"\text{-5 - b / 2 < x²}",
-	r"\text{ at -5°C (+2°) 3:30}",
-	r"\text{18+ C++ - +a =}",
-	r"\text{ -7° }",
-	r"x_{\text{day }2}",
-	r"\text{cousin}",
-	r"\underline{\text{(}x\text{)}}",
-	r"\text{ (}",
-	r"\text{)}",
-	r"cou\sin ",
-	r"_{y^2\text{ day }2}",
-	"::",
-	r"\text{ 60km/h 4x4a3}",
-	r"\text{ 2 3,(1,500a),6b}",
-	r"\text{ (if so,) a) word(s)}",
-	r"\text{pages 10-20, 80\%-½}",
-];
-
-const NEMETH_PIECES: &[&str] = &[
-	"?", "/", "#", ">", "<", "]", "(", ")", "@(", "@)", ".(", ".)", "^", ";", "\"", ",", ".", "_", "@", "+", "-", "*",
-	"$t", "$4", "$[", "$_c", "$ts", " $4 ", "$t ", "$[ ", "_$", ".$", "@d", "@0", "@*", "./", "_/", " .k ", " \"k ",
-	" .1 ", ":", " ", "0", "1", "23", "4.5", "x", "y", "a", "_?", "_#", ",?", ",/", ",#", ".k", "k", "%", "$", "=",
-	"é", "|", "|", "|\"|", "'", "'''", "&", "sin", " | ", " | ", " @e ", " _\"k ", "/", ".+", ".%", "_0", "_*", "@&",
-	"@=", "@=|", "@:", "@:", " @: ", "@+", "@%", " $o ", " $[33 ", "$[77o", "$<33o", "33o", "3", "o", "_3", "_2", "_4",
-	"_8", " \"1 ", " ;2 ", "cousin", "cousin ", "x;day ;2", " ;day", " ;;2", "ft", "ft4", " ft4 ", "rate", "if",
-	" of ", ";m", ";,w ", ",,sd", ",mary1 ", "-plane", "4", " ;c4", "max", "_/sec4", "'s", "<:]", "%:", "\"x", "]",
-	"<", "%", "\"", "<_<]", "%%", "<<", "<*", "lim", "\"lim%", "<lim", "%lim", "!", "!!", "\"!%", "<!", ",=", ".,s",
-	"\".,s%n", " \".k<", "$33o", "x:", "8", " 8", "_0", ",8", "_,0", ",0", "_8", "8;x_0", "8#4", "--", "----", " -- ",
-	"8rate0", "0",
-];
-
-const UEB_PIECES: &[&str] = &[
-	"ft", "ft4", " if ", "#c ", "speed", "time", "-plane", "'s", ";m", "_/h", "m4p4h4", ",a", ";", ";;", ";;;", ";'",
-	",", ",,", ",,,", ",'", "(", ")", "./", "%", "+", "<", ">", "9", "5", "7", "77", "6", "1", "444", "4", "#", "#a",
-	"#bc", "$#c", "$#d:", ";$=", "_$", "$", ":", "_[", "@d", "^d", ".0", "#a4e", "#c/d", "/", "\"6", "\"-", "\"7",
-	" \"7 ", "\"7@:", "@<", "@>", "_@<", "_/", "\"<", "\">", ".<", ".>", "_<", "_>", "_\\", "_\\", "\"", ".", "_", "@",
-	"^", "^j", " ", "x", "y", "a", "b", "ab", "s9", "sin", "log", ">g", ".a", ".d", ".?", ",.s", "-", "!", "é", "=",
-	" _\\ ", " _\\ ", "^e", "^<", "@:", ".6", ".8", "@j", "^a", "^5", "^56", "@?", "@9", " @9 ", "@8", "@6", "\\",
-	"\\o", " ;\\o ", "\\[", "\\77o", "\\w", "r", "2", "3", "33", " 33 ", "8", "0", " 8", "0 ", "^8", "^0", ",8", ",0",
-	"_8", "_0", ",-", "\",-", "8;x0", "8rate0", "]",
-];
-
-const ASCIIMATH_PIECES: &[&str] = &[
-	"del",
-	"/_",
-	"/_\\",
-	"square",
-	"%",
-	"○",
-	"“",
-	"”",
-	"’",
-	"\"–\"",
-	"\"“a”\"",
-	"(",
-	")",
-	"[",
-	"]",
-	"{",
-	"}",
-	"{:",
-	":}",
-	"|",
-	"|",
-	"norm",
-	"‖",
-	"|:",
-	":|",
-	":|:",
-	"(:",
-	":)",
-	"^",
-	"^",
-	"_",
-	"_",
-	"/",
-	"/",
-	"//",
-	"+",
-	"-",
-	"=",
-	"<=",
-	"->",
-	":",
-	"::",
-	",",
-	";",
-	".",
-	"...",
-	"!",
-	"'",
-	"'",
-	"\"abc\"",
-	"\"sup\"",
-	"\"1,000\"",
-	"\"",
-	"text(",
-	"text(if x)",
-	"sqrt",
-	"root",
-	"frac",
-	"abs",
-	"hat",
-	"bar",
-	"ubrace",
-	"overset",
-	"underset",
-	"sin",
-	"f",
-	"lim",
-	"sum",
-	"int",
-	"dx",
-	"dy",
-	"d",
-	"x",
-	"y",
-	"i",
-	"n",
-	"o",
-	"0",
-	"1",
-	"23",
-	"4.5",
-	"alpha",
-	"oo",
-	"in",
-	"xx",
-	"and",
-	"if",
-	"bb",
-	"cancel",
-	"color(red)",
-	"gcd",
-	"o+",
-	"quad",
-	"\\\\",
-	"\\ ",
-	" ",
-	" ",
-	"é",
-	"α",
-	"−",
-	"∣",
-	"#",
-	"`",
-	"sq",
-	"[1,2],[3,4]",
-	"((n),(k))",
-	"mathit",
-	"tt",
-	"\"m²·s/kg\"",
-	"\"for 2½ days, 10³ m²: 5/6\"",
-	"\"the 2nd 5-day, 2-to-1 type-3\"",
-	"\"-\"",
-	"\"(2 of [3]) 20 °C\"",
-	"\"(if \"",
-	"\" or)\"",
-	"\" (so) word(s)\"",
-	"\" x2 (20yr) 7\"",
-	"\" if x = 2 - y\"",
-	"\"at -5° 18+ 3:30\"",
-	"\"version2, 5m 2,b3\"",
-	"\"pages 10-20, $5-½\"",
-	"\"H₂O\"",
-];
-
-const MATHML_PIECES: &[&str] = &[
-	"<mi>△</mi>",
-	"<mo>◻</mo>",
-	"<mi>∠</mi>",
-	"<mo>%</mo>",
-	"<mi>∂</mi>",
-	"<mo>“</mo>",
-	"<mo>”</mo>",
-	"<mtext>“a”</mtext>",
-	"<mtext>(</mtext>",
-	"<mtext>)</mtext>",
-	"<mtext>if x = 2 (</mtext>",
-	"<mtext>-5°</mtext>",
-	"<mtext>—</mtext>",
-	"<mi>’</mi>",
-	"<ms>a</ms>",
-	"<math>",
-	"<mmultiscripts>",
-	"</mmultiscripts>",
-	"<mmultiscripts><mi>x</mi><mprescripts/>",
-	"<mprescripts/>",
-	"<none/>",
-	"<mo>|</mo>",
-	"<mo>|</mo>",
-	"<msup><mo>|</mo><mn>2</mn></msup>",
-	"<mo>∣</mo>",
-	"<mo>∈</mo>",
-	"<mi>∅</mi>",
-	"<mi>∀</mi>",
-	"<mo>∃</mo>",
-	"<mo>!</mo>",
-	"<mo>¬</mo>",
-	"<mo>∼</mo>",
-	"<mo>→</mo>",
-	"<mo>:</mo>",
-	"<mo>∶</mo>",
-	"<mo>.</mo>",
-	"<mo>?</mo>",
-	"</math>",
-	"<mrow>",
-	"</mrow>",
-	"<mfrac>",
-	"</mfrac>",
-	"<msqrt>",
-	"</msqrt>",
-	"<mroot>",
-	"</mroot>",
-	"<msup>",
-	"</msup>",
-	"<msub>",
-	"</msub>",
-	"<msubsup>",
-	"</msubsup>",
-	"<mn>",
-	"</mn>",
-	"<mi>",
-	"</mi>",
-	"<mo>",
-	"</mo>",
-	"<mtext>",
-	"</mtext>",
-	"<mtext>rate</mtext>",
-	"<mtext>&#xA0;sq.  ft.</mtext>",
-	"<mspace/>",
-	"<mrow/>",
-	"<bogus>",
-	"<",
-	">",
-	"</",
-	"/>",
-	"&",
-	"&amp;",
-	"&lt;",
-	"&minus;",
-	"&#x2212;",
-	"&bogus;",
-	"<!--",
-	"-->",
-	"(",
-	")",
-	"[",
-	"+",
-	"=",
-	"1",
-	"23",
-	"4.5",
-	"x",
-	" ",
-	"é",
-	" a='b'",
-	"<mfrac linethickness=\"0\">",
-	"<munder>",
-	"</munder>",
-	"<mover>",
-	"</mover>",
-	"<munderover>",
-	"</munderover>",
-	"<mover><mi>x</mi><mo>¯</mo></mover>",
-	"<munder><mi>lim</mi>",
-	"<mo>¯</mo>",
-	"<mo>^</mo>",
-	"<mo>∑</mo>",
-	"<mo>∫</mo>",
-	"<mi>∞</mi>",
-	"<mo>€</mo>",
-	"<mo>°</mo>",
-	"<m:mi>",
-	"</m:mi>",
-	"<mi>x²</mi>",
-	"<mo>²</mo>",
-	"<mo>₁</mo>",
-	"<mn>3½</mn>",
-	"<mtext>m²·s/kg</mtext>",
-	"<mtext>&nbsp;for 2&frac12;&#xA0; days, 10³ m²: 5/6</mtext>",
-	"<mtext>H₂O</mtext>",
-];
-
-const OMML_PIECES: &[&str] = &[
-	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">(</m:t></m:r>"#,
-	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">)</m:t></m:r>"#,
-	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">if x = 2 (</m:t></m:r>"#,
-	r#"<m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">-5° </m:t></m:r>"#,
-	"<m:oMath>",
-	"</m:oMath>",
-	"<m:r>",
-	"</m:r>",
-	"<m:rPr>",
-	"</m:rPr>",
-	"<m:t>",
-	"</m:t>",
-	"°",
-	"²",
-	"₁",
-	"½",
-	"<m:f>",
-	"</m:f>",
-	"<m:num>",
-	"</m:num>",
-	"<m:den>",
-	"</m:den>",
-	"<m:rad>",
-	"</m:rad>",
-	"<m:deg>",
-	"</m:deg>",
-	"<m:e>",
-	"</m:e>",
-	"<m:sSup>",
-	"</m:sSup>",
-	"<m:sup>",
-	"</m:sup>",
-	"<m:sSub>",
-	"</m:sSub>",
-	"<m:sub>",
-	"</m:sub>",
-	"<m:sSubSup>",
-	"</m:sSubSup>",
-	"<m:sPre>",
-	"</m:sPre>",
-	"<m:nary>",
-	"</m:nary>",
-	"<m:func>",
-	"</m:func>",
-	"<m:fName>",
-	"</m:fName>",
-	"<m:d>",
-	"</m:d>",
-	"<m:acc>",
-	"</m:acc>",
-	"<m:bar>",
-	"</m:bar>",
-	"<m:groupChr>",
-	"</m:groupChr>",
-	"<m:limLow>",
-	"</m:limLow>",
-	"<m:limUpp>",
-	"</m:limUpp>",
-	"<m:lim>",
-	"</m:lim>",
-	"<m:box>",
-	"</m:box>",
-	"<m:nor/>",
-	"<m:lit/>",
-	"<m:sty m:val=\"p\"/>",
-	"<m:r><m:t>",
-	"</m:t></m:r>",
-	"</m:t></m:r>",
-	"<m:r><m:rPr><m:nor/></m:rPr><m:t>",
-	"<m:naryPr><m:chr m:val=\"∑\"/><m:subHide m:val=\"1\"/></m:naryPr>",
-	"<m:naryPr><m:chr m:val=\"\"/></m:naryPr>",
-	"<m:dPr><m:begChr m:val=\"|\"/><m:endChr m:val=\"\"/><m:sepChr m:val=\",\"/></m:dPr>",
-	"<m:dPr><m:begChr m:val=\"\"/></m:dPr>",
-	"<m:accPr><m:chr m:val=\"&#831;\"/></m:accPr>",
-	"<m:barPr><m:pos m:val=\"top\"/></m:barPr>",
-	"<m:fPr><m:type m:val=\"lin\"/></m:fPr>",
-	"<m:fPr><m:type m:val=\"noBar\"/></m:fPr>",
-	"<m:radPr><m:degHide/></m:radPr>",
-	"<m:e/>",
-	"<m:sub/>",
-	"<m:m>",
-	"</m:m>",
-	"<w:r>",
-	"</w:r>",
-	"<w:del>",
-	"</w:del>",
-	"<w:ins>",
-	"</w:ins>",
-	"<w:br/>",
-	"<w:proofErr/>",
-	"x",
-	"lim",
-	"sin",
-	"1",
-	"2",
-	"3,456",
-	".",
-	",",
-	"+",
-	"∫",
-	"∑",
-	"(",
-	")",
-	"|",
-	"‖",
-	"'",
-	"′",
-	"°",
-	"²",
-	"₁",
-	"½",
-	"_",
-	"___",
-	"“",
-	"”",
-	"—",
-	"ˇ",
-	"\u{200B}",
-	" ",
-	"&lt;",
-	"&",
-	"&#x41;",
-	"<!--",
-	"-->",
-	"<",
-	">",
-	"é",
-	"<m:r><m:rPr><m:nor/></m:rPr><m:t>m²·s/kg</m:t></m:r>",
-	"<m:r><m:rPr><m:nor/></m:rPr><m:t>for 2½ days, 10³ m²: 5/6 </m:t></m:r>",
-	"<m:r><m:rPr><m:nor/></m:rPr><m:t>H₂O</m:t></m:r>",
-];
-
+/// Up to 24 of these pieces, with now and then something stray between them.
 fn pieces(of: &'static [&'static str]) -> impl Strategy<Value = String> {
-	vec(select(of), 0..24).prop_map(|parts| parts.concat())
+	vec(prop_oneof![20 => select(of), 1 => select(STRAY)], 0..24).prop_map(|parts| parts.concat())
+}
+
+/// Options that change how something finished is written, and not what it says.
+fn writing_options() -> impl Strategy<Value = Options> {
+	let encoding = || select(&[BrailleEncoding::Unicode, BrailleEncoding::Ascii][..]);
+	(encoding(), encoding(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+		|(nemeth, ueb, stated, grade1, bare)| {
+			let mut options = Options::default();
+			(options.nemeth.output, options.ueb.output) = (nemeth, ueb);
+			if stated {
+				(options.nemeth.input, options.ueb.input) = (Some(nemeth), Some(ueb));
+			}
+			options.ueb.grade1 = grade1;
+			(options.mathml.xmlns, options.omml.xmlns) = (!bare, !bare);
+			options
+		},
+	)
+}
+
+/// Any options at all. Braille can be said to be in the encoding that it is not in, and the limits can be reached.
+fn any_options() -> impl Strategy<Value = Options> {
+	let unclosed = || option::of(select(&[Unclosed::Close, Unclosed::AsTyped][..]));
+	let input = option::of(select(&[BrailleEncoding::Unicode, BrailleEncoding::Ascii][..]));
+	let limits = (option::weighted(0.1, 0usize..6), option::weighted(0.05, 0usize..12));
+	(writing_options(), unclosed(), unclosed(), input, limits).prop_map(
+		|(mut options, print, braille, input, (depth, bytes))| {
+			if let Some(unclosed) = print {
+				options.latex.unclosed = unclosed;
+				options.asciimath.unclosed = unclosed;
+				options.unicodemath.unclosed = unclosed;
+			}
+			if let Some(unclosed) = braille {
+				(options.nemeth.unclosed, options.ueb.unclosed) = (unclosed, unclosed);
+			}
+			if input.is_some() {
+				(options.nemeth.input, options.ueb.input) = (input, input);
+			}
+			options.limits.max_depth = depth.unwrap_or(options.limits.max_depth);
+			options.limits.max_input_bytes = bytes.unwrap_or(options.limits.max_input_bytes);
+			options
+		},
+	)
 }
 
 proptest! {
 	#![proptest_config(config(400))]
 
 	#[test]
-	fn latex_made_of_latex_pieces(input in pieces(LATEX_PIECES)) {
-		check_everything(&input, Notation::Latex, &Options::default());
+	fn latex_made_of_latex_pieces(input in pieces(LATEX_PIECES), options in any_options()) {
+		check_everything(&input, Notation::Latex, &options);
 	}
 
 	#[test]
-	fn nemeth_made_of_nemeth_pieces(input in pieces(NEMETH_PIECES)) {
-		check_everything(&input, Notation::Nemeth, &Options::default());
-		check_everything(&mathbridge::braille::ascii_to_unicode(&input), Notation::Nemeth, &Options::default());
+	fn nemeth_made_of_nemeth_pieces(input in pieces(NEMETH_PIECES), options in any_options()) {
+		check_everything(&input, Notation::Nemeth, &options);
+		check_everything(&ascii_to_unicode(&input), Notation::Nemeth, &options);
 	}
 
 	#[test]
-	fn ueb_made_of_ueb_pieces(input in pieces(UEB_PIECES), grade1 in any::<bool>()) {
-		let mut options = Options::default();
-		options.ueb.grade1 = grade1;
+	fn ueb_made_of_ueb_pieces(input in pieces(UEB_PIECES), options in any_options()) {
 		check_everything(&input, Notation::Ueb, &options);
-		check_everything(&mathbridge::braille::ascii_to_unicode(&input), Notation::Ueb, &options);
+		check_everything(&ascii_to_unicode(&input), Notation::Ueb, &options);
 	}
 
 	#[test]
-	fn asciimath_made_of_asciimath_pieces(input in pieces(ASCIIMATH_PIECES)) {
-		check_everything(&input, Notation::AsciiMath, &Options::default());
+	fn asciimath_made_of_asciimath_pieces(input in pieces(ASCIIMATH_PIECES), options in any_options()) {
+		check_everything(&input, Notation::AsciiMath, &options);
 	}
 
 	#[test]
-	fn mathml_made_of_mathml_pieces(input in pieces(MATHML_PIECES)) {
-		check_everything(&input, Notation::MathMl, &Options::default());
+	fn mathml_made_of_mathml_pieces(input in pieces(MATHML_PIECES), options in any_options()) {
+		check_everything(&input, Notation::MathMl, &options);
 	}
 
 	#[test]
-	fn omml_made_of_omml_pieces(input in pieces(OMML_PIECES)) {
-		check_everything(&input, Notation::Omml, &Options::default());
+	fn omml_made_of_omml_pieces(input in pieces(OMML_PIECES), options in any_options()) {
+		check_everything(&input, Notation::Omml, &options);
 	}
 
 	#[test]
-	fn any_text_in_any_notation(input in any::<String>()) {
+	fn unicodemath_made_of_unicodemath_pieces(input in pieces(UNICODEMATH_PIECES), options in any_options()) {
+		check_everything(&input, Notation::UnicodeMath, &options);
+	}
+
+	#[test]
+	fn any_text_in_any_notation(input in any::<String>(), options in any_options()) {
 		for notation in Notation::ALL {
-			check_everything(&input, notation, &Options::default());
+			check_everything(&input, notation, &options);
 		}
 	}
 
 	#[test]
-	fn a_small_depth_limit_is_respected(input in pieces(LATEX_PIECES), nemeth in pieces(NEMETH_PIECES), ueb in pieces(UEB_PIECES), asciimath in pieces(ASCIIMATH_PIECES), mathml in pieces(MATHML_PIECES), omml in pieces(OMML_PIECES), depth in 1usize..4) {
+	fn a_small_depth_limit_is_respected(
+		(notation, input) in select(&Notation::ALL[..]).prop_flat_map(|n| (Just(n), pieces(pieces_of(n)))),
+		depth in 1usize..4,
+	) {
 		let mut options = Options::default();
 		options.limits.max_depth = depth;
-		check_everything(&input, Notation::Latex, &options);
-		check_everything(&nemeth, Notation::Nemeth, &options);
-		check_everything(&ueb, Notation::Ueb, &options);
-		check_everything(&asciimath, Notation::AsciiMath, &options);
-		check_everything(&mathml, Notation::MathMl, &options);
-		check_everything(&omml, Notation::Omml, &options);
+		check_everything(&input, notation, &options);
 	}
 }
 
@@ -1046,8 +532,8 @@ proptest! {
 
 	/// Structural round trip: a tree that a notation can write without any complaint is read back from that notation as the same tree, and writing it again gives the same text.
 	#[test]
-	fn written_and_read_back_is_the_same_tree(tree in tree()) {
-		check_read_back(&tree, &Options::default());
+	fn written_and_read_back_is_the_same_tree(tree in tree(), options in writing_options()) {
+		check_read_back(&tree, &options);
 	}
 
 	/// The same with one thing over another in the tree, in parentheses, other brackets, or none, whatever the two are.
@@ -1144,8 +630,8 @@ proptest! {
 
 	/// Going through a second notation changes nothing either: A to B to A is A, when A and B can both write the tree without complaint.
 	#[test]
-	fn through_another_notation_and_back(tree in tree()) {
-		check_through_others(&tree, &Options::default());
+	fn through_another_notation_and_back(tree in tree(), options in writing_options()) {
+		check_through_others(&tree, &options);
 	}
 }
 
@@ -1196,8 +682,7 @@ proptest! {
 
 	/// Every prefix of a well-formed expression, in every notation, is handled like any other input.
 	#[test]
-	fn prefixes_of_generated_expressions(tree in tree()) {
-		let options = Options::default();
+	fn prefixes_of_generated_expressions(tree in tree(), options in any_options()) {
 		for notation in Notation::ALL {
 			let written = render(&tree, notation, &options);
 			let text = &written.text();
@@ -1362,15 +847,119 @@ fn random_edits() -> impl Strategy<Value = Vec<(bool, f64, usize, usize)>> {
 
 /// The pieces that are typed into a text, as it has them.
 fn typed_pieces(notation: Notation) -> Vec<String> {
-	let pieces: &[&str] = match notation {
-		Notation::Nemeth => NEMETH_PIECES,
-		Notation::Ueb => UEB_PIECES,
-		Notation::AsciiMath => ASCIIMATH_PIECES,
-		_ => LATEX_PIECES,
-	};
+	let pieces = pieces_of(notation).iter();
 	match notation {
-		Notation::Nemeth | Notation::Ueb => pieces.iter().map(|p| ascii_to_unicode(p)).collect(),
-		_ => pieces.iter().map(|p| p.to_string()).collect(),
+		Notation::Nemeth | Notation::Ueb => pieces.map(|p| ascii_to_unicode(p)).collect(),
+		_ => pieces.map(|p| p.to_string()).collect(),
+	}
+}
+
+/// An offset in a short text, past its end, or as far past it as there is.
+fn any_offset() -> impl Strategy<Value = usize> {
+	prop_oneof![12 => 0usize..60, 1 => 60usize..2000, 1 => usize::MAX - 2..=usize::MAX]
+}
+
+/// A span between any two offsets, which can end before it begins.
+fn any_span() -> impl Strategy<Value = Span> {
+	(any_offset(), any_offset(), any::<bool>()).prop_map(|(a, b, ordered)| {
+		let mut span = Span::empty(a);
+		span.end = b;
+		if ordered && b < a { Span::new(b, a) } else { span }
+	})
+}
+
+/// An input in some notation.
+fn any_input() -> impl Strategy<Value = (Notation, String)> {
+	select(&Notation::ALL[..]).prop_flat_map(|n| (Just(n), pieces(pieces_of(n))))
+}
+
+proptest! {
+	#![proptest_config(config(400))]
+
+	/// Everything that takes an offset, a span, or an edit answers or gives an error, wherever they are: past the end, inside a character, or the wrong way round.
+	#[test]
+	fn any_offsets_and_edits_are_taken(
+		(notation, text) in any_input(),
+		to in select(&Notation::ALL[..]),
+		options in any_options(),
+		offset in any_offset(),
+		span in any_span(),
+		insert in select(&["", "x", "⠼", "😀", "\\frac{", "\n"][..]),
+	) {
+		let whole = |text: &str, at: usize| at <= text.len() && text.is_char_boundary(at);
+
+		// An edit is made if both of its ends are in the text, and otherwise changes nothing.
+		let edit = Edit::replace(span, insert);
+		let good = span.start <= span.end && whole(&text, span.start) && whole(&text, span.end);
+		let mut session = Session::with_text(notation, options.clone(), &text);
+		prop_assert_eq!(session.apply(&edit).is_ok(), good, "{:?} in {:?}", &edit, &text);
+		let mut linked = Linked::new(notation, to, options.clone());
+		linked.set_text(Side::First, &text);
+		let second = linked.text(Side::Second).to_string();
+		prop_assert_eq!(linked.apply(Side::First, &edit).is_ok(), good);
+		if good {
+			let edited = format!("{}{insert}{}", &text[..span.start], &text[span.end..]);
+			prop_assert_eq!(session.text(), &edited);
+			prop_assert_eq!(linked.text(Side::First), &edited);
+			prop_assert_eq!(session.revision(), 1);
+			prop_assert!(session.parsed().tree().same_structure(parse(&edited, notation, &options).tree()));
+			// A cursor outside of what was replaced is next to what it was next to.
+			for at in (0..=text.len()).filter(|&at| text.is_char_boundary(at)) {
+				for affinity in [Affinity::Before, Affinity::After] {
+					let moved = edit.transform_offset(at, affinity);
+					prop_assert!(whole(&edited, moved), "{at} went to {moved} in {edited:?}");
+					prop_assert!(at >= span.start || moved == at);
+					prop_assert!(at <= span.end || edited[moved..] == text[at..]);
+				}
+			}
+		} else {
+			prop_assert_eq!(session.text(), &text);
+			prop_assert_eq!(linked.text(Side::First), &text);
+			prop_assert_eq!(linked.text(Side::Second), &second);
+			prop_assert_eq!(session.revision(), 0);
+		}
+		for affinity in [Affinity::Before, Affinity::After] {
+			edit.transform_offset(offset, affinity);
+		}
+
+		let t = translate(&text, notation, to, &options);
+		for affinity in [Affinity::Before, Affinity::After] {
+			let there = t.to_target(offset, affinity);
+			prop_assert_eq!(there.is_ok(), offset <= text.len());
+			prop_assert!(there.is_ok_and(|there| whole(t.text(), there.offset)) || offset > text.len());
+			let back = t.to_source(offset, affinity);
+			prop_assert_eq!(back.is_ok(), offset <= t.text().len());
+			prop_assert!(back.is_ok_and(|back| whole(&text, back.offset)) || offset > t.text().len());
+		}
+		for (spans, text) in [(t.map().target_spans(span), t.text()), (t.map().source_spans(span), &text)] {
+			prop_assert!(spans.iter().all(|s| s.start < s.end && s.slice(text).is_some()), "{spans:?} in {text:?}");
+			prop_assert!(spans.windows(2).all(|pair| pair[0].end < pair[1].start), "{spans:?}");
+		}
+		for side in [Side::First, Side::Second] {
+			let there = linked.locate(side, offset);
+			prop_assert_eq!(there.is_ok(), offset <= linked.text(side).len());
+			prop_assert!(there.is_ok_and(|there| whole(linked.text(side.other()), there.offset)) || offset > linked.text(side).len());
+		}
+
+		// Each unit counts to the same place.
+		let units = [OffsetUnit::Utf8, OffsetUnit::Utf16, OffsetUnit::Scalar];
+		for from in units {
+			for to in units {
+				let there = convert_offset(&text, offset, from, to);
+				prop_assert_eq!(there.and_then(|there| convert_offset(&text, there, to, from)), there.map(|_| offset));
+			}
+		}
+		prop_assert_eq!(convert_offset(&text, offset, OffsetUnit::Utf8, OffsetUnit::Utf8).is_some(), whole(&text, offset));
+		let floor = floor_char_boundary(&text, offset);
+		prop_assert!(whole(&text, floor) && floor <= offset && (floor == offset || floor + 4 > offset.min(text.len())));
+
+		let other = Span::new(offset, offset.saturating_add(3));
+		prop_assert_eq!(span.is_empty(), span.start >= span.end);
+		prop_assert_eq!(span.len(), span.end.saturating_sub(span.start));
+		prop_assert_eq!(span.slice(&text).is_some(), good);
+		prop_assert!(span.cover(other).contains_span(other));
+		prop_assert_eq!(span.intersects(other), other.intersects(span));
+		prop_assert_eq!(check_coverage(t.parsed().segments(), offset).is_ok(), offset == text.len());
 	}
 }
 
@@ -1383,9 +972,9 @@ proptest! {
 		tree in tree(),
 		edits in random_edits(),
 		braille in select(&[Notation::Nemeth, Notation::Ueb][..]),
-		print in select(&[Notation::Latex, Notation::AsciiMath, Notation::UnicodeMath, Notation::MathMl][..]),
+		print in select(&[Notation::Latex, Notation::AsciiMath, Notation::UnicodeMath, Notation::MathMl, Notation::Omml][..]),
+		options in writing_options(),
 	) {
-		let options = Options::default();
 		let (braille_pieces, print_pieces) = (typed_pieces(braille), typed_pieces(print));
 		let edits: Vec<TypedEdit> = edits
 			.into_iter()
@@ -1404,7 +993,7 @@ proptest! {
 fn how_often_edits_rewrite() {
 	use std::collections::HashMap;
 
-	use mathbridge::{Change, Linked, Side};
+	use mathbridge::Change;
 	use proptest::{strategy::ValueTree, test_runner::TestRunner};
 	let mut runner = TestRunner::deterministic();
 	let options = Options::default();

@@ -74,11 +74,19 @@ name = "mathbridge"
 version = "0.1.1"
 
 [[package]]
+name = "mathbridge-api"
+version = "0.1.0"
+dependencies = [
+ "mathbridge",
+]
+
+[[package]]
 name = "mathbridge-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "mathbridge",
+ "mathbridge-api",
 ]
 
 [[package]]

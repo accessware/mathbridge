@@ -1,6 +1,6 @@
 //! Checks for two texts of one expression that are edited in turn, shared by the property tests and the fuzz targets.
 
-use mathbridge::{Change, Linked, Notation, Options, Parsed, Side, map::check_coverage, parse};
+use mathbridge::{Change, Edit, Linked, Notation, Options, Parsed, Side, map::check_coverage, parse};
 
 /// One edit to one of the two texts.
 #[derive(Clone, Debug)]
@@ -15,15 +15,22 @@ pub struct TypedEdit {
 	pub insert: String,
 }
 
-/// `text` with `edit` made to it.
-pub fn edited_text(text: &str, edit: &TypedEdit) -> String {
-	let chars: Vec<char> = text.chars().collect();
+/// `edit` as one to `text`, with its place in bytes.
+pub fn edit_in(text: &str, edit: &TypedEdit) -> Edit {
+	let places: Vec<usize> = text.char_indices().map(|(at, _)| at).chain([text.len()]).collect();
+	let last = places.len() - 1;
 	// Truncation is the point: a share of the length, as a position.
 	#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-	let start = ((chars.len() as f64) * edit.at.clamp(0.0, 1.0)).floor() as usize;
-	let start = start.min(chars.len());
-	let end = (start + edit.delete).min(chars.len());
-	chars[..start].iter().chain(edit.insert.chars().collect::<Vec<_>>().iter()).chain(&chars[end..]).collect()
+	let start = ((last as f64) * edit.at.clamp(0.0, 1.0)).floor() as usize;
+	let start = start.min(last);
+	let end = (start + edit.delete).min(last);
+	Edit::replace(places[start]..places[end], edit.insert.as_str())
+}
+
+/// `text` with `edit` made to it.
+pub fn edited_text(text: &str, edit: &TypedEdit) -> String {
+	let Edit { range, replacement, .. } = edit_in(text, edit);
+	format!("{}{replacement}{}", &text[..range.start], &text[range.end..])
 }
 
 /// True if `text` says what a new translation of `edited` says, in one of the two notations, or translates without a complaint to what reads as `edited` itself, as [`Linked`] promises. This is the promise, and so the rule `Linked` keeps to; `tests/homework.rs` checks merges by another.
@@ -47,7 +54,8 @@ pub fn check_edits(braille: Notation, print: Notation, start: &str, edits: &[Typ
 		let notation = linked.parsed(side).notation;
 		let text = edited_text(linked.text(side), edit);
 		let other_before = linked.text(side.other()).to_string();
-		let change = linked.set_text(side, &text);
+		let edit = edit_in(linked.text(side), edit);
+		let change = linked.apply(side, &edit).unwrap_or_else(|fault| panic!("{text:?}: {fault}"));
 		let (this, that) = (linked.parsed(side), linked.parsed(side.other()));
 		assert_eq!(this.source(), text);
 		for parsed in [this, that] {
@@ -72,6 +80,15 @@ pub fn check_edits(braille: Notation, print: Notation, start: &str, edits: &[Typ
 				);
 			}
 		}
+		// Two texts can be put back at any time. The first is kept, and so is the second unless it says something else.
+		let mut restored = Linked::new(braille, print, options.clone());
+		let kept = restored.restore(linked.text(Side::First), linked.text(Side::Second));
+		assert_eq!(restored.text(Side::First), linked.text(Side::First));
+		if kept == Change::None {
+			assert_eq!(restored.text(Side::Second), linked.text(Side::Second));
+		}
+		let (first, second) = (restored.text(Side::First).to_string(), restored.text(Side::Second).to_string());
+		assert_eq!(restored.restore(&first, &second), Change::None, "{first:?} and {second:?} were not kept");
 		// What is promised is that the text that was changed says what the edited one does. Where the edit makes no difference to the translation, nothing is changed, and the two may still differ in what one of them cannot say.
 		if change == Change::None {
 			assert_eq!(that.source(), other_before, "{notation:?} {text:?}: nothing was to change");

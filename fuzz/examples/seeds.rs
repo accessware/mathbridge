@@ -1,7 +1,7 @@
 //! Writes the inputs that fuzzing starts from to the directories named: a few expressions in every notation.
 //!
 //! ```text
-//! cargo run --example seeds corpus/text corpus/round_trip corpus/editing
+//! cargo run --example seeds corpus/text corpus/round_trip corpus/editing corpus/bindings
 //! ```
 
 use std::{fs, path::Path};
@@ -27,6 +27,8 @@ const EXPRESSIONS: &[&str] = &[
 	r"5\text{ ft}--“a”",
 	r"2+\_\_\_=?",
 	r"\triangle ABC\not<\angle\%",
+	r"\text{if }x=2\text{ (at }-5^\circ\text{)}",
+	r"x_{\text{day }2}+\begin{matrix}a\\b\end{matrix}",
 	r"\alpha\le\Beta\Rightarrow\forall\exists\in",
 	r"\frac{1}{",
 ];
@@ -48,8 +50,11 @@ fn main() -> std::io::Result<()> {
 			// For the editing target: the braille typed into at its end and in the middle, and the print at its start.
 			for code in ["n", "u"] {
 				let edits = "\nb\u{ff}0+y\nb\u{80}1(\np\u{0}0-";
-				fs::write(directory.join(format!("edit-{code}-{i:02}")), format!("{code}l{latex}{edits}"))?;
+				fs::write(directory.join(format!("edit-{code}-{i:02}")), format!("{code}l@{latex}{edits}"))?;
 			}
+			// The same with Office Math and other options, and with an edit past the end.
+			let word = translate(latex, Notation::Latex, Notation::Omml, &options).into_parts().1.into_text();
+			fs::write(directory.join(format!("edit-word-{i:02}")), format!("uoM{word}\nb\u{ff}0+y\np\u{ff}9"))?;
 		}
 	}
 	Ok(())

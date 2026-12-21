@@ -9,6 +9,9 @@ publish.workspace = true
 [dependencies]
 mathbridge = { path = "../../crates/mathbridge", default-features = false }
 
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 # The notations, as in the library: a binding can leave some out.
 [features]
 default = ["latex", "mathml", "nemeth", "ueb", "asciimath", "omml", "unicodemath"]

@@ -6,8 +6,9 @@
 
 use std::{fs, panic, process::ExitCode};
 
-use mathbridge::{Limits, Options, parse};
+use mathbridge::{Limits, parse};
 use mathbridge_fuzz::{
+	Editing, check_binding,
 	checks::check_everything,
 	decode, decode_edits,
 	editing::check_edits,
@@ -35,9 +36,13 @@ fn main() -> ExitCode {
 	inputs.sort_by_key(Vec::len);
 	let mut undecoded = 0;
 	for input in &inputs {
-		if let Some((braille, print, start, edits)) = decode_edits(input) {
+		if let Some(editing) = decode_edits(input) {
+			let Editing { braille, print, options, start, edits } = &editing;
 			println!("{braille} and {print} from {start:?}, {} edits", edits.len());
-			let result = panic::catch_unwind(|| check_edits(braille, print, start, &edits, &Options::default()));
+			let result = panic::catch_unwind(|| {
+				check_edits(*braille, *print, start, edits, options);
+				check_binding(&editing);
+			});
 			failures += usize::from(result.is_err());
 			continue;
 		}

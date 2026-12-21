@@ -15,6 +15,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 mathbridge = { path = "../crates/mathbridge" }
+mathbridge-api = { path = "../bindings/api" }
 
 [profile.release]
 debug = 1
@@ -37,6 +38,13 @@ bench = false
 [[bin]]
 name = "editing"
 path = "fuzz_targets/editing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bindings"
+path = "fuzz_targets/bindings.rs"
 test = false
 doc = false
 bench = false
