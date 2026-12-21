@@ -744,11 +744,18 @@ impl<'a> Parser<'a> {
 						}
 					}
 					Some(CommandKind::Face(face)) => return self.face(span, Some(face), owner, stop, depth),
-					Some(CommandKind::Upright) if self.upright_word(span) => match self.text_command(span, owner) {
-						Some(node) => return Piece::One(node),
-						None => continue,
-					},
-					Some(CommandKind::Upright) => return self.face(span, None, owner, stop, depth),
+					Some(kind @ (CommandKind::Plain | CommandKind::Monospace)) => {
+						if kind == CommandKind::Monospace {
+							let message = "\\mathtt is not supported; the letters were read as plain";
+							self.sink.diag(DiagnosticCode::UnsupportedConstruct, span, message);
+						}
+						if !self.is_around_a_word(span) {
+							return self.face(span, None, owner, stop, depth);
+						}
+						if let Some(node) = self.text_command(span, owner) {
+							return Piece::One(node);
+						}
+					}
 					Some(CommandKind::Spacing) => {
 						self.sink.seg(span, owner, Part::Extra, "spacing command");
 						self.pos = end;
@@ -1459,8 +1466,8 @@ impl<'a> Parser<'a> {
 		}
 	}
 
-	/// `\mathbf` and its like: the letters and numerals of the one argument, in the face. The command and the braces are the letter's if there is one letter, and otherwise the row's. True if the command at `command` has a word in braces after it: two letters or more, and nothing else.
-	fn upright_word(&self, command: Span) -> bool {
+	/// True if the command at `command` has a word in braces after it: two letters or more, and nothing else.
+	fn is_around_a_word(&self, command: Span) -> bool {
 		let rest = self.text[command.end..].trim_start();
 		let Some(inside) = rest.strip_prefix('{') else { return false };
 		let word = inside.split('}').next().unwrap_or_default();
@@ -1491,7 +1498,7 @@ impl<'a> Parser<'a> {
 		self.unknown(command, DiagnosticCode::UnsupportedConstruct, message)
 	}
 
-	/// `\mathbf` and its like, or with no face, `\mathrm` around something other than a word.
+	/// `\mathbf` and its like: the letters and numerals of the one argument, in the face. The command and the braces are the letter's if there is one letter, and otherwise the row's. Or with no face, `\mathrm` and its like around something other than a word.
 	fn face(&mut self, command: Span, face: Option<Face>, owner: NodeId, stop: Stop, depth: usize) -> Piece {
 		if depth >= self.sink.max_depth() {
 			let message = "this is nested too deeply to be read".to_string();
@@ -1516,7 +1523,7 @@ impl<'a> Parser<'a> {
 			kind => vec![Node { id: row.id, kind }],
 		};
 		let mut others = false;
-		// Upright letters are the plain ones.
+		// Upright letters are the plain ones, and so are italic ones.
 		let Some(face) = face else {
 			let span = Span::new(command.start, self.pos);
 			if !closed {

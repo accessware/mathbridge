@@ -80,8 +80,10 @@ pub(crate) enum CommandKind {
 	OperatorName,
 	/// `\pmod`, which prints "(mod n)" with its one argument for the n.
 	Modulus,
-	/// `\mathrm`: upright letters, which are a word or a unit if there are several and nothing else, as in `\mathrm{cm}`, and plain letters otherwise, as in `\mathrm{d}x` and `\mathrm{H_2O}`.
-	Upright,
+	/// `\mathrm` and `\mathit`: upright and italic letters, which are a word, a name, or a unit if there are several and nothing else, as in `\mathrm{cm}` and `\mathit{rate}`, and plain letters otherwise, as in `\mathrm{d}x` and `\mathrm{H_2O}`.
+	Plain,
+	/// `\mathtt`, which is read as [`CommandKind::Plain`] is, and reported: neither braille code has a sign for this typeface.
+	Monospace,
 }
 
 /// The commands this crate knows, by name without the backslash. Where several commands give the same character, the first is the one the renderer writes.
@@ -369,8 +371,10 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("mathfrak", CommandKind::Face(Face::Fraktur)),
 	("mathsf", CommandKind::Face(Face::SansSerif)),
 	("operatorname", CommandKind::OperatorName),
-	("mathrm", CommandKind::Upright),
-	("mathup", CommandKind::Upright),
+	("mathrm", CommandKind::Plain),
+	("mathup", CommandKind::Plain),
+	("mathit", CommandKind::Plain),
+	("mathtt", CommandKind::Monospace),
 	("frac", CommandKind::Fraction),
 	("dfrac", CommandKind::Fraction),
 	("tfrac", CommandKind::Fraction),

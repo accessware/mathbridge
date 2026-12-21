@@ -395,7 +395,7 @@ fn nothing_is_dropped_without_a_diagnostic() {
 		(Notation::Nemeth, "x.=y", "."),
 		(Notation::Nemeth, "⠭€", "€"),
 		(Notation::AsciiMath, "x ltimes y", "ltimes"),
-		(Notation::AsciiMath, "tt x", "tt"),
+		(Notation::AsciiMath, "bbsf x", "bbsf"),
 		(Notation::AsciiMath, "color(red)(x)", "color(red)"),
 		(Notation::AsciiMath, "x:}", ":}"),
 		(Notation::AsciiMath, "x#y", "#"),

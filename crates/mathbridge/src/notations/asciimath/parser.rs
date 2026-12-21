@@ -594,6 +594,8 @@ impl<'a> Parser<'a> {
 					| Symbol::Accent(..)
 					| Symbol::Place(_)
 					| Symbol::Face(_)
+					| Symbol::Plain
+					| Symbol::Monospace
 						if depth >= self.sink.max_depth() =>
 					{
 						self.unknown(span, DiagnosticCode::NestingTooDeep, TOO_DEEP)
@@ -609,7 +611,15 @@ impl<'a> Parser<'a> {
 					}
 					Symbol::Place(place) => self.placed(span, place, stop, depth),
 					Symbol::Face(face) => {
-						let last = self.face(owner, span, face, stop, depth);
+						let last = self.face(owner, span, Some(face), stop, depth);
+						return found(last, before);
+					}
+					Symbol::Plain | Symbol::Monospace => {
+						if symbol == Symbol::Monospace {
+							let message = "this typeface is not supported; the letters were read as plain";
+							self.sink.diag(DiagnosticCode::UnsupportedConstruct, span, message);
+						}
+						let last = self.face(owner, span, None, stop, depth);
 						return found(last, before);
 					}
 					Symbol::Word(word) => self.word(word, span),
@@ -1340,8 +1350,8 @@ impl<'a> Parser<'a> {
 		self.sink.item(node, depth)
 	}
 
-	/// `bb` and its like: the letters and numerals of the one argument, in the face. The symbol and the brackets are the letter's or the numeral's if there is one, and otherwise the row's.
-	fn face(&mut self, owner: NodeId, name: Span, face: Face, stop: Stop, depth: usize) -> Last {
+	/// `bb` and its like: the letters and numerals of the one argument, in the face, or as they are if there is none. The symbol and the brackets are the letter's or the numeral's if there is one, and otherwise the row's.
+	fn face(&mut self, owner: NodeId, name: Span, face: Option<Face>, stop: Stop, depth: usize) -> Last {
 		let from = self.sink.mark();
 		self.take(name, owner, Part::Extra, "typeface symbol");
 		let Some((row, closed)) = self.argument(owner, Part::Extra, Part::Extra, stop, depth, false) else {
@@ -1360,6 +1370,7 @@ impl<'a> Parser<'a> {
 		};
 		let mut others = false;
 		for item in &mut items {
+			let Some(face) = face else { break };
 			let styled = match &item.kind {
 				NodeKind::Identifier(text) => sym::single_char(text)
 					.filter(|&c| letters::letter_spelling(c).is_some())

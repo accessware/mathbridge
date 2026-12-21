@@ -159,7 +159,7 @@ These are the places where the library does something the book does not spell ou
 - `\left` and `\right`, `\dfrac` and `\tfrac`. Sizing is not kept, though `\left|` and `\right|` do say which way a bar faces.
 - MathML attributes. All are ignored except the two on `<mfrac>` that make it something other than a fraction with a horizontal line, and `mathvariant` on a letter or a numeral. A `mathvariant` this library does not keep is reported; the rest are not.
 - The argument of an unsupported LaTeX command is reported with the command, and then read as it is.
-- `\mathrm`. Around a word of two letters or more, it is the word, as `\text` has it, which is how units are typed (`5\,\mathrm{kg}`). Around anything else its letters are the plain ones, so `\mathrm{d}x` is `dx` and `\mathrm{H_2O}` is `H_2O`. A word comes back as `\text`.
+- `\mathrm` and `\mathit`. Around a word of two letters or more, they are the word, as `\text` has it, which is how units and names are typed (`5\,\mathrm{kg}`, `\mathit{rate}`). So `\mathit{AB}` is a name and not A times B. Around anything else their letters are the plain ones, so `\mathrm{d}x` is `dx` and `\mathrm{H_2O}` is `H_2O`. A word comes back as `\text`.
 - A command or mathematics inside `\text` keeps the whole of it as unknown input, and reports it.
 
 ## Unfinished input

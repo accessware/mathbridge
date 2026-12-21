@@ -159,6 +159,8 @@ const LATEX_PIECES: &[&str] = &[
 	"\\text{\"a\"}",
 	"\\text{--}",
 	"\\text{’}",
+	"\\mathit",
+	"\\mathtt",
 ];
 
 const NEMETH_PIECES: &[&str] = &[
@@ -291,6 +293,8 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"sq",
 	"[1,2],[3,4]",
 	"((n),(k))",
+	"mathit",
+	"tt",
 ];
 
 const MATHML_PIECES: &[&str] = &[

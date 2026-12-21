@@ -94,7 +94,8 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\$`, `\pounds`, `\yen` | `$`, `£`, and `¥`. The other currency signs have no command for mathematics, and are read and written as characters, which is reported when they are written. |
 | `\angle`, `\triangle`, `\square \Box`, `\bigcirc`, `\lozenge \Diamond`, `\blacktriangle`, `\blacksquare` | Shapes. The others have no command, and are read and written as characters, which is reported when they are written. |
 | `\operatorname{}` | Around letters and nothing else, one name of those letters, as a multi-letter `<mi>` is (`\operatorname{Var}`). A name of several letters that is not a known function name is written this way. Around anything else, reported as unsupported. |
-| `\mathrm{}`, `\mathup{}` | Around two letters or more and nothing else, a word, as `\text` has it (`\mathrm{cm}`). Around anything else, what is in it, with its letters plain (`\mathrm{d}x`, `\mathrm{H_2O}`). |
+| `\mathrm{}`, `\mathup{}`, `\mathit{}` | Around two letters or more and nothing else, a word, as `\text` has it (`\mathrm{cm}`, `\mathit{rate}`). Around anything else, what is in it, with its letters plain (`\mathrm{d}x`, `\mathrm{H_2O}`). |
+| `\mathtt{}` | The same, reported as `unsupported`: neither braille code has a sign for this typeface. |
 | `\text{}`, `\textrm{}`, `\mbox{}` | Words. Spaces at either end are passed over. With a command or mathematics inside, the whole is `unsupported`. Quotation marks and dashes inside, with the ligatures ``` `` '' ` ' -- --- ```, are operators as they are outside, and an apostrophe in a word is part of it. A slash with a letter on each side, in a text that is one word, is a sign between two words, so `\text{ m/s}` is `\text{ m}/\text{s}`, and a script after the text is on the last of them. This is so in every notation with text, since braille writes no slash inside a word (GTM 2.10; Nemeth Examples 4-15, 20-46, and 20-48). A text of several words is prose, as in `\text{if a/b then}`, and keeps its slash. |
 | Spaces, `\,` `\:` `\;` `\!` `\ ` `\quad` `\qquad` | Passed over. |
 | `$ ... $`, `$$ ... $$` around the whole input | Passed over. |
@@ -125,6 +126,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `-> rarr larr harr uarr darr => <=> rArr lArr hArr dArr rightleftharpoons \|->` | Arrows. |
 | `AA EE not ~ O/ oo ... cdots` | Quantifiers, "not", the tilde, the empty set, infinity, and the ellipses. |
 | `alpha` to `omega`, and the capital Greek letters that have names | Identifiers. `epsilon` and `varepsilon` are both `ε`; the reference prints `ɛ` for the second. |
+| `mathit`, `italic`, `tt`, `mathtt` | The argument, with its letters plain. For `tt` and `mathtt` that is reported as `unsupported`. |
 | `bb`, `mathbf`, `bbb`, `mathbb`, `cc`, `mathcal`, `fr`, `mathfrak`, `sf`, `mathsf` | The letters and numerals of the argument in the typeface, as in LaTeX. Written with the first of each pair, and with brackets: `bb(v)`, `bb(0)`. |
 | `CC NN QQ RR ZZ` | `ℂ ℕ ℚ ℝ ℤ`, which are written so. |
 | `sin`, `log`, and the other function names of the site that the tree has | Function names. One goes with what comes after it, so `sin x/2` is a fraction with `sin x` over the line. `f` and `g` do so only before a bracket. |
@@ -151,7 +153,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `and`, `or`, `if` | Words. |
 | The characters themselves, such as `≤` or `α` | The same signs and letters. |
 
-These are kept and reported as `unsupported`: matrices and determinants (the brackets and commas are read as such), the typefaces `tt`, `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
+These are kept and reported as `unsupported`: matrices and determinants (the brackets and commas are read as such), the typefaces `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
 
 A few things are not read as the reference implementation prints them, because what it prints cannot have been meant. `x^2_1` is read as `x_1^2`, `y'/2` as a fraction with the whole of `y'` over the line, and `^2` with nothing before it as a script with no base. Each is reported.
 

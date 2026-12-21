@@ -86,6 +86,10 @@ enum Symbol {
 	Accent(Slot, &'static str),
 	/// `bb` and its like, which put the letters of their one argument in a typeface.
 	Face(faces::Face),
+	/// `mathit`, whose letters are the plain ones.
+	Plain,
+	/// `tt`, whose letters are read as plain, which is reported: neither braille code has a sign for this typeface.
+	Monospace,
 	/// `overset`, `underset`, and `stackrel`, whose first argument goes over or under their second.
 	Place(Slot),
 	/// A word that needs no quotation marks.
@@ -284,14 +288,15 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	("cc", Face(faces::Face::Script)), ("mathcal", Face(faces::Face::Script)),
 	("fr", Face(faces::Face::Fraktur)), ("mathfrak", Face(faces::Face::Fraktur)),
 	("sf", Face(faces::Face::SansSerif)), ("mathsf", Face(faces::Face::SansSerif)),
+	("mathit", Plain), ("italic", Plain),
+	("tt", Monospace), ("mathtt", Monospace),
 	// What the tree has nothing for.
 	("color", Unsupported(Takes::Attribute)), ("class", Unsupported(Takes::Attribute)), ("id", Unsupported(Takes::Attribute)),
 	("cancel", Unsupported(Takes::Argument)),
 	("sfit", Unsupported(Takes::Argument)), ("bbsf", Unsupported(Takes::Argument)),
 	("bbcc", Unsupported(Takes::Argument)),
-	("tt", Unsupported(Takes::Argument)), ("mathtt", Unsupported(Takes::Argument)),
 	("bbfr", Unsupported(Takes::Argument)), ("bbit", Unsupported(Takes::Argument)), ("bbsfit", Unsupported(Takes::Argument)),
-	("bold", Unsupported(Takes::Argument)), ("italic", Unsupported(Takes::Argument)), ("mathit", Unsupported(Takes::Argument)),
+	("bold", Unsupported(Takes::Argument)),
 	("sech", Unsupported(Takes::Function)), ("csch", Unsupported(Takes::Function)),
 	("arcsec", Unsupported(Takes::Function)), ("arccsc", Unsupported(Takes::Function)), ("arccot", Unsupported(Takes::Function)),
 	("gcd", Unsupported(Takes::Function)), ("lcm", Unsupported(Takes::Function)),

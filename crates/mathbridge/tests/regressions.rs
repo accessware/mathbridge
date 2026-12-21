@@ -3117,3 +3117,43 @@ fn binomial_coefficients_in_braille() {
 	);
 	assert!(contraction.has(DiagnosticClass::Malformed));
 }
+
+/// Italic letters are the plain ones, since both braille codes leave the italics of mathematics out (Nemeth Rule 7.4.3, RUEB 9.1.1), and letters in a typewriter face are read as plain, which is reported, as in MathML and Office Math. Around two letters or more and nothing else, the commands have a word in them, as `\mathrm` does.
+#[test]
+fn italic_and_monospace_letters_are_plain() {
+	let options = Options::default();
+	let tree = |text: &str, notation| parse(text, notation, &options).tree().to_string();
+	for (argument, plain) in [
+		("{v}+1", "v+1"),
+		(" v+1", "v+1"),
+		("{v_1}", "v_1"),
+		(r"{\Gamma}", r"\Gamma"),
+		("{12}", "12"),
+		("{rate}=2", r"\text{rate}=2"),
+		("{AB}", r"\text{AB}"),
+		("{v}^2", "v^2"),
+	] {
+		let italic = format!(r"\mathit{argument}");
+		assert_eq!(tree(&italic, Latex), tree(plain, Latex), "{italic}");
+		assert!(!parse(&italic, Latex, &options).has(DiagnosticClass::Unsupported), "{italic}");
+		assert_eq!(translate(&italic, Latex, Latex, &options).text(), plain, "{italic}");
+		let monospace = format!(r"\mathtt{argument}");
+		assert_eq!(tree(&monospace, Latex), tree(plain, Latex), "{monospace}");
+		assert!(parse(&monospace, Latex, &options).has(DiagnosticClass::Unsupported), "{monospace}");
+		for text in [&italic, &monospace] {
+			for (end, _) in text.char_indices().chain([(text.len(), ' ')]) {
+				check_everything(&text[..end], Latex, &options);
+			}
+		}
+	}
+	for (name, reported) in [("mathit", false), ("italic", false), ("tt", true), ("mathtt", true)] {
+		for (argument, plain) in [("(v)+1", "v+1"), (" v", "v"), ("(v_1)", "v_1"), ("(ab)", "ab"), ("(12)", "12")] {
+			let text = format!("{name}{argument}");
+			assert_eq!(tree(&text, AsciiMath), tree(plain, AsciiMath), "{text}");
+			assert_eq!(parse(&text, AsciiMath, &options).has(DiagnosticClass::Unsupported), reported, "{text}");
+			for (end, _) in text.char_indices().chain([(text.len(), ' ')]) {
+				check_everything(&text[..end], AsciiMath, &options);
+			}
+		}
+	}
+}
