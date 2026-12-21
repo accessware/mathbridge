@@ -313,7 +313,7 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("nolimits", CommandKind::Limits(false)),
 	("emptyset", CommandKind::Identifier("\u{2205}")),
 	("varnothing", CommandKind::Identifier("\u{2205}")),
-	// The function names of `crate::symbols::FUNCTION_NAMES`. Each command has the name of its function.
+	// The function names of `crate::symbols::FUNCTION_NAMES`. Each command has the name of its function, and `mod` has another.
 	("arccos", CommandKind::Function("arccos")),
 	("arcsin", CommandKind::Function("arcsin")),
 	("arctan", CommandKind::Function("arctan")),
@@ -331,6 +331,9 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("log", CommandKind::Function("log")),
 	("max", CommandKind::Function("max")),
 	("min", CommandKind::Function("min")),
+	// The first command for each is the one that is written; `\mod` is from `amsmath`.
+	("bmod", CommandKind::Function("mod")),
+	("mod", CommandKind::Function("mod")),
 	("sec", CommandKind::Function("sec")),
 	("sin", CommandKind::Function("sin")),
 	("sinh", CommandKind::Function("sinh")),
@@ -404,6 +407,11 @@ pub(crate) fn command_for_identifier(c: &str) -> Option<&'static str> {
 	COMMANDS.iter().find(|(_, kind)| matches!(kind, CommandKind::Identifier(i) if *i == c)).map(|&(n, _)| n)
 }
 
+/// The command that writes the function name `name`.
+pub(crate) fn command_for_function(name: &str) -> Option<&'static str> {
+	COMMANDS.iter().find(|(_, kind)| matches!(kind, CommandKind::Function(f) if *f == name)).map(|&(n, _)| n)
+}
+
 /// The command that puts a letter in `face`. `\mathbf` does nothing to a Greek letter, so a bold one is written with `\boldsymbol`.
 pub(crate) fn command_for_face(face: Face, greek: bool) -> &'static str {
 	if face == Face::Bold && greek {
@@ -446,7 +454,10 @@ mod tests {
 			assert_eq!(command(name), Some(CommandKind::Function(name)), "\\{name}");
 		}
 		let functions = COMMANDS.iter().filter(|(_, kind)| matches!(kind, CommandKind::Function(_))).count();
-		assert_eq!(functions, crate::symbols::FUNCTION_NAMES.len());
+		// `mod` has two.
+		assert_eq!(functions, crate::symbols::FUNCTION_NAMES.len() + 1);
+		assert_eq!(command_for_function("mod"), Some("bmod"));
+		assert_eq!(command_for_function("sin"), Some("sin"));
 	}
 
 	#[test]

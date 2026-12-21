@@ -247,7 +247,9 @@ impl Parser<'_> {
 		if FUNCTION_NAMES.contains(&run.letters.as_str()) {
 			return None;
 		}
-		let beside_name = FUNCTION_NAMES.iter().any(|n| run.letters.starts_with(n) || run.letters.ends_with(n));
+		// `mod` has a space on both sides wherever it is a name, so it is no sign of one here, as in `model`.
+		let mut names = FUNCTION_NAMES.iter().filter(|name| **name != sym::MODULO);
+		let beside_name = names.any(|n| run.letters.starts_with(n) || run.letters.ends_with(n));
 		if beside_name && spelled != Spells::Known && !gap && next.is_none() {
 			return None;
 		}

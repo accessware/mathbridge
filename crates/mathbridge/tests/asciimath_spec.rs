@@ -161,7 +161,7 @@ fn the_symbols_that_are_not_supported() {
 	let names = "*** star |>< ltimes ><| rtimes |><| bowtie \
 	             aleph vdots ddots diamond -< prec -<= preceq >- succ >-= succeq TT top |-- \
 	             vdash |== models >-> rightarrowtail ->> twoheadrightarrow >->> twoheadrightarrowtail \
-	             sech csch dim mod gcd lcm lub glb";
+	             sech csch dim gcd lcm lub glb";
 	for name in names.split_whitespace() {
 		let parsed = parse(name, AsciiMath, &options);
 		let items = parsed.tree().row_items().unwrap_or_default();

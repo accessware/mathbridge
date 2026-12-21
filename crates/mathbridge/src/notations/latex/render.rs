@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::{command_for_accent, command_for_face, command_for_identifier, command_for_operator};
+use super::{command_for_accent, command_for_face, command_for_function, command_for_identifier, command_for_operator};
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::{
@@ -251,9 +251,8 @@ impl Renderer {
 					);
 				}
 			}
-			NodeKind::Identifier(text) if is_function_name(text) => {
-				// Each function name has a command of the same name.
-				self.put(&format!("\\{text}"), node.id, Part::Atom, "function name");
+			NodeKind::Identifier(text) if let Some(name) = command_for_function(text) => {
+				self.put(&format!("\\{name}"), node.id, Part::Atom, "function name");
 				self.after_function = true;
 			}
 			NodeKind::Identifier(text) => match single_char(text) {
@@ -306,6 +305,22 @@ impl Renderer {
 				};
 				// A delimiter that prints nothing is `.` after `\left` or `\right`, and the other one of the pair then needs the other command. Those pair their delimiters, whatever they are, and so they are needed too where something left open inside would take the closing one.
 				let sized = open.is_empty() || close.as_deref() == Some("") || (close.is_some() && body.ends_open());
+				if open == "("
+					&& close.as_deref() == Some(")")
+					&& !sized
+					&& let Some([name, argument @ ..]) = body.row_items()
+					&& matches!(&name.kind, NodeKind::Identifier(text) if text == sym::MODULO)
+					&& !argument.is_empty()
+				{
+					self.put("\\p", node.id, Part::Open, "modulus command");
+					self.w.push(sym::MODULO, name.id, Part::Atom, "function name");
+					self.after_word = false;
+					self.put("{", node.id, Part::Extra, "left brace");
+					self.place = Place::default();
+					self.row(argument, height + 2);
+					self.put("}", node.id, Part::Close, "right brace");
+					return;
+				}
 				if sized {
 					let side = |sign: &str| match sign {
 						"" => Some("."),

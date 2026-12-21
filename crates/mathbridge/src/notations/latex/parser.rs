@@ -986,9 +986,18 @@ impl<'a> Parser<'a> {
 		for span in empty {
 			self.sink.seg(span, id, Part::Extra, "empty group");
 		}
+		let written = characters.iter().filter(|(_, c)| !c.is_whitespace()).map(|&(span, _)| span);
+		let word = written.reduce(|all, span| Span::new(all.start, span.end));
+		let modulo = word.filter(|word| text == sym::MODULO && word.end - word.start == text.len());
+		if let Some(word) = modulo {
+			self.sink.seg(word, id, Part::Atom, "function name");
+		}
 		let mut at = 0;
 		let mut spaced = true;
 		for (span, c) in characters {
+			if modulo.is_some() && !c.is_whitespace() {
+				continue;
+			}
 			if c.is_whitespace() {
 				self.sink.seg(span, id, Part::Extra, "space");
 				at += u32::from(!spaced);
@@ -1002,7 +1011,8 @@ impl<'a> Parser<'a> {
 			self.sink.seg(Span::new(end - 1, end), id, Part::Extra, "right brace");
 		}
 		self.pos = end;
-		(!text.is_empty()).then(|| self.sink.node_with(id, NodeKind::Text(text), Span::new(command.start, end)))
+		let kind = if modulo.is_some() { NodeKind::Identifier } else { NodeKind::Text };
+		(!text.is_empty()).then(|| self.sink.node_with(id, kind(text), Span::new(command.start, end)))
 	}
 
 	/// `{...}`: invisible grouping. Its items join the row they are in, unless a script follows, in which case they are its base.
@@ -1289,21 +1299,18 @@ impl<'a> Parser<'a> {
 		}
 	}
 
-	/// `\pmod{n}`: a group that holds the word "mod" and the argument, as `(\text{mod}\ n)` does. The word is what the command spells after its `\p`.
+	/// `\pmod{n}`: a group that holds the name `mod` and the argument, as `(\bmod n)` does. The name is what the command spells after its `\p`.
 	fn modulus(&mut self, command: Span, stop: Stop, depth: usize) -> Node {
 		if depth >= self.sink.max_depth() {
 			let message = "this is nested too deeply to be read".to_string();
 			return self.unknown(command, DiagnosticCode::NestingTooDeep, message);
 		}
 		let id = self.sink.fresh();
-		let letters = command.end - "mod".len();
+		let letters = command.end - sym::MODULO.len();
 		self.sink.seg(Span::new(command.start, letters), id, Part::Open, "modulus command");
-		let word = self.sink.node(NodeKind::Text("mod".to_string()), Span::new(letters, command.end));
-		for (i, at) in (0..).zip(letters..command.end) {
-			self.sink.seg(Span::new(at, at + 1), word.id, Part::Char(i), "text");
-		}
+		let name = NodeKind::Identifier(sym::MODULO.to_string());
+		let mut items = vec![self.leaf(name, Span::new(letters, command.end), "function name")];
 		self.pos = command.end;
-		let mut items = vec![word];
 		let closed = match self.argument(id, Part::Extra, Part::Close, stop, depth) {
 			Some((Node { kind: NodeKind::Row(argument), .. }, closed)) => {
 				items.extend(argument);

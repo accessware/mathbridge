@@ -2876,19 +2876,81 @@ fn asciimath_floor_brackets_stay_around_an_argument() {
 	assert!(stray.diagnostics.iter().any(|d| d.code == DiagnosticCode::UnmatchedClose), "{:?}", stray.diagnostics);
 }
 
-/// `\pmod{n}` is the group that `(\text{mod}\ n)` is, and what is typed of it so far is kept.
+/// `mod` is a function name (Nemeth Rule 18 list), however print has it: a command, upright letters, or text that says only that. So the letter after it takes no English-letter indicator (18.1). UEB has print's spaces on both sides.
 #[test]
-fn pmod_is_a_group_that_holds_the_word_mod() {
+fn mod_is_a_function_name() {
 	let options = Options::default();
 	let tree = |text: &str| parse(text, Latex, &options).tree().to_string();
-	assert_eq!(tree(r"a\equiv b\pmod{n+1}"), tree(r"a\equiv b\ (\text{mod}\ n+1)"));
-	assert_eq!(tree(r"\pmod 5"), tree(r"(\text{mod}\ 5)"));
-	assert_eq!(translate(r"17\equiv 2\pmod{5}", Latex, Nemeth, &options).text(), "⠼⠂⠶⠀⠸⠇⠀⠼⠆⠷⠍⠕⠙⠀⠼⠢⠾");
-	assert_eq!(translate(r"17\equiv 2\pmod{5}", Latex, Ueb, &options).text(), "⠼⠁⠛⠀⠸⠿⠀⠼⠃⠐⠣⠍⠕⠙⠀⠼⠑⠐⠜");
+	assert_eq!(tree(r"b\pmod{n+1}"), r#"(row (id "b") (group "(" (row (id "mod") (id "n") (op "+") (num "1")) ")"))"#);
+	assert_eq!(tree(r"\pmod 5"), tree(r"(\text{mod }5)"));
+	assert_eq!(tree(r"7\bmod 5"), tree(r"7\ \mathrm{mod}\ 5"));
+	assert_eq!(tree(r"7\bmod 5"), tree(r"7\operatorname{mod}5"));
+	for (latex, nemeth, ueb) in [
+		(r"a\equiv b\pmod{n}", "⠁⠀⠸⠇⠀⠃⠷⠍⠕⠙⠀⠝⠾", "⠁⠀⠸⠿⠀⠃⠐⠣⠍⠕⠙⠀⠰⠝⠐⠜"),
+		(r"19\equiv 7\pmod{6}", "⠼⠂⠔⠀⠸⠇⠀⠼⠶⠷⠍⠕⠙⠀⠼⠖⠾", "⠼⠁⠊⠀⠸⠿⠀⠼⠛⠐⠣⠍⠕⠙⠀⠼⠋⠐⠜"),
+		(r"19\bmod 6", "⠼⠂⠔⠍⠕⠙⠀⠼⠖", "⠼⠁⠊⠀⠍⠕⠙⠀⠼⠋"),
+		(r"x^{k\bmod 3}", "⠭⠘⠅⠍⠕⠙⠀⠼⠒", "⠰⠰⠭⠔⠣⠅⠀⠍⠕⠙⠀⠼⠉⠜"),
+		(r"\frac{k\bmod n}{2}", "⠹⠅⠍⠕⠙⠀⠝⠌⠆⠼", "⠰⠷⠅⠀⠍⠕⠙⠀⠝⠨⠌⠼⠃⠾"),
+	] {
+		let print = parse(latex, Latex, &options);
+		assert_eq!(translate(latex, Latex, Nemeth, &options).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &options).text(), ueb, "{latex}");
+		for notation in Notation::ALL {
+			let written = translate(latex, Latex, notation, &options);
+			assert!(written.rendered().diagnostics.is_empty(), "{latex} in {notation:?}");
+			let back = parse(written.text(), notation, &options);
+			assert!(back.diagnostics.is_empty(), "{latex} in {notation:?}: {:?}", back.diagnostics);
+			assert!(back.tree().same_structure(print.tree()), "{latex} in {notation:?} is {}", back.tree());
+		}
+	}
+	// `\pmod` is the shortest way to write the group, and `\bmod` stands everywhere else.
+	assert_eq!(translate(r"b\ (\text{mod}\ n)", Latex, Latex, &options).text(), r"b\pmod{n}");
+	assert_eq!(translate(r"\operatorname{mod}5", Latex, Latex, &options).text(), r"\bmod 5");
 	for unfinished in [r"a\pmod", r"a\pmod{", r"a\pmod{n", r"a\pmod^2", r"{a\pmod}"] {
 		assert!(!parse(unfinished, Latex, &options).diagnostics.is_empty(), "{unfinished}");
 	}
-	assert!(!parse(r"a\pmod{}", Latex, &options).tree().to_string().contains("unclosed"));
+}
+
+/// However a converter or an author has it, `mod` is not left out.
+#[test]
+fn mod_from_a_converter_is_kept() {
+	let options = Options::default();
+	let mathml = |name: &str| format!("<math><mi>b</mi><mo>(</mo>{name}<mi>n</mi><mo>)</mo></math>");
+	let word = r#"<m:oMath xmlns:m="x"><m:r><m:t>b(</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr><m:t>mod </m:t></m:r><m:r><m:t>n)</m:t></m:r></m:oMath>"#;
+	for (text, notation) in [
+		(mathml("<mi>mod</mi><mspace width=\"0.33em\"/>"), MathMl),
+		(mathml("<mo>mod</mo>"), MathMl),
+		(mathml("<mtext>mod </mtext>"), MathMl),
+		(word.to_string(), Omml),
+		("b(mod n)".to_string(), AsciiMath),
+		(r#"b("mod "n)"#.to_string(), AsciiMath),
+		("b(mod n)".to_string(), Notation::UnicodeMath),
+		(r#"b("mod "n)"#.to_string(), Notation::UnicodeMath),
+	] {
+		let nemeth = translate(&text, notation, Nemeth, &options);
+		assert_eq!(nemeth.text(), "⠃⠷⠍⠕⠙⠀⠝⠾", "{text}");
+		assert!(nemeth.is_clean(), "{text}: {:?}", nemeth.rendered().diagnostics);
+		assert_eq!(translate(&text, notation, Latex, &options).text(), r"b\pmod{n}", "{text}");
+	}
+}
+
+/// Longer words that begin with "mod" are words still, and come back from both kinds of braille.
+#[test]
+fn words_that_begin_with_mod_are_words() {
+	let options = Options::default();
+	for latex in [r"\text{model}=3", r"\text{modern}", r"x\text{ if the model fits}"] {
+		let print = parse(latex, Latex, &options);
+		for code in [Nemeth, Ueb] {
+			let written = translate(latex, Latex, code, &options);
+			let back = parse(written.text(), code, &options);
+			assert!(
+				back.tree().same_structure(print.tree()),
+				"{latex} in {code:?}, {}: {}",
+				written.text(),
+				back.tree()
+			);
+		}
+	}
 }
 
 /// The ampersand is a sign of operation.
@@ -2917,6 +2979,11 @@ fn floors_ceilings_pmod_and_ampersands_keep_the_invariants() {
 		(r"\left\lceil\frac{x}{2}\right\rceil^2-\lfloor y\rfloor", Latex),
 		(r"P\&Q_{\lfloor n\rfloor}", Latex),
 		(r"a\equiv b\pmod{n^2}+\pmod 5", Latex),
+		(r"a\bmod n+(\text{ mod }n)", Latex),
+		(r#"a mod n+("mod "n)"#, AsciiMath),
+		(r#"a mod n+(" mod "n)"#, Notation::UnicodeMath),
+		("⠁⠍⠕⠙⠀⠝⠷⠍⠕⠙⠀⠼⠢⠾", Nemeth),
+		("⠁⠀⠍⠕⠙⠀⠰⠝⠐⠣⠍⠕⠙⠀⠼⠑⠐⠜", Ueb),
 		("sqrt|__x__|+floor(y)&ceil z~|", AsciiMath),
 		("⠈⠰⠷⠭⠈⠰⠾⠸⠯⠈⠘⠷⠽⠈⠘⠾⠘⠆", Nemeth),
 		("⠠⠏⠈⠯⠠⠟", Ueb),

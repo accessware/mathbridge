@@ -409,13 +409,16 @@ pub(crate) fn is_large_operator(op: &str) -> bool {
 
 /// The function names the tree knows: an [`Identifier`] whose text is one of these is a function name, written upright in print, and not a letter.
 ///
-/// They are the abbreviated function names in the list at the head of Rule 18 of the Nemeth Code that LaTeX has a command for, together with `arcsin`, `arccos`, and `arctan`, which the code writes as `arc` joined to the name that follows (Rule 18.4.2).
+/// They are the abbreviated function names in the list at the head of Rule 18 of the Nemeth Code that LaTeX has a command for (`mod` has `\bmod` and `\pmod`), together with `arcsin`, `arccos`, and `arctan`, which the code writes as `arc` joined to the name that follows (Rule 18.4.2).
 ///
 /// [`Identifier`]: crate::NodeKind::Identifier
 pub const FUNCTION_NAMES: &[&str] = &[
 	"arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "coth", "csc", "det", "exp", "inf", "lim", "ln", "log",
-	"max", "min", "sec", "sin", "sinh", "sup", "tan", "tanh",
+	"max", "min", "mod", "sec", "sin", "sinh", "sup", "tan", "tanh",
 ];
+
+/// The name in [`FUNCTION_NAMES`] that stands between two numbers, as in `17 mod 5`, or before one, as in `(mod 5)`. Print always has spaces around it. Text that is only this word is read as the name, since it is never anything else.
+pub(crate) const MODULO: &str = "mod";
 
 /// The function name that has a bar over or under it for an upper or a lower limit (Nemeth Rule 18.3).
 pub(crate) const LIMIT: &str = "lim";

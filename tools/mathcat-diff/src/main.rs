@@ -596,6 +596,11 @@ mod tests {
 			],
 		),
 		(
+			"The name `mod` before a numeral. mathbridge writes a space between them, as the example of GTM 3.1.1 has. \
+			 MathCAT writes none, as after other function names.",
+			&[r"1\equiv 5(\text{mod }4)"],
+		),
+		(
 			"Quotation marks. mathbridge writes one cell, as RUEB 7.6.1 does, and two only where RUEB 7.6.7 and \
 			 7.6.8 ask for them. MathCAT writes two. Some of these have an \
 			 ellipsis or a full stop too.",

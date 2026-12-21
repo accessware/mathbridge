@@ -300,7 +300,9 @@ static SYMBOLS: &[(&str, Symbol)] = &[
 	("Sinh", Unsupported(Takes::Function)), ("Cosh", Unsupported(Takes::Function)), ("Tanh", Unsupported(Takes::Function)),
 	("Cot", Unsupported(Takes::Function)), ("Sec", Unsupported(Takes::Function)), ("Csc", Unsupported(Takes::Function)),
 	("Log", Unsupported(Takes::Function)), ("Ln", Unsupported(Takes::Function)),
-	("dim", Unsupported(Takes::Nothing)), ("mod", Unsupported(Takes::Nothing)),
+	("dim", Unsupported(Takes::Nothing)),
+	// Unlike the function names, it does not take what comes after it.
+	("mod", Identifier(sym::MODULO)),
 	("lub", Unsupported(Takes::Nothing)), ("glb", Unsupported(Takes::Nothing)), ("Lim", Unsupported(Takes::Nothing)),
 	("***", Unsupported(Takes::Nothing)), ("star", Unsupported(Takes::Nothing)),
 	("|><", Unsupported(Takes::Nothing)), ("ltimes", Unsupported(Takes::Nothing)),
@@ -375,7 +377,7 @@ fn name_begun_by(letters: &str) -> Option<&'static str> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Quoted {
 	Text,
-	/// A function name that has no symbol: `sup` means "superset of".
+	/// A function name that has no symbol: `sup` means "superset of". Or `mod`, which is never a word.
 	Function,
 	/// A numeral with commas in it. Without quotation marks, they would be commas between numbers.
 	Number,
@@ -386,7 +388,9 @@ enum Quoted {
 fn quoted(text: &str) -> Quoted {
 	match text {
 		"(" | ")" | "[" | "]" | "{" | "}" | sym::COLON => Quoted::Sign,
-		_ if sym::is_function_name(text) && name_for_function(text).is_none() => Quoted::Function,
+		_ if text == sym::MODULO || (sym::is_function_name(text) && name_for_function(text).is_none()) => {
+			Quoted::Function
+		}
 		_ if text.contains(',') && sym::is_numeral_start(text) => Quoted::Number,
 		_ => Quoted::Text,
 	}
@@ -396,7 +400,7 @@ fn quoted(text: &str) -> Quoted {
 fn name_for_function(text: &str) -> Option<&'static str> {
 	SYMBOLS
 		.iter()
-		.find(|(_, symbol)| matches!(symbol, Function(name) | LimitName(name) if *name == text))
+		.find(|(_, symbol)| matches!(symbol, Function(name) | LimitName(name) | Identifier(name) if *name == text))
 		.map(|&(name, _)| name)
 }
 
@@ -451,7 +455,7 @@ mod tests {
 		for name in sym::FUNCTION_NAMES {
 			let symbol = name_for_function(name);
 			assert!(symbol == Some(name) || quoted(name) == Quoted::Function, "{name}");
-			assert_ne!(symbol.is_some(), quoted(name) == Quoted::Function, "{name}");
+			assert!(name == &sym::MODULO || symbol.is_some() != (quoted(name) == Quoted::Function), "{name}");
 		}
 	}
 

@@ -203,7 +203,9 @@ fn reach(item: &Node, before: Reach) -> Reach {
 			Reach::Anything => before,
 			_ => Reach::Brackets,
 		},
-		NodeKind::Identifier(text) if is_function_name(text) && !has_limits(item) => Reach::Anything,
+		NodeKind::Identifier(text) if is_function_name(text) && !has_limits(item) && text != sym::MODULO => {
+			Reach::Anything
+		}
 		NodeKind::Unknown { .. } => Reach::Anything,
 		// `sin x^2 y` is all of one piece too.
 		NodeKind::Scripts { base, .. } => match reach(base, before) {

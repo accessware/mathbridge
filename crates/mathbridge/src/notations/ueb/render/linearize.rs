@@ -78,9 +78,12 @@ impl Linearizer {
 		let directly_after = self.tokens.last().map(|t| t.kind);
 		let separate = match kind {
 			// GTM 9.3.3: a space between a letter and a function name.
-			Kind::Function(_) => {
-				self.last().is_some_and(|k| k.is_latin_letter()) || matches!(directly_after, Some(Kind::Function(_)))
+			Kind::Function(name) => {
+				self.last().is_some_and(|k| k.is_latin_letter() || (name == sym::MODULO && k.is_operand()))
+					|| matches!(directly_after, Some(Kind::Function(_)))
 			}
+			// `mod` has print's spaces on both sides, as GTM 3.1.1 has it.
+			_ if directly_after == Some(Kind::Function(sym::MODULO)) => operand || kind == Kind::Operation,
 			// GTM 9.3.2: a space between a function name and a lower-case Latin letter.
 			Kind::Letter { greek: false, capital: false } => matches!(directly_after, Some(Kind::Function(_))),
 			// RUEB 7.3.1: an ellipsis is spaced from what is next to it where print does not settle it. Signs of operation are not spaced (GTM 3.1.1). After a digit or a comma the space is also what keeps the first dots out of the numeral.

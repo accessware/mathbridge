@@ -1292,6 +1292,11 @@ impl<'a> Parser<'a> {
 		// Characters of the text, with white space as one, as `text_segs` has them, and the backslash of `\"` or `\\` as nothing.
 		let lead = written.len() - written.trim_start().len();
 		let trail = written.trim_end().len();
+		let modulo = text == sym::MODULO && trail - lead == text.len();
+		if modulo {
+			let word = Span::new(inside.start + lead, inside.start + trail);
+			self.sink.seg(word, id, Part::Atom, "function name");
+		}
 		let mut at = 0u32;
 		let mut in_space = false;
 		let mut escaped = false;
@@ -1300,6 +1305,9 @@ impl<'a> Parser<'a> {
 			let here = Span::new(inside.start + offset, inside.start + offset + c.len_utf8());
 			if text.is_empty() || offset < lead || offset >= trail {
 				self.sink.seg(here, id, Part::Extra, "space");
+				continue;
+			}
+			if modulo {
 				continue;
 			}
 			let escapes = !escaped && c == '\\' && chars.peek().is_some_and(|&(_, next)| matches!(next, '"' | '\\'));
@@ -1322,7 +1330,8 @@ impl<'a> Parser<'a> {
 		if text.is_empty() {
 			return Last::Many(Vec::new(), span);
 		}
-		Last::One(self.sink.node_with(id, NodeKind::Text(text), span))
+		let kind = if modulo { NodeKind::Identifier } else { NodeKind::Text };
+		Last::One(self.sink.node_with(id, kind(text), span))
 	}
 }
 

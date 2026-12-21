@@ -23,7 +23,7 @@ use crate::{
 	quotes::settle_quotes,
 	sink::Sink,
 	symbols::{
-		BAR, BRACE_UNDER, DEGREE, DOUBLE_BAR, INTEGRAL, MACRON, MINUS, OperatorClass, PARALLEL, RING, SLASH,
+		BAR, BRACE_UNDER, DEGREE, DOUBLE_BAR, INTEGRAL, MACRON, MINUS, MODULO, OperatorClass, PARALLEL, RING, SLASH,
 		bears_degree, canonical_operator, is_dash, is_function_name, is_integral, is_sign_identifier, operator_class,
 		prime_count,
 	},
@@ -1273,6 +1273,15 @@ impl<'a> Parser<'a> {
 		};
 		let last = glyphs.iter().rposition(|glyph| !is_empty(glyph)).unwrap_or(first);
 		let id = self.sink.fresh();
+		if glyphs[first..=last].iter().map(|glyph| glyph.c).eq(MODULO.chars()) {
+			for glyph in glyphs[..first].iter().chain(&glyphs[last + 1..]) {
+				self.sink.seg(glyph.span, id, Part::Extra, "space");
+			}
+			self.whole(&glyphs[first..=last], id, "name");
+			let name = NodeKind::Identifier(MODULO.to_string());
+			items.push(self.sink.node_with(id, name, cover(&glyphs[first..=last])));
+			return;
+		}
 		let mut text = String::new();
 		let mut count = 0;
 		let mut space = false;

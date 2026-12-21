@@ -9,7 +9,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | Construct | Notes |
 |---|---|
 | Numbers | ASCII digits with at most one decimal point, which may come first (`.5`) or last (`3.`), and with commas grouping the digits before the point (`1,000`). |
-| Identifiers | English letters, lower case and capital, and Greek letters, lower case and capital, one letter each; `∞`, `∂`, and `∇`; the currency signs `$`, `¢`, `£`, `¥`, `€`, `₣`, and `₦`; and the function names `arccos arcsin arctan arg cos cosh cot coth csc det exp inf lim ln log max min sec sin sinh sup tan tanh`. |
+| Identifiers | English letters, lower case and capital, and Greek letters, lower case and capital, one letter each; `∞`, `∂`, and `∇`; the currency signs `$`, `¢`, `£`, `¥`, `€`, `₣`, and `₦`; and the function names `arccos arcsin arctan arg cos cosh cot coth csc det exp inf lim ln log max min mod sec sin sinh sup tan tanh`. |
 | Letters in a typeface | English letters in bold, double-struck, script, Fraktur, and sans-serif type, and Greek letters in bold, held as Unicode's mathematical letters (`𝐯`, `ℝ`, `ℒ`, `𝔤`, `𝗁`, `𝛂`). A letter in italic is the plain letter, and one in bold italic the bold one, since letters in mathematics are italic anyway. Numerals in bold, double-struck, and sans-serif type, with their digits as Unicode's mathematical digits (`𝟎`, `𝟙`, `𝟣`) and their decimal point and commas plain; Unicode has no script or Fraktur digits. Not bold script or Fraktur, or monospace. |
 | Shapes | `∠`, `△`, `□`, `○`, `⬠`, `⬡`, `▭`, `▱`, `◊`, `☆`, the filled `▲`, `■`, and `●`, and a circle with a letter or a numeral up to twenty in it (`Ⓐ`, `ⓐ`, `⓪`, `①` to `⑳`). They are identifiers in the tree, whether they name something (`△ABC`) or stand for something left out (`2+□=5`). UEB has no sign for `▭`, `◊`, or `☆`. |
 | Signs of operation | `+`, `−`, `±`, `∓`, `×`, `⋅`, `÷`, `/`, `∪`, `∩`, `∖`, `∧`, `∨`, `∗`, the signs in a circle `⊕ ⊖ ⊗ ⊙`, and the single vertical bar `\|` that means "divides" or "given". |
@@ -72,7 +72,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `“ ” ‘ ’ « »`, `"`, `` ` `` | Quotation marks. A `"` opens or closes by what is before it. |
 | `–`, `—` | Dashes. Outside `\text`, a `–` is reported as `ambiguous`, since it may be a minus sign. Two hyphens are two minus signs. |
 | `( ) [ ]`, `\{ \}`, `\lbrace \rbrace \lbrack \rbrack \lparen \rparen`, `\langle \rangle`, `\lfloor \rfloor`, `\lceil \rceil` | Delimiters, paired into groups. |
-| `\pmod` | A group in parentheses that holds the word "mod" and the argument. Written: `(\text{mod }n)`, which is the same tree. |
+| `\pmod`, `\bmod`, `\mod` | The function name `mod`, which `\pmod` puts in parentheses with its argument. So is text that says only "mod". Written: `\pmod{n}` for `(mod n)`, and `\bmod` elsewhere. |
 | `\|`, `\vert` | A vertical bar. Read from left to right, it closes a pair if one is open directly around it and an operand comes before it, and opens one otherwise. Pairings that could be otherwise are reported as `ambiguous`. A bar after an operand that gets no partner is a single one: see below. |
 | `\mid` | A single vertical bar. |
 | `\lvert`, `\rvert` | A left and a right vertical bar. |

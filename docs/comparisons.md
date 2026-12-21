@@ -62,7 +62,7 @@ Of the other five, one is a sum that begins with `◊`, after which MathCAT writ
 
 ### UEB
 
-Over the 154 examples from the UEB documents that are written exactly, and 561 further expressions (those of the Nemeth comparison), the two programs write the same braille for 552 of 715, and for 146 of the 154 published examples. The 163 differences are these:
+Over the 154 examples from the UEB documents that are written exactly, and 561 further expressions (those of the Nemeth comparison), the two programs write the same braille for 551 of 715, and for 145 of the 154 published examples. The 164 differences are these:
 
 - A degree sign with nothing before it (2), as in `°C`. This library writes the degree sign, as RUEB 3.11.1 does. The MathML has it as a script before the letter, and MathCAT writes a superscript ring.
 - Quotation marks (13). This library writes marks of one cell, as RUEB 7.6.1 does, and of two only where RUEB 7.6.7 and 7.6.8 ask for them. MathCAT writes two. Some of these expressions have an ellipsis or a full stop too.
@@ -76,6 +76,7 @@ Over the 154 examples from the UEB documents that are written exactly, and 561 f
 - `ar` as two letters (1). MathCAT writes a contraction.
 - Capitals with a script on the last (2), as in `CO_3`. This library follows GTM 16.2 and gives each letter its own indicator. MathCAT writes a capitalised word indicator. One of these is a published example, the chemical equation in GTM 1.7.9, which this library writes as the GTM does.
 - Function names (20). This library writes them in full, as the 2025 revision of GTM 1.7 has them. MathCAT 0.7.8 writes the contractions of GTM 9 (2014), such as `s9` for `sin` and `>ctan` for `arctan`.
+- `mod` before a numeral (1), as in `(mod 4)`. This library writes a space between them, as the example in GTM 3.1.1 has. MathCAT writes none.
 - A function name as a superscript (1). This library spells it out in grouping indicators. MathCAT contracts `sin` and uses none.
 - Letters in a typeface (6). This library writes a typeform symbol indicator before each letter, and MathCAT one word indicator before two bold Greek letters. For a script letter MathCAT writes a cell more than the indicator of RUEB 9.2 (`@22`). For double-struck and sans-serif letters this library writes transcriber-defined indicators (RUEB 9.5.1); MathCAT writes the script indicator for the first and nothing for the second.
 - "Such that" (5). This library puts a space on each side of the bar, as GTM 11.5.6 does. MathCAT puts none.
