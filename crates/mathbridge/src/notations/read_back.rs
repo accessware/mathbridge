@@ -38,14 +38,12 @@ pub(crate) fn read_back(
 	if is_too_deep(&read) {
 		return;
 	}
-	let difference = if rendered.notation == Notation::Nemeth {
-		first_difference(&as_printed(tree), &as_printed(&read.tree), rendered, &read)
-	} else {
-		first_difference(tree, &read.tree, rendered, &read)
-	};
-	if let Some((wanted, got)) = difference {
+	let printed = (rendered.notation == Notation::Nemeth).then(|| (as_printed(tree), as_printed(&read.tree)));
+	let (wanted_tree, read_tree) = printed.as_ref().map_or((tree, &read.tree), |(wanted, read)| (wanted, read));
+	if let Some((wanted, got)) = first_difference(wanted_tree, read_tree, rendered, &read) {
 		let node = wanted.as_ref().map_or(tree.id, |w| w.1);
-		diag::push_capped(&mut rendered.diagnostics, read_otherwise(node, wanted.as_ref(), &got));
+		let whole = wholes(wanted_tree, node, rendered, read_tree, &read);
+		diag::push_capped(&mut rendered.diagnostics, read_otherwise(node, wanted.as_ref(), &got, whole));
 	}
 	if notices == Notices::Ignore {
 		return;
@@ -153,7 +151,8 @@ pub(crate) fn read_back_print(
 	}
 	if let Some((wanted, got)) = first_difference(tree, &read.tree, rendered, &read) {
 		let node = wanted.as_ref().map_or(tree.id, |w| w.1);
-		diag::push_capped(&mut rendered.diagnostics, read_otherwise(node, wanted.as_ref(), &got));
+		let whole = wholes(tree, node, rendered, &read.tree, &read);
+		diag::push_capped(&mut rendered.diagnostics, read_otherwise(node, wanted.as_ref(), &got, whole));
 	}
 }
 
@@ -321,21 +320,128 @@ const READ_OTHERWISE: &str = "as written here, this will be read as something el
 /// The start of the same, where something does.
 const READ_AS: &str = "as written here, this will be read as";
 
-/// The report that what was written will be read otherwise, given the first entry of the outline that was wanted that differs, and what was read from there on. It says what will be read and what was meant where both are something a person can name, and only that it will be read otherwise where they are not.
-fn read_otherwise(node: NodeId, wanted: Option<&Entry>, got: &[Entry]) -> Diagnostic {
+/// The report that what was written will be read otherwise, given the first entry of the outline that was wanted that differs, and what was read from there on. It says what will be read and what was meant where both are something a person can name, and only that it will be read otherwise where they are not. Where the entry is of something with parts, such as scripts, `whole` names all of it and all that is read in its place, if they can be named: the first entry of each says too little.
+fn read_otherwise(node: NodeId, wanted: Option<&Entry>, got: &[Entry], whole: Option<(String, String)>) -> Diagnostic {
+	let has_parts = |(head, _): &Entry| {
+		matches!(head.split(' ').next(), Some("scripts" | "modified" | "fraction" | "radical" | "group"))
+	};
+	let whole = whole.filter(|(meant, read)| meant != read);
 	let named = |entry: Option<&Entry>| entry.and_then(|(head, _)| name_of(head));
 	// In place of a word, what reads in its place, which is seldom only its first letter.
 	let in_place = wanted.and_then(|(head, _)| head.strip_prefix("text ")).and_then(|word| in_place_of_word(word, got));
-	match (named(wanted), in_place.or_else(|| named(got.first()))) {
-		(Some(meant), Some(read)) if meant != read => Diagnostic::for_node(
+	let first = match (named(wanted), in_place.or_else(|| named(got.first()))) {
+		(Some(meant), Some(read)) if meant != read => Some((meant, read)),
+		_ => None,
+	};
+	let said = if wanted.is_some_and(has_parts) { whole.or(first) } else { first.or(whole) };
+	match said {
+		Some((meant, read)) => Diagnostic::for_node(
 			DiagnosticCode::ReadOtherwise,
 			node,
 			format!("{READ_AS} {read}, where {meant} was meant"),
 		)
 		.with_alternatives(&[meant.as_str()]),
-		_ => Diagnostic::for_node(DiagnosticCode::ReadOtherwise, node, READ_OTHERWISE)
+		None => Diagnostic::for_node(DiagnosticCode::ReadOtherwise, node, READ_OTHERWISE)
 			.with_alternatives(&["what was meant"]),
 	}
+}
+
+/// What node `id` of `tree` is, and what was read in its place in `read`, which is `parsed` read from `rendered`, in words: all of each, and not only how it begins. `None` if either cannot be named so.
+fn wholes(tree: &Node, id: NodeId, rendered: &Rendered, read: &Node, parsed: &Parsed) -> Option<(String, String)> {
+	let wanted = find(tree, id)?;
+	let stretch = extents(tree, &rendered.segments).into_iter().find(|(node, _)| *node == id)?.1;
+	let read_extents: HashMap<NodeId, Span> = extents(read, &parsed.segments).into_iter().collect();
+	// The outermost of what was read from there, in order. A row is not one thing, and what is in it is taken.
+	let mut found = Vec::new();
+	let mut left = vec![read];
+	while let Some(node) = left.pop() {
+		let Some(&span) = read_extents.get(&node.id) else { continue };
+		if !matches!(node.kind, NodeKind::Row(_)) && stretch.contains_span(span) {
+			found.push((span.start, node));
+		} else if span.intersects(stretch) || matches!(node.kind, NodeKind::Row(_)) {
+			left.extend(node.children().map(|(_, child)| child));
+		}
+	}
+	found.sort_by_key(|(start, _)| *start);
+	let found: Vec<&Node> = found.into_iter().map(|(_, node)| node).collect();
+	Some((described(&[wanted])?, described(&found)?))
+}
+
+/// The node with `id` in `tree`.
+fn find(tree: &Node, id: NodeId) -> Option<&Node> {
+	let mut left = vec![tree];
+	while let Some(node) = left.pop() {
+		if node.id == id {
+			return Some(node);
+		}
+		left.extend(node.children().map(|(_, child)| child));
+	}
+	None
+}
+
+/// `nodes`, one after another, in words: `the letters "of", with a superscript on "f"`. `None` if they are none, too many to say, or something that has no name.
+fn described(nodes: &[&Node]) -> Option<String> {
+	/// The most things that are named in one report.
+	const MOST: usize = 4;
+	let letter = |node: &Node| match &node.kind {
+		NodeKind::Identifier(text) => single_char(text).filter(|c| c.is_alphabetic()),
+		_ => None,
+	};
+	let scripts = |sub: bool, sup: bool| match (sub, sup) {
+		(true, true) => Some("a subscript and a superscript"),
+		(true, false) => Some("a subscript"),
+		(false, true) => Some("a superscript"),
+		(false, false) => None,
+	};
+	let mut parts: Vec<String> = Vec::new();
+	let mut run = String::new();
+	let flush = |run: &mut String, parts: &mut Vec<String>| match run.chars().count() {
+		0 => {}
+		1 => parts.push(format!("the letter \"{}\"", std::mem::take(run))),
+		_ => parts.push(format!("the letters \"{}\"", std::mem::take(run))),
+	};
+	for node in nodes {
+		if let Some(c) = letter(node) {
+			run.push(c);
+			continue;
+		}
+		// A script on the last of some letters is on that one.
+		if let NodeKind::Scripts { base, sub, sup, .. } = &node.kind
+			&& let Some(c) = letter(base)
+			&& !run.is_empty()
+		{
+			run.push(c);
+			let which = scripts(sub.is_some(), sup.is_some())?;
+			parts.push(format!("the letters \"{}\", with {which} on \"{c}\"", std::mem::take(&mut run)));
+			continue;
+		}
+		flush(&mut run, &mut parts);
+		parts.push(match &node.kind {
+			NodeKind::Row(items) => described(&items.iter().collect::<Vec<_>>())?,
+			NodeKind::Text(text) => format!("the word \"{}\"", text.trim()),
+			NodeKind::Number(text) => format!("the number \"{text}\""),
+			NodeKind::Scripts { base, sub, sup, .. } => {
+				format!("{} with {}", described(&[base])?, scripts(sub.is_some(), sup.is_some())?)
+			}
+			NodeKind::Modified { base, under, over, .. } => {
+				let marks = match (under.is_some(), over.is_some()) {
+					(true, true) => "something under and over it",
+					(true, false) => "something under it",
+					(false, true) => "something over it",
+					(false, false) => return None,
+				};
+				format!("{} with {marks}", described(&[base])?)
+			}
+			NodeKind::Fraction { .. } => "a fraction".to_string(),
+			NodeKind::Radical { index: Some(_), .. } => "a root with an index".to_string(),
+			NodeKind::Radical { .. } => "a square root".to_string(),
+			NodeKind::Group { open, close, .. } => format!("the brackets \"{open}{}\"", close.as_deref().unwrap_or("")),
+			NodeKind::Operator(op) if operator_class(op) != OperatorClass::Invisible => name_of(op)?,
+			_ => return None,
+		});
+	}
+	flush(&mut run, &mut parts);
+	(!parts.is_empty() && parts.len() <= MOST).then(|| parts.join(" and "))
 }
 
 /// What was read in place of `word`, where that is letters and words that spell it: `the letters "ab" and the word "cd"`. `None` if it is anything else.
@@ -390,10 +496,11 @@ fn name_of(head: &str) -> Option<String> {
 			let (under, over) = (flag(words.next()), flag(words.next()));
 			let (low, high) =
 				if first == "scripts" { ("subscript", "superscript") } else { ("something under", "something over") };
+			let a = if first == "scripts" { "a " } else { "" };
 			match (under, over) {
-				(true, true) => format!("a {low} and a {high}"),
-				(true, false) => format!("a {low}"),
-				(false, true) => format!("a {high}"),
+				(true, true) => format!("{a}{low} and {a}{high}"),
+				(true, false) => format!("{a}{low}"),
+				(false, true) => format!("{a}{high}"),
 				(false, false) => return None,
 			}
 		}

@@ -4062,3 +4062,25 @@ fn units_under_a_bar() {
 		}
 	}
 }
+
+/// A misreading of something with parts is said of all of it, and of all that is read in its place. It was said of the first thing that differed: `\text{of}^2` "will be read as "o", where a superscript was meant".
+#[test]
+fn a_misreading_is_said_of_the_whole() {
+	for (latex, said) in [
+		(
+			r"\text{of}^2",
+			"will be read as the letters \"of\", with a superscript on \"f\", where the word \"of\" with a superscript was meant",
+		),
+		(
+			r"\text{in}_3",
+			"will be read as the letters \"in\", with a subscript on \"n\", where the word \"in\" with a subscript was meant",
+		),
+		(r"\hat{\text{ab}}", "will be read as the letters \"ab\", where the word \"ab\" was meant"),
+	] {
+		for code in [Nemeth, Ueb] {
+			let t = translate(latex, Latex, code, &Options::default());
+			let found: Vec<&str> = t.diagnostics().map(|d| d.message.as_str()).collect();
+			assert!(found.iter().any(|m| m.ends_with(said)), "{latex} in {code}: {found:?}");
+		}
+	}
+}
