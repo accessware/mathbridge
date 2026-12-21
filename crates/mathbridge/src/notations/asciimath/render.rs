@@ -23,7 +23,7 @@ use crate::{
 	sink::Writer,
 	symbols::{self as sym, OperatorClass, is_function_name, leading_primes, operator_class, prime_count, single_char},
 	tree::{Node, NodeId, NodeKind, Slot},
-	words::printed_spaces,
+	words::{in_one_text, printed_spaces},
 };
 
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
@@ -40,6 +40,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		lone_bar: false,
 		in_braces: false,
 		text_spaces: (false, false),
+		one_text: (false, false),
 		digits_follow: false,
 		spelled_out: HashSet::new(),
 		place: Place::default(),
@@ -96,6 +97,8 @@ struct Renderer {
 	in_braces: bool,
 	/// Whether the item written next is text that needs a space inside its quotation marks, before it and after it.
 	text_spaces: (bool, bool),
+	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
+	one_text: (bool, bool),
 	/// The numeral written next has digits after it that have something over or under them, so that it may be no more than a decimal point.
 	digits_follow: bool,
 	/// Colons to be written in quotation marks.
@@ -378,6 +381,7 @@ impl Renderer {
 			};
 			let prime = matches!(&item.kind, NodeKind::Operator(op) if prime_count(op) > 0);
 			let spaces = printed_spaces(items, i);
+			self.one_text = in_one_text(items, i);
 			let digits_follow = items.get(i + 1).is_some_and(is_modified_numeral);
 			self.differential = i > 0 && is_d(&items[i - 1]) && is_differential(item);
 			if taken || prime {
@@ -407,6 +411,7 @@ impl Renderer {
 		}
 		let place = std::mem::take(&mut self.place);
 		let text_spaces = std::mem::take(&mut self.text_spaces);
+		let one_text = std::mem::take(&mut self.one_text);
 		let digits_follow = std::mem::take(&mut self.digits_follow);
 		let lone_bar = std::mem::take(&mut self.lone_bar);
 		if self.after_period && is_modified_numeral(node) {
@@ -456,7 +461,11 @@ impl Renderer {
 					format!("the multi-letter name {text} is not supported and was left out", text = quote(text)),
 				),
 			},
+			NodeKind::Text(text) if one_text != (false, false) => self.part_of_text(node, text, text_spaces, one_text),
 			NodeKind::Text(text) => self.text(node, text, text_spaces),
+			NodeKind::Operator(op) if op == sym::SLASH && one_text.0 => {
+				self.w.push("/", node.id, Part::Atom, "operator")
+			}
 			NodeKind::Operator(op) => self.operator(node, op, lone_bar),
 			NodeKind::Group { open, body, close } => self.group(node, open, body, close.as_deref(), place, height),
 			NodeKind::Fraction { numerator, denominator, closed } => {
@@ -549,6 +558,27 @@ impl Renderer {
 		self.w.push(text, node, Part::Atom, "quoted sign");
 		self.w.push("\"", node, Part::Extra, "quotation mark");
 		self.wrote_quoted();
+	}
+
+	/// A word that is in one text with what is before it (`goes_on`) or after it (`more`), as those of `"km/h"` are.
+	fn part_of_text(&mut self, node: &Node, text: &str, (before, after): (bool, bool), (goes_on, more): (bool, bool)) {
+		if !goes_on {
+			self.make_room("\"", node.id);
+			self.w.push("\"", node.id, Part::Extra, "text mark");
+		}
+		if before {
+			self.w.push(" ", node.id, Part::Extra, "space");
+		}
+		for (i, c) in text.chars().enumerate() {
+			self.w.push_text_char(i, c, &c.to_string(), node.id);
+		}
+		if after {
+			self.w.push(" ", node.id, Part::Extra, "space");
+		}
+		if !more {
+			self.w.push("\"", node.id, Part::Extra, "text mark");
+			self.wrote_quoted();
+		}
 	}
 
 	/// Text goes in quotation marks, with the spaces that print needs around it.

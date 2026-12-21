@@ -13,9 +13,9 @@ use crate::{
 	map::Part,
 	modified::bars,
 	sink::Writer,
-	symbols::{BAR, BLANK, RATIO, SUCH_THAT, is_dash, is_function_name},
+	symbols::{BAR, BLANK, RATIO, SLASH, SUCH_THAT, is_dash, is_function_name},
 	tree::{Node, NodeId, NodeKind},
-	words::printed_spaces,
+	words::{in_one_text, printed_spaces},
 	xml::{self, escape},
 };
 
@@ -25,6 +25,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		max_height: options.limits.max_tree_height(),
 		in_bars: false,
 		text_spaces: (false, false),
+		one_text: (false, false),
 	};
 	let open = if options.mathml.xmlns { format!("<math xmlns=\"{NAMESPACE}\">") } else { "<math>".to_string() };
 	r.w.push(&open, tree.id, Part::Open, "start tag");
@@ -58,6 +59,8 @@ struct Renderer {
 	in_bars: bool,
 	/// Whether the item written next is text that needs a space before it and after it.
 	text_spaces: (bool, bool),
+	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
+	one_text: (bool, bool),
 }
 
 impl Renderer {
@@ -102,6 +105,8 @@ impl Renderer {
 	fn items(&mut self, items: &[Node], height: usize, in_bars: bool) {
 		let carriers = carriers(items);
 		let mut i = 0;
+		// What has left scripts is an element of its own, and in no text with what comes after it.
+		let mut from = 0;
 		while i < items.len() {
 			// Left scripts are written with what they belong to, the farthest on the outside.
 			let at = carriers.get(i).copied().flatten().filter(|at| height + at - i < self.max_height).unwrap_or(i);
@@ -111,6 +116,11 @@ impl Renderer {
 			}
 			self.in_bars = in_bars;
 			self.text_spaces = printed_spaces(items, at);
+			if lefts.is_empty() {
+				self.one_text = in_one_text(&items[from..], at - from);
+			} else {
+				from = at + 1;
+			}
 			self.node(&items[at], height + lefts.len());
 			for left in lefts.iter().rev() {
 				self.tag("<mprescripts/>", left.id);
@@ -137,6 +147,7 @@ impl Renderer {
 		}
 		let in_bars = std::mem::take(&mut self.in_bars);
 		let text_spaces = std::mem::take(&mut self.text_spaces);
+		let one_text = std::mem::take(&mut self.one_text);
 		match &node.kind {
 			NodeKind::Row(items) => {
 				self.tag("<mrow>", node.id);
@@ -155,8 +166,11 @@ impl Renderer {
 			NodeKind::Identifier(text) => self.token("mi", text, node.id, Part::Atom, "letter"),
 			NodeKind::Text(text) => {
 				// White space at either end of the element is ignored, and a no-break space is not white space to MathML (MathML 3, section 2.1.7). A function name in `<mtext>` is read as one unless it says it is upright words.
-				let tag = if is_function_name(text) { "<mtext mathvariant=\"normal\">" } else { "<mtext>" };
-				self.tag(tag, node.id);
+				let tag =
+					if is_function_name(text) && !one_text.1 { "<mtext mathvariant=\"normal\">" } else { "<mtext>" };
+				if !one_text.0 {
+					self.tag(tag, node.id);
+				}
 				if text_spaces.0 {
 					self.w.push("\u{00A0}", node.id, Part::Extra, "space");
 				}
@@ -167,8 +181,11 @@ impl Renderer {
 				if text_spaces.1 {
 					self.w.push("\u{00A0}", node.id, Part::Extra, "space");
 				}
-				self.tag("</mtext>", node.id);
+				if !one_text.1 {
+					self.tag("</mtext>", node.id);
+				}
 			}
+			NodeKind::Operator(op) if op == SLASH && one_text.0 => self.w.push("/", node.id, Part::Atom, "operator"),
 			// `|` is for pairs: it would be read as one of them.
 			NodeKind::Operator(text) if text == BAR => {
 				self.token("mo", SUCH_THAT, node.id, Part::Atom, "operator");

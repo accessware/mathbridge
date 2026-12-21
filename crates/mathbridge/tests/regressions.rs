@@ -3967,3 +3967,51 @@ fn words_namespace_is_declared_where_it_is_used() {
 	let kept = written("<m:oMath><m:borderBox><m:e><m:r><w:rPr/><m:t>x</m:t></m:r></m:e></m:borderBox></m:oMath>");
 	assert!(kept.contains("<w:rPr") && kept.contains("xmlns:w"), "{kept}");
 }
+
+/// Units with a slash between them are one text in print, as they were typed. Braille writes the slash as a sign between two units, and the tree has it so. Print was once written in three pieces: `\text{km}/\text{h}`.
+#[test]
+fn units_with_a_slash_are_one_text_in_print() {
+	let options = Options::default();
+	let bare = |xml: &str| xml.replace(" xmlns=\"http://www.w3.org/1998/Math/MathML\"", "");
+	for latex in [
+		r"\text{km/h}",
+		r"60\text{ km/h}",
+		r"9.8\text{ joule/sec}",
+		r"\text{km/h/s}+x",
+		r"\text{and/or}",
+		r"x\text{ km/h }y",
+		r"\frac{\text{km/h}}{\text{sec/m}}",
+	] {
+		for notation in [Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath] {
+			let there = translate(latex, Latex, notation, &options);
+			assert!(there.is_clean(), "{latex} in {notation}: {}", there.text());
+			let back = translate(there.text(), notation, Latex, &options);
+			assert_eq!(back.text(), latex, "through {notation}: {}", there.text());
+		}
+		assert_eq!(translate(latex, Latex, Latex, &options).text(), latex);
+		check_everything(latex, Latex, &ascii());
+	}
+	let written = |notation| bare(translate(r"5\text{ km/h}", Latex, notation, &options).text());
+	assert_eq!(written(MathMl), "<math><mn>5</mn><mtext>\u{A0}km/h</mtext></math>");
+	assert_eq!(written(AsciiMath), "5\" km/h\"");
+	assert_eq!(written(Notation::UnicodeMath), "5\" km/h\"");
+	assert_eq!(translate("#5 km_/;h", Nemeth, Latex, &options).text(), r"5\text{ km/h}");
+	// A script on one of them is on that alone, so it is no longer all one text.
+	assert_eq!(translate(r"\text{km/h}^2", Latex, Latex, &options).text(), r"\text{km}/\text{h}^2");
+	// What has left scripts is an element of its own.
+	let left = translate(r"{}_2\text{km/h}", Latex, MathMl, &options);
+	assert!(left.text().ends_with("</mmultiscripts><mo>/</mo><mtext>h</mtext></math>"), "{}", left.text());
+}
+
+/// Each letter of such a text, and the slash, still has its own place in the braille.
+#[test]
+fn positions_in_units_with_a_slash() {
+	let t = translate(r"\text{km/h}", Latex, Nemeth, &ascii());
+	assert_eq!(t.text(), "km_/;h");
+	let back = translate("km_/;h", Nemeth, Latex, &ascii());
+	assert_eq!(back.text(), r"\text{km/h}");
+	for (braille, latex) in [(1, 7), (4, 9)] {
+		assert_eq!(back.to_target(braille, Affinity::Before).unwrap().offset, latex, "{braille}");
+		assert_eq!(t.to_target(latex, Affinity::Before).unwrap().offset, braille, "{latex}");
+	}
+}

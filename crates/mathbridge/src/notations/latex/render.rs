@@ -21,7 +21,7 @@ use crate::{
 		prime_count, single_char, without_negation,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
-	words::printed_spaces,
+	words::{in_one_text, printed_spaces},
 };
 
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
@@ -33,6 +33,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		after_mark: None,
 		in_braces: false,
 		text_spaces: (false, false),
+		one_text: (false, false),
 		digits_follow: false,
 		spelled_out: HashSet::new(),
 		place: Place::default(),
@@ -61,6 +62,8 @@ struct Renderer {
 	in_braces: bool,
 	/// Whether the item written next is text that needs a space inside its braces, before it and after it.
 	text_spaces: (bool, bool),
+	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
+	one_text: (bool, bool),
 	/// The numeral written next has digits after it that have something over or under them, so that it may be no more than a decimal point.
 	digits_follow: bool,
 	/// Colons to be written as `\colon`.
@@ -203,6 +206,7 @@ impl Renderer {
 		for (i, item) in items.iter().enumerate() {
 			self.place = place;
 			self.text_spaces = printed_spaces(items, i);
+			self.one_text = in_one_text(items, i);
 			self.digits_follow = items.get(i + 1).is_some_and(is_modified_numeral);
 			self.node(item, height);
 			place.pass(item);
@@ -218,6 +222,7 @@ impl Renderer {
 		}
 		let place = std::mem::take(&mut self.place);
 		let text_spaces = std::mem::take(&mut self.text_spaces);
+		let one_text = std::mem::take(&mut self.one_text);
 		let digits_follow = std::mem::take(&mut self.digits_follow);
 		if self.after_mark == Some('.') && is_modified_numeral(node) {
 			// Not a decimal point.
@@ -317,7 +322,10 @@ impl Renderer {
 					format!("the multi-letter name {text} is not supported and was left out", text = quote(text)),
 				),
 			},
-			NodeKind::Text(text) => self.text(node, text, text_spaces),
+			NodeKind::Text(text) => self.text(node, text, text_spaces, one_text),
+			NodeKind::Operator(op) if op == sym::SLASH && one_text.0 => {
+				self.w.push("/", node.id, Part::Atom, "operator")
+			}
 			NodeKind::Operator(op) => self.operator(node, op),
 			NodeKind::Group { open, body, close } => {
 				// `|` serves if it will be read as it is meant: see `bars`. Otherwise `\lvert` and `\rvert` say which way it faces.
@@ -632,7 +640,7 @@ impl Renderer {
 	}
 
 	/// Text goes in `\text`, with the spaces that print needs around it.
-	fn text(&mut self, node: &Node, text: &str, (before, after): (bool, bool)) {
+	fn text(&mut self, node: &Node, text: &str, (before, after): (bool, bool), (goes_on, more): (bool, bool)) {
 		if text.contains(['\\', '^', '~']) {
 			self.problem(
 				node,
@@ -640,8 +648,10 @@ impl Renderer {
 			);
 			return;
 		}
-		self.put("\\text", node.id, Part::Extra, "text command");
-		self.put("{", node.id, Part::Extra, "left brace");
+		if !goes_on {
+			self.put("\\text", node.id, Part::Extra, "text command");
+			self.put("{", node.id, Part::Extra, "left brace");
+		}
 		if before {
 			self.w.push(" ", node.id, Part::Extra, "space");
 		}
@@ -656,7 +666,9 @@ impl Renderer {
 		if after {
 			self.w.push(" ", node.id, Part::Extra, "space");
 		}
-		self.put("}", node.id, Part::Extra, "right brace");
+		if !more {
+			self.put("}", node.id, Part::Extra, "right brace");
+		}
 	}
 
 	fn operator(&mut self, node: &Node, op: &str) {

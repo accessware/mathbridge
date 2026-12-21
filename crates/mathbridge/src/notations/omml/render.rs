@@ -15,10 +15,10 @@ use crate::{
 	sink::Writer,
 	symbols::{
 		ARC, ARC_UP, BAR, BLANK, BRACE_OVER, BRACE_UNDER, BRACKET_OVER, BRACKET_UNDER, COMMA, OperatorClass, PERIOD,
-		RATIO, SUCH_THAT, is_arrow, is_dash, is_function_name, is_integral, is_large_operator, operator_class,
+		RATIO, SLASH, SUCH_THAT, is_arrow, is_dash, is_function_name, is_integral, is_large_operator, operator_class,
 	},
 	tree::{Node, NodeId, NodeKind},
-	words::printed_spaces,
+	words::{in_one_text, printed_spaces},
 	xml::{self, escape},
 };
 
@@ -32,6 +32,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		run: None,
 		last: Last::Nothing,
 		text_spaces: (false, false),
+		one_text: (false, false),
 		nested: 0,
 	};
 	let mut open = "<m:oMath".to_string();
@@ -120,6 +121,8 @@ struct Renderer {
 	last: Last,
 	/// Whether the item written next is text that needs a space before it and after it.
 	text_spaces: (bool, bool),
+	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
+	one_text: (bool, bool),
 	/// How many arguments of sums and functions this is inside.
 	nested: usize,
 }
@@ -195,6 +198,8 @@ impl Renderer {
 	fn items(&mut self, items: &[Node], height: usize) {
 		let carriers = carriers(items);
 		let mut i = 0;
+		// What has left scripts, or is applied to what follows, is an element of its own, and in no text with what comes after it.
+		let mut from = 0;
 		while i < items.len() {
 			// Left scripts are written around what they belong to, the farthest on the outside.
 			let at = carriers.get(i).copied().flatten().filter(|at| height + at - i < self.max_height).unwrap_or(i);
@@ -213,6 +218,11 @@ impl Renderer {
 			}
 			self.text_spaces = printed_spaces(items, at);
 			let end = if lefts.is_empty() { self.argument_end(items, at, &carriers) } else { at + 1 };
+			if lefts.is_empty() && end == at + 1 {
+				self.one_text = in_one_text(&items[from..], at - from);
+			} else {
+				from = end;
+			}
 			if end > at + 1 {
 				self.applied(&items[at], &items[at + 1..end], height);
 			} else {
@@ -328,6 +338,7 @@ impl Renderer {
 			return;
 		}
 		let text_spaces = std::mem::take(&mut self.text_spaces);
+		let one_text = std::mem::take(&mut self.one_text);
 		let id = node.id;
 		match &node.kind {
 			NodeKind::Row(items) => self.items(items, height + 1),
@@ -352,7 +363,10 @@ impl Renderer {
 					self.last = Last::Other;
 				}
 			}
-			NodeKind::Text(text) => self.words(text, id, text_spaces),
+			NodeKind::Text(text) => self.words(text, id, text_spaces, one_text),
+			NodeKind::Operator(op) if op == SLASH && one_text.0 => {
+				self.text(Style::Normal, op, id, Part::Atom, "operator");
+			}
 			NodeKind::Operator(text) => self.operator(text, id),
 			NodeKind::Group { open, body, close } => {
 				let mut head = "<m:d>".to_string();
@@ -466,8 +480,8 @@ impl Renderer {
 		self.last = Last::Number;
 	}
 
-	fn words(&mut self, text: &str, id: NodeId, spaces: (bool, bool)) {
-		if self.last == Last::Words {
+	fn words(&mut self, text: &str, id: NodeId, spaces: (bool, bool), one_text: (bool, bool)) {
+		if self.last == Last::Words && !one_text.0 {
 			self.space(id);
 		}
 		self.begin_run(Style::Normal, id);

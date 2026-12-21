@@ -3,7 +3,8 @@
 //! In print a typeface shows that `ft` is feet and not f times t. Braille has the same cells for both, so a reader goes by what is around them and by whether they spell something. The two lists here serve the second. They were drawn up for this crate from the words in the code book's examples, units of measurement, and words that are common in mathematics. They are not part of any braille code, and a reading that rests on them alone is reported as ambiguous.
 
 use crate::{
-	symbols::{FUNCTION_NAMES, MODULO, OperatorClass, canonical_operator, operator_class},
+	characters::script_char,
+	symbols::{FUNCTION_NAMES, MODULO, OperatorClass, SLASH, canonical_operator, operator_class},
 	tree::{Node, NodeKind},
 };
 
@@ -524,6 +525,28 @@ pub(crate) fn is_joined(before: &Node, after: &Node) -> bool {
 		}
 		_ => false,
 	}
+}
+
+/// Whether `items[i]` is in one text in print with the item before it, and with the one after it.
+///
+/// The slash in `km/h` is an item of its own in the tree, as braille writes it (see `sink/texts.rs`). Print has the whole in one text, `\text{km/h}`, and that is read as the same items again.
+pub(crate) fn in_one_text(items: &[Node], i: usize) -> (bool, bool) {
+	let word = |at: Option<usize>| {
+		at.and_then(|at| items.get(at)).is_some_and(|item| {
+			matches!(&item.kind, NodeKind::Text(text) if text.chars().all(|c| c.is_alphabetic() && script_char(c).is_none()))
+		})
+	};
+	let slash = |at: Option<usize>| {
+		at.and_then(|at| items.get(at)).is_some_and(|item| matches!(&item.kind, NodeKind::Operator(op) if op == SLASH))
+	};
+	if slash(Some(i)) {
+		let between = word(i.checked_sub(1)) && word(Some(i + 1));
+		return (between, between);
+	}
+	if !word(Some(i)) {
+		return (false, false);
+	}
+	(slash(i.checked_sub(1)) && word(i.checked_sub(2)), slash(Some(i + 1)) && word(Some(i + 2)))
 }
 
 /// Whether print needs a space before and after `items[i]`, if it is text. Signs make their own space, and an operand does not.

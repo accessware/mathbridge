@@ -17,7 +17,7 @@ use crate::{
 		operator_class, prime_count, single_char, takes_limits,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
-	words::printed_spaces,
+	words::{in_one_text, printed_spaces},
 };
 
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
@@ -27,6 +27,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		after_function: false,
 		after_script: false,
 		text_spaces: (false, false),
+		one_text: (false, false),
 		close_unclosed: options.unicodemath.unclosed == Unclosed::Close,
 		owed: Vec::new(),
 		max_height: options.limits.max_tree_height(),
@@ -46,6 +47,8 @@ struct Renderer {
 	after_script: bool,
 	/// Whether the item written next is text that needs a space inside its quotation marks, before it and after it.
 	text_spaces: (bool, bool),
+	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
+	one_text: (bool, bool),
 	close_unclosed: bool,
 	/// The right brackets left out so far, because the tree says that what they close is open. If anything is written after all, they are written before it.
 	owed: Vec<(NodeId, Part)>,
@@ -341,6 +344,7 @@ impl Renderer {
 	fn row(&mut self, items: &[Node], height: usize) {
 		for (i, item) in items.iter().enumerate() {
 			self.text_spaces = printed_spaces(items, i);
+			self.one_text = in_one_text(items, i);
 			let scripts_on_nothing = matches!(&item.kind, NodeKind::Scripts { base, .. } if base.is_empty_row());
 			let fraction = matches!(item.kind, NodeKind::Fraction { .. } | NodeKind::Stack { .. });
 			// A fraction line or a script would take what is before it. And scripts right after a sign are on the sign.
@@ -394,6 +398,7 @@ impl Renderer {
 			return;
 		}
 		let text_spaces = std::mem::take(&mut self.text_spaces);
+		let one_text = std::mem::take(&mut self.one_text);
 		match &node.kind {
 			NodeKind::Row(_) => self.items(node, height),
 			NodeKind::Number(text) => {
@@ -424,7 +429,10 @@ impl Renderer {
 					}
 				}
 			},
-			NodeKind::Text(text) => self.text(node, text, text_spaces),
+			NodeKind::Text(text) => self.text(node, text, text_spaces, one_text),
+			NodeKind::Operator(op) if op == sym::SLASH && one_text.0 => {
+				self.w.push("/", node.id, Part::Atom, "operator")
+			}
 			NodeKind::Operator(op) => self.operator(node, op),
 			NodeKind::Group { open, body, close } => {
 				// Bars around what does not end an operand, such as a function name, would not be paired; `├` and `┤` say which is which.
@@ -748,8 +756,10 @@ impl Renderer {
 	}
 
 	/// Text goes in quotation marks, with the spaces that print needs around it.
-	fn text(&mut self, node: &Node, text: &str, (before, after): (bool, bool)) {
-		self.put("\"", node.id, Part::Extra, "quotation mark");
+	fn text(&mut self, node: &Node, text: &str, (before, after): (bool, bool), (goes_on, more): (bool, bool)) {
+		if !goes_on {
+			self.put("\"", node.id, Part::Extra, "quotation mark");
+		}
 		if before {
 			self.w.push(" ", node.id, Part::Extra, "space");
 		}
@@ -761,7 +771,9 @@ impl Renderer {
 		if after {
 			self.w.push(" ", node.id, Part::Extra, "space");
 		}
-		self.w.push("\"", node.id, Part::Extra, "quotation mark");
+		if !more {
+			self.w.push("\"", node.id, Part::Extra, "quotation mark");
+		}
 		self.reach = false;
 	}
 
