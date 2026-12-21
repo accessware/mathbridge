@@ -11,21 +11,20 @@ use crate::{
 	symbols::{self as sym, OperatorClass, operator_class},
 	tree::{Node, NodeKind},
 	ueb::symbols::{self as ueb, BRACKETS, PUNCTUATION, sign_for},
-	words::{ends_in_text, is_abbreviation, is_text},
+	words::{ends_in_text, is_abbreviation, is_text, not_written, numeral_length},
 };
 
 impl Linearizer {
 	pub(super) fn text(&mut self, node: &Node, text: &str) {
-		let allowed = |c: char| c.is_ascii_alphabetic() || " .-',;:?()[]".contains(c);
-		let other = text.chars().find(|&c| !allowed(c));
-		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphabetic()) {
+		let other = not_written(text, true);
+		if other.is_some() || !text.contains(|c: char| c.is_ascii_alphanumeric()) {
 			let what = other.map_or_else(|| "no letters".to_string(), |c| format!("{c:?}"));
 			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
 			return;
 		}
 		let joined = std::mem::take(&mut self.joined);
 		if !joined
-			&& text.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '(' | '['))
+			&& text.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '(' | '['))
 			&& self.last().is_some_and(Kind::is_operand)
 		{
 			// `Δspeed` has no space in GTM 1.7.9.
@@ -42,6 +41,13 @@ impl Linearizer {
 			let c = chars[i];
 			let part = Part::Char(i as u32);
 			if let Some(end) = self.contracted(node, &chars, i) {
+				i = end;
+				continue;
+			}
+			if c.is_ascii_digit() {
+				let end = i + numeral_length(|k| chars.get(i + k).copied());
+				let numeral: String = chars[i..end].iter().collect();
+				self.digits(node, &numeral, i, true);
 				i = end;
 				continue;
 			}
@@ -91,7 +97,13 @@ impl Linearizer {
 				self.tokens.as_slice(),
 				[.., Token { kind: Kind::Digit, .. }, Token { kind: Kind::Hyphen, .. }]
 			);
-		if (joined(before) && !after_numeral) || joined(chars.get(end)) || !word.bytes().all(|b| b.is_ascii_lowercase())
+		// RUEB 6.5.3: no contraction comes after a digit in its word. One before a digit would not be read back.
+		let digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
+		if digit(before)
+			|| digit(chars.get(end))
+			|| (joined(before) && !after_numeral)
+			|| joined(chars.get(end))
+			|| !word.bytes().all(|b| b.is_ascii_lowercase())
 		{
 			return None;
 		}

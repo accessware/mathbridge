@@ -442,6 +442,59 @@ pub(crate) fn is_ordinal_ending(numeral: &str, word: &str) -> bool {
 	word == ending
 }
 
+/// Whether `letters` straight after a numeral are a unit or an abbreviation, as in `20yr` and `5m`, and not a letter that is one word with it, as in `4B` and `1990s`, or something like the ending of an ordinal.
+pub(crate) fn is_unit_of_numeral(letters: &str) -> bool {
+	let ending = ["st", "nd", "rd", "th"].iter().any(|ending| letters.eq_ignore_ascii_case(ending));
+	letters.bytes().all(|b| b.is_ascii_alphabetic())
+		&& ((letters.len() > 1 && !ending) || matches!(letters, "m" | "g" | "h" | "L"))
+}
+
+/// How many characters the numeral is that something begins with: digits, with commas before each group of three and a decimal point between digits. `char_at` gives the characters of it.
+pub(crate) fn numeral_length(char_at: impl Fn(usize) -> Option<char>) -> usize {
+	let digits = |from: usize| (from..).take_while(|&i| char_at(i).is_some_and(|c| c.is_ascii_digit())).count();
+	let mut len = digits(0);
+	if (1..=3).contains(&len) {
+		while char_at(len) == Some(',') && digits(len + 1) == 3 {
+			len += 4;
+		}
+	}
+	if char_at(len) == Some('.') && digits(len + 1) > 0 {
+		len += 1 + digits(len + 1);
+	}
+	len
+}
+
+/// The first character of `text` that the braille of a text is not written with, if there is one: anything but letters, digits, spaces, `. - ' , ; : ?`, and round and square brackets. A sign before a digit, as in `-5` and `.5`, may be a minus sign or a decimal point, and is one too. So is a mark inside a word, as in `a,b`, without `inner_marks`.
+pub(crate) fn not_written(text: &str, inner_marks: bool) -> Option<char> {
+	let mut before = ' ';
+	let mut in_numeral = 0;
+	for (i, c) in text.char_indices() {
+		let mut rest = text[i + c.len_utf8()..].chars();
+		let next = rest.next().unwrap_or(' ');
+		if in_numeral > 0 {
+			in_numeral -= 1;
+		} else if c.is_ascii_digit() {
+			let bytes = &text.as_bytes()[i..];
+			in_numeral = numeral_length(|k| bytes.get(k).map(|&b| char::from(b))) - 1;
+		} else {
+			let written = match c {
+				'.' => !next.is_ascii_digit(),
+				'-' => before.is_ascii_alphanumeric() || !next.is_ascii_digit(),
+				',' | ';' | ':' | '?' => {
+					inner_marks || matches!(next, ' ' | ',' | ';' | ':' | '?' | '(' | ')' | '[' | ']')
+				}
+				' ' | '\'' | '(' | ')' | '[' | ']' => true,
+				_ => c.is_ascii_alphabetic(),
+			};
+			if !written {
+				return Some(c);
+			}
+		}
+		before = c;
+	}
+	None
+}
+
 /// Whether nothing comes between `before` and `after`, one of which is a numeral and the other a text, because they are one word: `1st`, `3-day`, and `type-2`.
 pub(crate) fn is_joined(before: &Node, after: &Node) -> bool {
 	match (&before.kind, &after.kind) {

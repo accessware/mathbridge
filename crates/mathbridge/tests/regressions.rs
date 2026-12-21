@@ -1166,7 +1166,7 @@ fn words_in_print_and_braille() {
 #[test]
 fn words_that_cannot_be_written() {
 	let options = ascii();
-	for (latex, to) in [(r"\text{x2}", Notation::Nemeth), (r"\text{x2}", Notation::Ueb)] {
+	for (latex, to) in [(r"\text{x@y}", Notation::Nemeth), (r"\text{x@y}", Notation::Ueb)] {
 		let t = translate(latex, Notation::Latex, to, &options);
 		assert!(t.rendered().diagnostics.iter().any(|d| d.class() == DiagnosticClass::Unsupported), "{latex}");
 	}
@@ -3497,7 +3497,20 @@ fn numerals_in_a_text() {
 	// Print keeps the space after the mark.
 	assert_eq!(translate(r"\text{Part 7: measure}", Latex, AsciiMath, &options).text(), "\"Part \"7\":\"\" measure\"");
 	// What would run together with a numeral beside it, and digits in a word, are kept as they are.
-	for text in ["4rd", "x5", "5-", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "2 (3)", "(4 of 6", "the °C"] {
+	for text in [
+		"4rd",
+		"version5",
+		"A4 B5",
+		"log2",
+		"5-",
+		"2nd-hand",
+		"2 3",
+		"6: 7",
+		"5 - 9 weeks",
+		"2 (3)",
+		"(4 of 6",
+		"the °C",
+	] {
 		let input = format!(r"\text{{{text}}}");
 		let parsed = parse(&input, Latex, &options);
 		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
@@ -3683,4 +3696,59 @@ fn brackets_that_stay_in_a_text() {
 	for latex in [r"\text{so ,(a}", r"\text{so .(a}", r"\text{,(so,;)., -(b)' ?[}", r"\text{(.a) ((}"] {
 		check_everything(latex, Latex, &ascii());
 	}
+}
+
+/// Letters and digits side by side, as in `\text{x7}` and `\text{35yr}`, were left out of the braille with all of the text. A short name is letters and numerals (Nemeth Rule 24.1.b), and letters after a numeral are its unit, which has a space before it in Nemeth (Example 10-39).
+#[test]
+fn letters_and_digits_side_by_side() {
+	for (text, latex, nemeth, ueb) in [
+		("key x7", r"\text{key }x7", "key x\"7", "key x#g"),
+		("N2O and B6.", r"N2O\text{ and }B6{.}", ",n\"2,o and ,b\"6_4", ",n#b,o & ,b#f4"),
+		("7x9 grid", r"7x9\text{ grid}", "#7x\"9 grid", "#gx#i grid"),
+		("the 1870s", r"\text{the }1870s", "the #1870s", "! #ahgjs"),
+		("35yr", r"35\text{ yr}", "#35 yr", "#ce ;yr"),
+		("at 45km/h", r"\text{at }45\text{ km}/\text{h}", "at #45 km_/;h", "at #de km_/h"),
+		("7m²", r"7\text{ m}^2", "#7 ;m^2", "#g m;9#b"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &ascii());
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			check_everything(&input, notation, &ascii());
+		}
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
+	}
+}
+
+/// A text with a numeral in it that would run into something, or be something else, outside of the text is kept as it is, and is written in braille all the same, with its spaces.
+#[test]
+fn numerals_that_stay_in_a_text() {
+	for (latex, nemeth, ueb) in [
+		(r"\text{version5}", "version\"5", ";;version#e"),
+		(r"\text{A4 B5}", ",a\"4 ,b\"5", ",a#d ,b#e"),
+		(r"\text{Part 7 }x", ",part #7 ;x", ";;,part #g ;x"),
+		(r"x\text{ (6 cm)}", ";x (6 cm)", ";x \"<#f cm\">"),
+		(r"x\text{ (6cm)}", ";x (6 cm)", ";x \"<#f;cm\">"),
+		(r"\text{7 (8)}", "#7 (8)", "#g \"<#h\">"),
+		(r"\text{7 8}", "#7 #8", "#g #h"),
+		(r"\text{pages 1,400-}", "pages #1,400-", "pages #a1djj-"),
+	] {
+		assert_eq!(translate(latex, Latex, Latex, &ascii()).text(), latex);
+		assert_eq!(translate(latex, Latex, Nemeth, &ascii()).text(), nemeth, "{latex}");
+		assert_eq!(translate(latex, Latex, Ueb, &ascii()).text(), ueb, "{latex}");
+		check_everything(latex, Latex, &ascii());
+	}
+	// What may be a minus sign is still reported.
+	let latex = r"\text{at -7 or so}";
+	for notation in [Nemeth, Ueb] {
+		assert_eq!(translate(latex, Latex, notation, &ascii()).text(), "");
+	}
+	check_everything(latex, Latex, &ascii());
 }

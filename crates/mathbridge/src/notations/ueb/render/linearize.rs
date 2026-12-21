@@ -194,7 +194,7 @@ impl Linearizer {
 			NodeKind::Number(text) if let Some((face, plain)) = faces::split_number(text) => {
 				self.styled_number(node, face, &plain);
 			}
-			NodeKind::Number(text) if digits_follow && is_numeral_start(text) => self.digits(node, text, true),
+			NodeKind::Number(text) if digits_follow && is_numeral_start(text) => self.digits(node, text, 0, true),
 			NodeKind::Number(text) => self.number(node, text, true),
 			NodeKind::Identifier(text) => self.identifier(node, text),
 			NodeKind::Text(text) => self.text(node, text),
@@ -285,7 +285,7 @@ impl Linearizer {
 			self.unsupported(node, format!("the numeral {text:?} cannot be written in UEB by this crate"));
 			return;
 		}
-		self.digits(node, text, indicator);
+		self.digits(node, text, 0, indicator);
 	}
 
 	/// A numeral in a typeface, whose indicator goes before the numeric indicator (GTM 2.7). A symbol indicator covers one digit (RUEB 9.2.1); for more, the word indicator covers the rest of the symbols-sequence, and the terminator ends it if something else follows.
@@ -296,7 +296,7 @@ impl Linearizer {
 		}
 		if plain.chars().count() == 1 {
 			let at = self.tokens.len();
-			self.digits(node, plain, true);
+			self.digits(node, plain, 0, true);
 			if let Some(indicator) = self.tokens[at..].iter_mut().find(|t| t.kind == Kind::NumericIndicator) {
 				indicator.face = Some(face);
 			}
@@ -304,13 +304,13 @@ impl Linearizer {
 		}
 		let (word, terminator) = ueb::typeform_word(face);
 		self.push(Kind::TypeformWord, word, node.id, Part::Extra, "typeform word indicator");
-		self.digits(node, plain, true);
+		self.digits(node, plain, 0, true);
 		let (kind, label) = (Kind::TypeformEnd, "typeform terminator");
 		self.tokens.push(Token { kind, cells: terminator, node: node.id, part: Part::Extra, label, face: None });
 	}
 
-	/// Writes a numeral, or the beginning of one.
-	fn digits(&mut self, node: &Node, text: &str, indicator: bool) {
+	/// Writes a numeral, or the beginning of one, which is at `at` in what the node holds.
+	pub(super) fn digits(&mut self, node: &Node, text: &str, at: usize, indicator: bool) {
 		if indicator {
 			let label = "numeric indicator";
 			self.push(Kind::NumericIndicator, vec![ueb::NUMERIC], node.id, Part::Extra, label);
@@ -321,7 +321,7 @@ impl Linearizer {
 				b',' => (ueb::COMMA, "comma in a numeral"),
 				digit => (ueb::digit_cell(digit), "digit"),
 			};
-			self.push(Kind::Digit, vec![cell], node.id, Part::Char(i as u32), label);
+			self.push(Kind::Digit, vec![cell], node.id, Part::Char((at + i) as u32), label);
 		}
 	}
 

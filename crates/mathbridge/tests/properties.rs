@@ -177,6 +177,11 @@ const LATEX_PIECES: &[&str] = &[
 	r"\text{ or)}",
 	r"\text{] so}",
 	r"\text{ (mod 7)}",
+	r"\text{ x2 B12, 20yr}",
+	r"\text{version2 (5m²) .5 7-}",
+	r"\text{4B}",
+	r"\text{ 60km/h 4x4a3}",
+	r"\text{ 2 3,(1,500a),6b}",
 	r"\text{ (if so,) a) word(s)}",
 	r"\text{pages 10-20, 80\%-½}",
 ];
@@ -321,6 +326,8 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"\"(if \"",
 	"\" or)\"",
 	"\" (so) word(s)\"",
+	"\" x2 (20yr) 7\"",
+	"\"version2, 5m 2,b3\"",
 	"\"pages 10-20, $5-½\"",
 	"\"H₂O\"",
 ];

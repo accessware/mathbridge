@@ -549,6 +549,9 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 					e.write(&[nem::DOT5], t.node, Part::Extra, "multipurpose indicator");
 				} else if e.level == BASELINE
 					&& matches!(e.adjacent, Some(Kind::Letter { .. } | Kind::NumericSubscript | Kind::Prime))
+					|| e.level == BASELINE
+						&& e.adjacent.is_some_and(|kind| matches!(kind, Kind::Word { .. }))
+						&& !after_hyphen(&tokens[..i])
 				{
 					// Rule 24.1.b: a numeral after a letter would otherwise read as its subscript. Rule 24.1.c: likewise after a numeric subscript. After a primed letter a numeral is also its subscript (Example 14-39); the book shows no numeral after a prime that is not, and this does the same as after a letter.
 					e.write(&[nem::DOT5], t.node, Part::Extra, "multipurpose indicator");
@@ -600,13 +603,15 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 		}
 
 		if matches!(t.kind, Kind::Number | Kind::NumericSubscript) {
+			// The numerals in a text begin where they are in it.
+			let start = if let Part::Char(at) = t.part { at as usize } else { 0 };
 			for (k, cell) in t.cells.iter().enumerate() {
 				let label = match *cell {
 					nem::DOTS46 => "decimal point",
 					nem::DOT6 => "comma",
 					_ => t.label,
 				};
-				e.write(&[*cell], t.node, Part::Char(k as u32), label);
+				e.write(&[*cell], t.node, Part::Char((start + k) as u32), label);
 			}
 		} else if let (Kind::Word { .. }, Part::Char(mut at)) = (t.kind, t.part) {
 			for cell in &t.cells {
@@ -639,6 +644,12 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 	}
 	e.flush_pending();
 	e.w
+}
+
+/// Whether the last sign in `tokens` ends in a hyphen.
+fn after_hyphen(tokens: &[Token]) -> bool {
+	let last = tokens.iter().rev().find(|t| !t.kind.is_place());
+	last.is_some_and(|last| last.cells.last() == Some(&Cell::ascii(b'-')))
 }
 
 /// True for a word of more than one letter with a hyphen at the end.

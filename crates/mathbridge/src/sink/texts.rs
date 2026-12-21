@@ -1,8 +1,8 @@
 //! Notation inside a text: units such as `m/s`, `kg·m`, and `m²`, chemical formulas such as `H₂O`, and numerals such as the one in `for 2 days`.
 //!
-//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{10-20}` is `10\text{-}20`, `\text{m²}` is `\text{m}^2`, `\text{H₂O}` is `\mathrm{H_2O}`, `\text{20°}` is `20^\circ`, and `\text{(so)}` is `(\text{so})`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
+//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{10-20}` is `10\text{-}20`, `\text{x2}` is `\mathrm{x2}`, `\text{20yr}` is `20\text{ yr}`, `\text{m²}` is `\text{m}^2`, `\text{H₂O}` is `\mathrm{H_2O}`, `\text{20°}` is `20^\circ`, and `\text{(so)}` is `(\text{so})`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
 //!
-//! What would not look the same in print is left as it is: letters and digits side by side, as in `x2`, two numerals side by side, a numeral next to something outside of the text that it would run into, and brackets after an operand, as in `x\text{ (if so)}`, which would be what is multiplied or what a function applies to. So is a slash in prose, as in `\text{if a/b then}`.
+//! What would not look the same in print is left as it is: longer words with a digit in them, such as `version2`, two numerals side by side, a numeral next to something outside of the text that it would run into, and brackets after an operand, as in `x\text{ (if so)}`, which would be what is multiplied or what a function applies to. So is a slash in prose, as in `\text{if a/b then}`.
 
 use std::collections::HashMap;
 
@@ -10,10 +10,10 @@ use super::Sink;
 use crate::{
 	characters::{fraction_char, script_char, script_run},
 	map::Part,
-	symbols::{HYPHEN, MODULO, SLASH, canonical_operator, is_sign_identifier},
+	symbols::{HYPHEN, MODULO, SLASH, canonical_operator, is_function_name, is_sign_identifier},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
-	words::is_ordinal_ending,
+	words::{self, is_ordinal_ending, is_unit_of_numeral},
 };
 
 /// `°` DEGREE SIGN.
@@ -422,7 +422,9 @@ fn is_divided(node: &Node) -> bool {
 /// Whether a numeral that `pieces` begin or end with would run into what is `before` or `after` the text, which the spaces of the text keep apart from it in print: `\text{Step 1 }x` is not `1x`.
 fn runs_into(pieces: &[Piece], before: Option<Side>, after: Option<Side>) -> bool {
 	let runs = pieces.first().is_some_and(|first| match first.kind {
-		Kind::Words | Kind::Letter | Kind::Hyphen | Kind::Mod | Kind::Close => false,
+		Kind::Words | Kind::Hyphen | Kind::Mod | Kind::Close => false,
+		// `2\text{H₂O}` is two of them.
+		Kind::Letter => before == Some(Side::Operand) && !pieces.iter().any(Piece::is_scripted),
 		// `x\text{ (if positive)}` is not `x(\text{if positive})`, which is a product or what a function applies to.
 		Kind::Open => before == Some(Side::Operand) && pieces.get(1).is_none_or(|next| next.kind != Kind::Mod),
 		_ => matches!(before, Some(Side::Operand | Side::Point)),
@@ -493,15 +495,24 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 		let after_numeral = pieces.last().is_some_and(Piece::is_numeric);
 		// A slash in prose is only between units after a numeral, as in `at 60 km/h`.
 		let slash = is_one_word || after_numeral;
-		let parts = numeral_in(word).or_else(|| compound_in(word)).or_else(|| units_in(word, slash)).or_else(|| {
-			// A mark of punctuation after a unit, which it is not a part of.
-			let (last, unit) = word.split_last()?;
-			let mut parts = units_in(unit, slash).filter(|_| is_punctuation(*last))?;
-			parts.push(Piece::new(Kind::Sign, unit.len(), word.len()));
-			Some(parts)
-		});
+		let parts = numeral_in(word)
+			.or_else(|| compound_in(word))
+			.or_else(|| mixed_in(word))
+			.or_else(|| units_in(word, slash))
+			.or_else(|| {
+				// A mark of punctuation after a unit, which it is not a part of.
+				let (last, unit) = word.split_last()?;
+				let mut parts = units_in(unit, slash).filter(|_| is_punctuation(*last))?;
+				parts.push(Piece::new(Kind::Sign, unit.len(), word.len()));
+				Some(parts)
+			});
 		if parts.is_none() && !word.is_empty() && !word.iter().any(|c| c.is_alphanumeric()) {
 			// A sign among words, as in `2 - 3 days`. What it is there is not known.
+			return None;
+		}
+		// `A4 B5` is not `A4B5`.
+		let runs_on = |parts: &[Piece]| parts[0].kind == Kind::Letter && !parts.iter().any(Piece::is_scripted);
+		if parts.as_deref().is_some_and(runs_on) && pieces.last().is_some_and(|last| last.side() == Side::Operand) {
 			return None;
 		}
 		found |= parts.is_some();
@@ -581,7 +592,7 @@ fn is_punctuation(c: char) -> bool {
 	matches!(c, ',' | ';' | ':' | '.' | '?')
 }
 
-/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, `20°`, `20°C`, and `20%`, with or without a mark of punctuation after it. `x2` is not.
+/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, `20°`, `20°C`, and `20%`, with or without a mark of punctuation after it.
 fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 	let mut pieces = Vec::new();
 	let mut at = 0;
@@ -682,19 +693,57 @@ fn compound_in(word: &[char]) -> Option<Vec<Piece>> {
 	Some(pieces)
 }
 
-/// How many characters the numeral is that `word` begins with: digits, with commas before each group of three and a decimal point between digits.
+/// How many characters the numeral is that `word` begins with.
 fn numeral_length(word: &[char]) -> usize {
-	let digits = |from: usize| word.iter().skip(from).take_while(|c| c.is_ascii_digit()).count();
-	let mut len = digits(0);
-	if (1..=3).contains(&len) {
-		while word.get(len) == Some(&',') && digits(len + 1) == 3 {
-			len += 4;
+	words::numeral_length(|i| word.get(i).copied())
+}
+
+/// The pieces of `word`, if it is letters and digits side by side. Letters after a numeral are its unit, as in `20yr`, `60km/h`, and `5m²`. A name such as `x2`, `B12`, `4B`, and `H2O` is letters and numerals, as `\mathrm{H2O}` is. A longer one, such as `version2`, would not look like itself, and is left as it is.
+fn mixed_in(word: &[char]) -> Option<Vec<Piece>> {
+	let digits = numeral_length(word);
+	let body = word.len() - usize::from(word.last().is_some_and(|&c| is_punctuation(c)));
+	let text = |of: &[char]| of.iter().collect::<String>();
+	if digits > 0 && digits < body {
+		let numeral = Piece::new(Kind::Numeral, 0, digits);
+		let is_letter = word[digits].is_alphabetic() && script_char(word[digits]).is_none();
+		if is_letter && let Some(units) = units_in(&word[digits..body], true) {
+			let units = units.into_iter().map(|piece| piece.moved(digits));
+			let mark = (body < word.len()).then(|| Piece::new(Kind::Sign, body, word.len()));
+			return Some([numeral].into_iter().chain(units).chain(mark).collect());
+		}
+		if is_unit_of_numeral(&text(&word[digits..body])) {
+			return Some(vec![numeral, Piece::new(Kind::Words, digits, word.len())]);
 		}
 	}
-	if word.get(len) == Some(&'.') && digits(len + 1) > 0 {
-		len += 1 + digits(len + 1);
+	let mut pieces = Vec::new();
+	let (mut letters, mut numerals) = (false, false);
+	let mut at = 0;
+	while at < body {
+		let digits = numeral_length(&word[at..body]);
+		if digits > 0 {
+			numerals = true;
+			pieces.push(Piece::new(Kind::Numeral, at, at + digits));
+			at += digits;
+			continue;
+		}
+		let len = word[at..body].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+		let name = text(&word[at..at + len.min(4)]);
+		if !(1..=3).contains(&len) || is_function_name(&name) || name == MODULO {
+			return None;
+		}
+		letters = true;
+		pieces.extend((at..at + len).map(|k| Piece::new(Kind::Letter, k, k + 1)));
+		at += len;
 	}
-	len
+	// `4rd` is an ordinal with a mistake in it.
+	let ordinal = matches!(pieces[..], [Piece { kind: Kind::Numeral, .. }, a, b] if a.kind == b.kind);
+	if !letters || !numerals || ordinal {
+		return None;
+	}
+	if body < word.len() {
+		pieces.push(Piece::new(Kind::Sign, body, word.len()));
+	}
+	Some(pieces)
 }
 
 /// The units in `chars`, which is one word, if a script is on one of them or a sign is between two: a dot, or a slash if that is one here (`slash`).

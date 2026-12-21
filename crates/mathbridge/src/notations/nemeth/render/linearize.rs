@@ -5,8 +5,8 @@ use super::{
 	Levels, Node, NodeId, NodeKind, Notation, OPERATION_SIGNS, OperatorClass, PREFIX_SIGNS, PUNCTUATION, Part, Place,
 	Sign, Slot, Step, Token, bars, compounds, core_sign, delimiter_for, ends_operand, faces, is_abbreviation,
 	is_accent, is_bar_group, is_function_name, is_function_word, is_grouped_number, is_joined, is_modified_numeral,
-	is_primes, is_text, layers, leading_primes, letters, nem, only_sign, operator_class, prime_count, sign_for,
-	single_char, sym,
+	is_primes, is_text, is_unit_of_numeral, layers, leading_primes, letters, nem, not_written, numeral_length,
+	only_sign, operator_class, prime_count, sign_for, single_char, sym,
 };
 
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
@@ -271,22 +271,13 @@ impl Linearizer {
 		let words = text.trim_start_matches(MARKS);
 		let leading = &text[..text.len() - words.len()];
 		// Words are divided as they are written below, by single spaces, so that what is checked is what is written. A text is made with single spaces between its words, but a tree built by hand can have anything.
-		for word in words.split(' ').filter(|word| !word.is_empty()) {
-			let body = word.trim_end_matches(MARKS);
-			let other = body
-				.char_indices()
-				.find(|&(i, c)| {
-					// A mark can be before a bracket, as in `(so,)`.
-					let mark = MARKS.contains(&c)
-						&& body[i + 1..].starts_with(|next| MARKS.contains(&next) || BRACKETS.contains(&next));
-					!(c.is_ascii_alphabetic() || matches!(c, '.' | '-' | '\'') || BRACKETS.contains(&c) || mark)
-				})
-				.map(|(_, c)| c);
-			if other.is_some() || !body.contains(|c: char| c.is_ascii_alphabetic()) {
-				let what = other.map_or_else(|| format!("{word:?}"), |c| format!("{c:?}"));
-				self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
-				return;
-			}
+		let other = not_written(words, false).map(|c| format!("{c:?}")).or_else(|| {
+			let written = |word: &str| word.contains(|c: char| c.is_ascii_alphanumeric());
+			words.split(' ').find(|word| !word.is_empty() && !written(word)).map(|word| format!("{word:?}"))
+		});
+		if let Some(what) = other {
+			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
+			return;
 		}
 		self.marks(node, leading, 0, level);
 		let mut at = leading.len();
@@ -294,6 +285,7 @@ impl Linearizer {
 		for word in words.split(' ') {
 			let mut rest = word;
 			let mut lettered = false;
+			let mut after_numeral = false;
 			while !rest.is_empty() {
 				let from = at + word.len() - rest.len();
 				let begins = rest.len() == word.len();
@@ -309,13 +301,34 @@ impl Linearizer {
 				} else if rest.starts_with(|c| MARKS.contains(&c) || (!begins && c == '.')) {
 					self.marks(node, &rest[..1], from, level);
 					rest = &rest[1..];
-				} else {
-					let body =
-						&rest[..rest.find(|c| MARKS.contains(&c) || BRACKETS.contains(&c)).unwrap_or(rest.len())];
-					// `word(s)` is one word.
-					self.joined |= lettered;
+				} else if rest.starts_with(|c: char| c.is_ascii_digit()) {
+					let bytes = rest.as_bytes();
+					let (numeral, after) = rest.split_at(numeral_length(|k| bytes.get(k).map(|&b| char::from(b))));
+					if begins {
+						self.push(
+							Kind::BeforeWord { abbreviation: false },
+							Vec::new(),
+							level,
+							node.id,
+							Part::Extra,
+							"",
+						);
+					}
+					self.push(Kind::Number, numeral_cells(numeral), level, node.id, Part::Char(from as u32), "digit");
+					self.owed_word = Some((level, node.id, Kind::AfterWord { abbreviation: false, function: false }));
+					after_numeral = !lettered;
 					lettered = true;
-					self.word(node, body, from, level, in_phrase);
+					rest = after;
+				} else {
+					let ends = |c: char| MARKS.contains(&c) || BRACKETS.contains(&c) || c.is_ascii_digit();
+					let body = &rest[..rest.find(ends).unwrap_or(rest.len())];
+					// `word(s)` is one word. But Rule 10.6.1 puts a space before the unit of `20yr` (Example 10-39).
+					let unit = after_numeral && is_unit_of_numeral(body.trim_end_matches('.'));
+					self.joined |= lettered && !unit;
+					after_numeral = false;
+					lettered = true;
+					let before_numeral = rest[body.len()..].starts_with(|c: char| c.is_ascii_digit());
+					self.word(node, body, from, level, !before_numeral, in_phrase);
 					rest = &rest[body.len()..];
 				}
 			}
@@ -353,16 +366,18 @@ impl Linearizer {
 		}
 	}
 
-	/// One word, which begins at `at` in the text it is in.
-	fn word(&mut self, node: &Node, word: &str, at: usize, level: LevelId, in_phrase: bool) {
+	/// One word, which begins at `at` in the text it is in. If it is one letter, it is a single one if `may_be_single`, as that of `x2` is not.
+	fn word(&mut self, node: &Node, word: &str, at: usize, level: LevelId, may_be_single: bool, in_phrase: bool) {
 		let abbreviation = is_abbreviation(word);
 		// A hyphen that begins it joins it to what it follows, as an ordinal ending is.
 		let joined = std::mem::take(&mut self.joined);
 		if !joined && !word.starts_with('-') {
 			self.push(Kind::BeforeWord { abbreviation }, Vec::new(), level, node.id, Part::Extra, "");
 		}
-		let letter = !joined
+		let letter = may_be_single
+			&& !joined
 			&& word.trim_end_matches('.').len() == 1
+			&& word != "-"
 			&& !(word == "a" || (in_phrase && matches!(word, "A" | "I")));
 		// Rule 5.3.2: in an abbreviation two capitalization indicators apply to all the letters after them, up to a sign that is not a letter.
 		let mut cells = Vec::with_capacity(word.len() + 2);
