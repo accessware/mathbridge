@@ -36,7 +36,7 @@ use crate::{
 		leading_primes, operator_class, prime_count, single_char,
 	},
 	tree::{Node, NodeId, NodeIds, NodeKind, Slot},
-	words::ends_in_text,
+	words::{ends_in_text, is_joined},
 };
 
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
@@ -51,6 +51,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		after_operand: false,
 		after_number: false,
 		digits_follow: false,
+		joined: false,
 		after_word: None,
 		after_unit: false,
 		// Splitting double bars makes the tree taller.

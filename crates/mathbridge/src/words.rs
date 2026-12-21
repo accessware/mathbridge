@@ -425,6 +425,37 @@ pub(crate) fn ends_in_text(node: &Node) -> bool {
 	}
 }
 
+/// Whether `word` is the ending of the ordinal that `numeral` begins: `st` after `1` and `21`, and `th` after `4` and `11`.
+pub(crate) fn is_ordinal_ending(numeral: &str, word: &str) -> bool {
+	let numeral = numeral.as_bytes();
+	if !numeral.iter().all(|&b| b.is_ascii_digit() || b == b',') {
+		return false;
+	}
+	let ending = match numeral {
+		[.., b'1', b'0'..=b'9'] => "th",
+		[.., b'1'] => "st",
+		[.., b'2'] => "nd",
+		[.., b'3'] => "rd",
+		[.., b'0'..=b'9'] => "th",
+		_ => return false,
+	};
+	word == ending
+}
+
+/// Whether nothing comes between `before` and `after`, one of which is a numeral and the other a text, because they are one word: `1st`, `3-day`, and `type-2`.
+pub(crate) fn is_joined(before: &Node, after: &Node) -> bool {
+	match (&before.kind, &after.kind) {
+		(NodeKind::Number(numeral), NodeKind::Text(text)) => {
+			let end = text.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(text.len());
+			text.starts_with('-') || is_ordinal_ending(numeral, &text[..end])
+		}
+		(NodeKind::Text(text), NodeKind::Number(_)) => {
+			text.strip_suffix('-').is_some_and(|word| word.ends_with(|c: char| c.is_ascii_alphabetic()))
+		}
+		_ => false,
+	}
+}
+
 /// Whether print needs a space before and after `items[i]`, if it is text. Signs make their own space, and an operand does not.
 pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {
 	let text = match &items[i].kind {
@@ -448,11 +479,12 @@ pub(crate) fn printed_spaces(items: &[Node], i: usize) -> (bool, bool) {
 		NodeKind::Operator(op) => matches!(op.as_str(), "," | ";" | ":" | "." | "?" | "!" | "%"),
 		_ => false,
 	};
-	let before = i.checked_sub(1).map(|j| &items[j]);
+	let before = i.checked_sub(1).map(|j| &items[j]).filter(|before| !is_joined(before, &items[i]));
+	let after = items.get(i + 1).filter(|after| !is_joined(&items[i], after));
 	(
 		before.is_some_and(|n| (operand(n, OperatorClass::CloseQuote) && !is_text(n)) || mark(n))
 			&& !text.starts_with('-'),
-		items.get(i + 1).is_some_and(|n| operand(n, OperatorClass::OpenQuote)),
+		after.is_some_and(|n| operand(n, OperatorClass::OpenQuote)),
 	)
 }
 

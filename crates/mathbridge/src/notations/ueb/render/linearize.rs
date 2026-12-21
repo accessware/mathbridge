@@ -3,9 +3,9 @@
 use super::{
 	BRACKETS, BrailleEncoding, Cell, DiagnosticCode, Face, Kind, Node, NodeId, NodeIds, NodeKind, Notation,
 	OperatorClass, PUNCTUATION, Part, SIGNS, Sign, Slot, Token, Unclosed, cells, ends_in_text, ends_operand, faces,
-	is_degree, is_function_name, is_grouped_number, is_left_script, is_modified_numeral, is_numeral_start, is_primes,
-	leading_primes, letters, modified, modifiers, operator_class, prime_count, sign_for, single_char, such_that_is_due,
-	sym, ueb, words,
+	is_degree, is_function_name, is_grouped_number, is_joined, is_left_script, is_modified_numeral, is_numeral_start,
+	is_primes, leading_primes, letters, modified, modifiers, operator_class, prime_count, sign_for, single_char,
+	such_that_is_due, sym, ueb, words,
 };
 
 pub(super) struct Linearizer {
@@ -25,6 +25,8 @@ pub(super) struct Linearizer {
 	pub(super) after_number: bool,
 	/// The item after the one written next is digits with something over or under them.
 	pub(super) digits_follow: bool,
+	/// The text written next is one word with the numeral before it.
+	pub(super) joined: bool,
 	/// How many tokens there were after the last word, or its scripts.
 	pub(super) after_word: Option<usize>,
 	/// What is being written comes after a quantity and its unit.
@@ -144,6 +146,7 @@ impl Linearizer {
 				.checked_sub(1)
 				.is_some_and(|j| matches!(items[j].kind, NodeKind::Number(_)) || is_modified_numeral(&items[j]));
 			self.digits_follow = items.get(i + 1).is_some_and(is_modified_numeral);
+			self.joined = i > 0 && is_joined(&items[i - 1], item);
 			if is_left_script(item)
 				&& i > 0
 				&& self.takes_script(&items[i - 1], item)
@@ -154,7 +157,7 @@ impl Linearizer {
 				self.problems.push((DiagnosticCode::AmbiguousSymbol, item.id, message));
 			}
 			self.followed(i + 1 < items.len(), |lin| lin.node(item, height));
-			if ends_in_text(item) {
+			if ends_in_text(item) && !items.get(i + 1).is_some_and(|next| is_joined(item, next)) {
 				self.after_word = Some(self.tokens.len());
 			}
 			let unclosed_bar = matches!(&item.kind, NodeKind::Group { open, close: None, .. } if open == sym::BAR);

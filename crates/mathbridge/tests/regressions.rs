@@ -1166,7 +1166,7 @@ fn words_in_print_and_braille() {
 #[test]
 fn words_that_cannot_be_written() {
 	let options = ascii();
-	for (latex, to) in [(r"\text{1st}", Notation::Nemeth), (r"\text{1st}", Notation::Ueb)] {
+	for (latex, to) in [(r"\text{x2}", Notation::Nemeth), (r"\text{x2}", Notation::Ueb)] {
 		let t = translate(latex, Notation::Latex, to, &options);
 		assert!(t.rendered().diagnostics.iter().any(|d| d.class() == DiagnosticClass::Unsupported), "{latex}");
 	}
@@ -3497,7 +3497,7 @@ fn numerals_in_a_text() {
 	// Print keeps the space after the mark.
 	assert_eq!(translate(r"\text{Part 7: measure}", Latex, AsciiMath, &options).text(), "\"Part \"7\":\"\" measure\"");
 	// What would run together with a numeral beside it, and digits in a word, are kept as they are.
-	for text in ["4th", "x5", "covid-19", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
+	for text in ["4rd", "x5", "5-9", "2nd-hand", "2 3", "6: 7", "5 - 9 weeks", "(4 of 6)", "it is 8°"] {
 		let input = format!(r"\text{{{text}}}");
 		let parsed = parse(&input, Latex, &options);
 		let kept = matches!(parsed.tree().row_items().unwrap(), [mathbridge::Node { kind: NodeKind::Text(kept), .. }] if kept == text);
@@ -3509,5 +3509,57 @@ fn numerals_in_a_text() {
 		assert_eq!(translate(input, Latex, Latex, &options).text(), input);
 		assert!(!parsed.tree().to_string().contains(r#"(text "Part")"#), "{input}: {}", parsed.tree());
 		check_everything(input, Latex, &options);
+	}
+}
+
+/// A numeral that is one word with letters, as in `\text{6th}`, `\text{5-week}`, and `\text{level-4}`, was left out of the braille with all of the text, and a space came between the two in `6\text{th}`. UEB has no contractions between a digit and the next space or hyphen (RUEB 6.5.3, 6.5.4). Nemeth has the numeric indicator after the hyphen that follows a word (Rule 3.3.9).
+#[test]
+fn numerals_joined_to_letters() {
+	for (text, latex, nemeth, ueb) in [
+		("6th", r"6\text{th}", "#6th", "#fth"),
+		("31st", r"31\text{st}", "#31st", "#cast"),
+		("112th", r"112\text{th}", "#112th", "#aabth"),
+		("the 2nd of 5", r"\text{the }2\text{nd of }5", "the #2nd of #5", "! #bnd ( #e"),
+		("5-day", r"5\text{-day}", "#5-day", "#e-\"d"),
+		("6-foot wall", r"6\text{-foot wall}", "#6-foot wall", "#f-foot wall"),
+		("level-4 lab", r"\text{level-}4\text{ lab}", "level-#4 lab", "level-#d lab"),
+		("2-to-1", r"2\text{-to-}1", "#2-to-#1", "#b-to-#a"),
+	] {
+		let print = parse(latex, Latex, &ascii());
+		for (input, notation) in [
+			(format!(r"\text{{{text}}}"), Latex),
+			(format!("\"{text}\""), AsciiMath),
+			(format!("\"{text}\""), Notation::UnicodeMath),
+			(format!("<math><mtext>{text}</mtext></math>"), MathMl),
+			(format!("<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"), Omml),
+		] {
+			let parsed = parse(&input, notation, &ascii());
+			assert!(parsed.tree().same_structure(print.tree()), "{notation}: {input} gave {}", parsed.tree());
+			check_everything(&input, notation, &ascii());
+		}
+		assert_eq!(translate(latex, Latex, Latex, &ascii()).text(), latex);
+		for (notation, braille) in [(Nemeth, nemeth), (Ueb, ueb)] {
+			assert_eq!(translate(latex, Latex, notation, &ascii()).text(), braille, "{notation}: {latex}");
+			let read = parse(braille, notation, &ascii());
+			assert!(read.tree().same_structure(print.tree()), "{notation}: {braille} gave {}", read.tree());
+		}
+	}
+	// The hyphen of a word in a fraction does not make the indicator after it close the fraction.
+	let fraction = translate(r"\frac{\text{level-4}}{x}", Latex, Nemeth, &ascii());
+	assert_eq!(fraction.text(), "?level-#4/x#");
+	check_everything(r"\frac{\text{level-4}}{x}", Latex, &ascii());
+	// Without the indicator it is a minus sign, and so is the sign that UEB has for one.
+	for (braille, notation) in [("level-4", Nemeth), ("level\"-#d", Ueb)] {
+		let tree = parse(braille, notation, &ascii()).tree().to_string();
+		assert_eq!(tree, "(row (text \"level\") (op \"−\") (num \"4\"))", "{notation}: {braille}");
+	}
+	// An ending that is not that of the numeral is letters, and so is one after a letter's numeral.
+	for (braille, notation) in [("#6nd", Nemeth), ("#fnd", Ueb), ("x\"6th", Nemeth), ("x#fth", Ueb)] {
+		let tree = parse(braille, notation, &ascii()).tree().to_string();
+		assert!(!tree.contains("text"), "{notation}: {braille} gave {tree}");
+	}
+	// The product 6th is the same braille as the ordinal, and that is said.
+	for notation in [Nemeth, Ueb] {
+		assert!(!translate("6th", Latex, notation, &ascii()).is_clean());
 	}
 }

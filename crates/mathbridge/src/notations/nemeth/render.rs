@@ -37,7 +37,7 @@ use crate::{
 		prime_count, single_char,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
-	words::{is_abbreviation, is_function_word, is_text},
+	words::{is_abbreviation, is_function_word, is_joined, is_text},
 };
 mod emit;
 mod linearize;
@@ -228,6 +228,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		in_function_script: false,
 		place: Place::default(),
 		digits_follow: false,
+		joined: false,
 		after_scripts: false,
 		limited: false,
 		doubtful: double_bars::doubtful(tree),

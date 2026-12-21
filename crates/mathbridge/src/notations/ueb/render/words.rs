@@ -23,7 +23,8 @@ impl Linearizer {
 			self.unsupported(node, format!("the text {text:?} has {what} in it, and was left out"));
 			return;
 		}
-		if text.starts_with(|c: char| c.is_ascii_alphabetic()) && self.last().is_some_and(Kind::is_operand) {
+		let joined = std::mem::take(&mut self.joined);
+		if !joined && text.starts_with(|c: char| c.is_ascii_alphabetic()) && self.last().is_some_and(Kind::is_operand) {
 			// `Δspeed` has no space in GTM 1.7.9.
 			let delta = self.tokens.last().is_some_and(|t| {
 				matches!(t.kind, Kind::Letter { greek: true, capital: true }) && t.cells == ueb::cells("d")
@@ -75,10 +76,17 @@ impl Linearizer {
 		}
 		let end = (i..chars.len()).find(|&j| !letter(j)).unwrap_or(chars.len());
 		let word: String = chars[i..end].iter().collect();
-		// `it's` and `don't` are contracted otherwise (RUEB 10.2.3), and the reader joins the words of `one-to-one` only where they are letters.
+		// `it's` and `don't` are contracted otherwise (RUEB 10.2.3), and the reader joins the words of `one-to-one` only where they are letters. The hyphen of `3-day` ends the grade 1 mode of the numeral (RUEB 6.5.4).
 		let joined = |c: Option<&char>| matches!(c, Some('\'' | '-'));
 		let before = i.checked_sub(1).and_then(|j| chars.get(j));
-		if joined(before) || joined(chars.get(end)) || !word.bytes().all(|b| b.is_ascii_lowercase()) {
+		let after_numeral = i == 1
+			&& before == Some(&'-')
+			&& matches!(
+				self.tokens.as_slice(),
+				[.., Token { kind: Kind::Digit, .. }, Token { kind: Kind::Hyphen, .. }]
+			);
+		if (joined(before) && !after_numeral) || joined(chars.get(end)) || !word.bytes().all(|b| b.is_ascii_lowercase())
+		{
 			return None;
 		}
 		let begins = match before {

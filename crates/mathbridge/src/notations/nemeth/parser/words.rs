@@ -15,7 +15,9 @@ use crate::{
 	symbols::{self as sym, FUNCTION_NAMES},
 	text::Span,
 	tree::{Node, NodeKind},
-	words::{Spells, ends_in_text, is_abbreviation, is_plainly_a_word, is_text, reads_as_word, spells},
+	words::{
+		Spells, ends_in_text, is_abbreviation, is_ordinal_ending, is_plainly_a_word, is_text, reads_as_word, spells,
+	},
 };
 
 /// Letters side by side, each with the capitalization indicators it has.
@@ -148,6 +150,9 @@ impl Parser<'_> {
 		if indicator && count != 1 {
 			return None;
 		}
+		if !indicator && let Some(word) = self.ordinal_ending(&run) {
+			return Some(word);
+		}
 		let gap = self.gap.filter(|gap| gap.0 == i).map(|gap| gap.1);
 		let after_word_in_list = self.follows_literary_comma(i);
 
@@ -157,7 +162,7 @@ impl Parser<'_> {
 		let mut periods = false;
 		while let Some((mark, next)) = self.joined_to_word(&word, count) {
 			periods |= mark == '.';
-			if mark == '-' {
+			if mark == '-' && next.is_some() {
 				word.doubt = Some(HYPHEN);
 			}
 			word.text.push(mark);
@@ -204,6 +209,9 @@ impl Parser<'_> {
 			if !word {
 				return None;
 			}
+		}
+		if word.text.ends_with('-') && spelled > Spells::Nothing {
+			return Some(word);
 		}
 		// Without the punctuation indicator, a closing quotation mark shows that a word is what it closes (Rule 8.3.2).
 		let quoted = marks > 0
@@ -285,6 +293,28 @@ impl Parser<'_> {
 		Some(word)
 	}
 
+	/// `run` as the ending of an ordinal, if there is a numeral that it ends straight before it, and nothing after it but what comes after a word.
+	fn ordinal_ending(&self, run: &Run) -> Option<Word> {
+		let [before @ .., Node { kind: NodeKind::Number(numeral), .. }] = self.stack.last()?.items.as_slice() else {
+			return None;
+		};
+		let start = run.cells.first()?.0;
+		let after_letter = matches!(before.last(), Some(Node { kind: NodeKind::Identifier(_), .. }));
+		if after_letter || start == 0 || !self.is_digit(start - 1) || !is_ordinal_ending(numeral, &run.letters) {
+			return None;
+		}
+		let marked = self.literary_marks(run.end) > 0;
+		let ends = marked || run.end >= self.cells.len() || self.is_blank(run.end) || self.closes_at(run.end);
+		ends.then(|| Word {
+			text: run.letters.clone(),
+			cells: run.cells.clone(),
+			start,
+			end: run.end,
+			marked,
+			doubt: Some(LETTERS),
+		})
+	}
+
 	/// True after a comma that a word came before, and its space.
 	fn follows_literary_comma(&self, i: usize) -> bool {
 		let mut at = i;
@@ -318,6 +348,8 @@ impl Parser<'_> {
 				let ends = !self.is_digit(at + 1) || self.literary_marks(at + 1) > 0;
 				(next.is_some() || ends).then_some(('.', next))
 			}
+			// `type-2`. After a minus sign there would be no indicator (Rule 3.3.9).
+			'-' if count > 1 && self.cell(at + 1) == Some(nem::NUMERIC) && self.numeral_at(at + 2) => Some(('-', None)),
 			'-' => {
 				let next = self.run_at(at + 1)?;
 				let is_word = spells(&next.letters) == Spells::Known || reads_as_word(&next.letters);
@@ -445,7 +477,11 @@ impl Parser<'_> {
 		}
 		let abbreviation = period && spells(&run.letters) == Spells::Known;
 		let names_function = FUNCTION_NAMES.iter().any(|name| run.letters.ends_with(name));
-		((reads_as_word(&run.letters) && !names_function) || abbreviation).then_some(word)
+		// `3-day` and `1-to-1`.
+		let after_numeral = matches!(top.items.last(), Some(Node { kind: NodeKind::Number(_), .. }))
+			&& spells(&run.letters) == Spells::Known
+			&& (run.letters.len() > 2 || word.text.ends_with('-'));
+		(((reads_as_word(&run.letters) || after_numeral) && !names_function) || abbreviation).then_some(word)
 	}
 
 	/// True straight after a slash or a multiplication dot that follows a word, or at the beginning of a denominator under one.

@@ -120,14 +120,23 @@ impl<'a> Parser<'a> {
 		j
 	}
 
+	/// Whether a numeral, perhaps with a decimal point first, begins at `i`.
+	pub(super) fn numeral_at(&self, i: usize) -> bool {
+		self.is_digit(i) || (self.cell(i) == Some(nem::DOTS46) && self.digits_at(i + 1))
+	}
+
 	pub(super) fn numeric_indicator_or_fraction_close(&mut self, i: usize) -> usize {
-		let numeral_follows = self.is_digit(i + 1) || (self.cell(i + 1) == Some(nem::DOTS46) && self.digits_at(i + 2));
+		let numeral_follows = self.numeral_at(i + 1);
 		let span = self.span(i, i + 1);
 		// Rule 7.2: after a numeral in a typeface, the numeric indicator begins one in regular type (Example 7-12).
 		let after_typeform = self.typeform_end == Some(i) && numeral_follows;
+		// Rule 3.3.9: after the hyphen of `type-2`.
+		let after_hyphen = numeral_follows
+			&& matches!(self.top().items.last(), Some(Node { kind: NodeKind::Text(text), .. }) if text.ends_with('-'));
 		if self.context.wants_numeric_indicator()
 			|| (self.context == Context::Unknown && numeral_follows)
 			|| after_typeform
+			|| after_hyphen
 		{
 			// Rule 3.3.1.
 			let owner = self.top().id;

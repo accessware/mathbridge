@@ -1,8 +1,8 @@
 //! Notation inside a text: units such as `m/s`, `kg·m`, and `m²`, chemical formulas such as `H₂O`, and numerals such as the one in `for 2 days`.
 //!
-//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{m²}` is `\text{m}^2`, and `\text{H₂O}` is `\mathrm{H_2O}`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
+//! Braille writes none of these as letters. It has no slash inside a word: GTM 2.10 writes `km/h` as a unit, the slash, and a unit, and Nemeth Examples 4-15, 20-46, and 20-48 write `mi/h`, `joule/sec`, and `mi/hr` the same way. And it writes a numeral with its indicator, among words as elsewhere. So a text with one of them in it is divided, and each is what it would be outside of the text: `\text{for 2 days}` is `\text{for }2\text{ days}`, `\text{1st}` is `1\text{st}`, `\text{3-day}` is `3\text{-day}`, `\text{m²}` is `\text{m}^2`, and `\text{H₂O}` is `\mathrm{H_2O}`. That is done here, for every notation, so that the tree is the same whichever one the text came from. Print shows the two the same.
 //!
-//! What would not look the same in print is left as it is: letters and digits in one word, as in `1st`, two numerals side by side, and a numeral next to something outside of the text that it would run into. So is a slash in prose, as in `\text{if a/b then}`.
+//! What would not look the same in print is left as it is: letters and digits side by side, as in `x2`, two numerals side by side, and a numeral next to something outside of the text that it would run into. So is a slash in prose, as in `\text{if a/b then}`.
 
 use std::collections::HashMap;
 
@@ -13,6 +13,7 @@ use crate::{
 	symbols::{SLASH, canonical_operator, is_sign_identifier},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
+	words::is_ordinal_ending,
 };
 
 /// What a piece of a text is.
@@ -284,7 +285,7 @@ fn pieces_in(text: &str) -> Option<Vec<Piece>> {
 		let after_numeral = pieces.last().is_some_and(Piece::is_numeric);
 		// A slash in prose is only between units after a numeral, as in `at 60 km/h`.
 		let slash = is_one_word || after_numeral;
-		let parts = numeral_in(word).or_else(|| units_in(word, slash)).or_else(|| {
+		let parts = numeral_in(word).or_else(|| compound_in(word)).or_else(|| units_in(word, slash)).or_else(|| {
 			// A mark of punctuation after a unit, which it is not a part of.
 			let (last, unit) = word.split_last()?;
 			let mut parts = units_in(unit, slash).filter(|_| is_punctuation(*last))?;
@@ -333,7 +334,7 @@ fn is_punctuation(c: char) -> bool {
 	matches!(c, ',' | ';' | ':' | '.' | '?')
 }
 
-/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, and `20%`, with or without a mark of punctuation after it. `1st` and `x2` are not.
+/// The pieces of `word`, if it is a numeral: `12`, `1,500.5`, `½`, `2½`, `10⁵`, `3/4`, `$5`, and `20%`, with or without a mark of punctuation after it. `x2` is not.
 fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 	let mut pieces = Vec::new();
 	let mut at = 0;
@@ -376,6 +377,51 @@ fn numeral_in(word: &[char]) -> Option<Vec<Piece>> {
 		at += 1;
 	}
 	(at == word.len()).then_some(pieces)
+}
+
+/// The pieces of `word`, if it is a numeral and letters that are one word: `1st`, with the ending of an ordinal, or `3-day`, `type-2`, and `1-to-1`, with hyphens between them. The hyphens go with the letters. A mark of punctuation may come after it.
+fn compound_in(word: &[char]) -> Option<Vec<Piece>> {
+	let body = word.len() - usize::from(word.last().is_some_and(|&c| is_punctuation(c)));
+	let digits = numeral_length(&word[..body]);
+	let text = |of: &[char]| of.iter().collect::<String>();
+	if digits > 0 && body == digits + 2 && is_ordinal_ending(&text(&word[..digits]), &text(&word[digits..body])) {
+		return Some(vec![Piece::new(Kind::Numeral, 0, digits), Piece::new(Kind::Words, digits, word.len())]);
+	}
+	let mut pieces: Vec<Piece> = Vec::new();
+	let mut from = 0;
+	for part in word[..body].split(|&c| c == '-') {
+		let to = from + part.len();
+		let is_numeral = !part.is_empty() && numeral_length(part) == part.len();
+		if !is_numeral && (part.is_empty() || !part.iter().all(char::is_ascii_alphabetic)) {
+			return None;
+		}
+		match pieces.last_mut() {
+			None => pieces.push(Piece::new(if is_numeral { Kind::Numeral } else { Kind::Words }, from, to)),
+			// The hyphen of `10-20` is not next to a word.
+			Some(last) if last.kind == Kind::Numeral => {
+				if is_numeral {
+					return None;
+				}
+				pieces.push(Piece::new(Kind::Words, from - 1, to));
+			}
+			Some(last) if is_numeral => {
+				last.at.1 = from;
+				pieces.push(Piece::new(Kind::Numeral, from, to));
+			}
+			Some(last) => last.at.1 = to,
+		}
+		from = to + 1;
+	}
+	if !pieces.iter().any(|piece| piece.kind == Kind::Numeral) || pieces.len() < 2 {
+		return None;
+	}
+	if body < word.len() {
+		match pieces.last_mut() {
+			Some(last) if last.kind == Kind::Words => last.at.1 = word.len(),
+			_ => pieces.push(Piece::new(Kind::Sign, body, word.len())),
+		}
+	}
+	Some(pieces)
 }
 
 /// How many characters the numeral is that `word` begins with: digits, with commas before each group of three and a decimal point between digits.

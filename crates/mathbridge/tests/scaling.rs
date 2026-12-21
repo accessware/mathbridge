@@ -115,6 +115,8 @@ fn cases() -> Vec<Case> {
 		case("slashes in text", repeated("", r"\text{a/b}+", ""), everywhere(Latex)),
 		case("units in one text", repeated(r"\text{a", "²·b", "}"), everywhere(Latex)),
 		case("numerals in one text", repeated(r"\text{", "a 1, ", "}"), everywhere(Latex)),
+		case("words with numerals in them", repeated(r"\text{", "1st 2-to-1 a ", "}"), everywhere(Latex)),
+		case("long word with numerals", repeated(r"\text{", "a-1-", "a}"), everywhere(Latex)),
 		case("texts with a numeral", repeated("", r"\text{a 1 b}+", ""), everywhere(Latex)),
 		case("formula in one text", repeated(r"\text{", "H₂", "}"), everywhere(Latex)),
 		case("LaTeX primes", repeated("x", "'", ""), everywhere(Latex)),

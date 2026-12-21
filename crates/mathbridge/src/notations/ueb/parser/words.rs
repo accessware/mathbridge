@@ -15,7 +15,10 @@ use crate::{
 	text::Span,
 	tree::{Node, NodeKind},
 	ueb::symbols::{self as ueb, PUNCTUATION, SIGNS},
-	words::{Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_plainly_a_word, reads_as_word, spells},
+	words::{
+		Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_ordinal_ending, is_plainly_a_word,
+		reads_as_word, spells,
+	},
 };
 
 /// Letters side by side, with their capitals indicators.
@@ -92,6 +95,8 @@ impl Parser<'_> {
 				let initials = count == 1 && next.as_ref().is_some_and(|run| run.letters.len() == 1);
 				(initials || ends).then_some(('.', next.filter(|_| initials)))
 			}
+			// `type-2`. A minus sign has another cell (GTM 3.2).
+			'-' if count > 1 && self.at(at + 1, ueb::NUMERIC) => Some(('-', None)),
 			'-' if count > 1 => {
 				let next = self.run_at(at + 1)?;
 				let is_word = spells(&next.letters) == Spells::Known || reads_as_word(&next.letters);
@@ -136,26 +141,31 @@ impl Parser<'_> {
 		if self.capitals != Capitals::Off || self.in_grade1() || self.letter_end == Some(self.pos) {
 			return None;
 		}
+		self.contracted_at(self.pos, self.only_brackets)
+	}
+
+	/// The contracted word at `pos`, where contractions are used. It stands alone if `alone` and nothing after it keeps it from that.
+	fn contracted_at(&self, pos: usize, alone: bool) -> Option<Word> {
 		let at = |i: usize, cells: &[Cell]| cells.iter().enumerate().all(|(k, &cell)| self.at(i + k, cell));
 		let reading = contractions::readings().iter().find(|reading| {
-			let end = self.pos + reading.cells.len();
-			at(self.pos, &reading.cells)
+			let end = pos + reading.cells.len();
+			at(pos, &reading.cells)
 				&& self.cell(end).and_then(cell_letter).is_none()
 				&& self.word_ends(end)
 				&& match reading.place {
 					Place::Anywhere => true,
-					Place::Alone => self.only_brackets && self.alone_after(end),
+					Place::Alone => alone && self.alone_after(end),
 					Place::BeforeSpace => self.alone_after(end),
 				}
 		})?;
 		let mut word = Word {
 			text: reading.word.to_string(),
 			cells: Vec::with_capacity(reading.word.len()),
-			end: self.pos + reading.cells.len(),
+			end: pos + reading.cells.len(),
 			doubt: None,
 			contracted: true,
 		};
-		let mut from = self.pos;
+		let mut from = pos;
 		for &(letters, cells) in &reading.pieces {
 			word.cells.push((from, from + cells));
 			from += cells;
@@ -181,12 +191,25 @@ impl Parser<'_> {
 			return None;
 		}
 		let run = self.run_at(self.pos)?;
+		if !gap
+			&& ends_in_ordinal(items, &run.letters)
+			&& (self.alone_after(run.end) || self.at(run.end, ueb::GROUPING_CLOSE))
+		{
+			let doubt = Some(LETTERS);
+			let mut word = Word { text: run.letters, cells: run.cells, end: run.end, doubt, contracted: false };
+			self.join_marks(&mut word, 2);
+			return Some(word);
+		}
 		let count = run.letters.len();
 		let mut word =
 			Word { text: run.letters.clone(), cells: run.cells, end: run.end, doubt: None, contracted: false };
 		self.join_marks(&mut word, count);
-		if !self.word_ends(word.end) {
+		let before_numeral = word.text.ends_with('-');
+		if !before_numeral && !self.word_ends(word.end) {
 			return None;
+		}
+		if before_numeral && spells(&run.letters) > Spells::Nothing {
+			return Some(word);
 		}
 		let initials = word.text.matches('.').count() > 1;
 
@@ -324,6 +347,16 @@ impl Parser<'_> {
 		if gap || matches!(last.kind, NodeKind::Operator(_)) || self.at(self.pos - 1, Cell::BLANK) {
 			return None;
 		}
+		let after_numeral = matches!(last.kind, NodeKind::Number(_));
+		if after_numeral
+			&& !(self.always_grade1 || self.passage.is_some() || self.word)
+			&& let Some(mut word) = self.contracted_at(self.pos + 1, false)
+		{
+			// `3-day`: the hyphen has ended the grade 1 mode of the numeral (RUEB 6.5.4).
+			word.text.insert(0, '-');
+			word.cells.insert(0, (self.pos, self.pos + 1));
+			return Some(word);
+		}
 		let run = self.run_at(self.pos + 1)?;
 		let mut word = Word {
 			text: format!("-{}", run.letters),
@@ -334,7 +367,11 @@ impl Parser<'_> {
 		};
 		self.join_marks(&mut word, run.letters.len());
 		let name = FUNCTION_NAMES.contains(&run.letters.as_str());
-		(reads_as_word(&run.letters) && !name && self.word_ends(word.end)).then_some(word)
+		let spelled = reads_as_word(&run.letters)
+			|| (after_numeral
+				&& (spells(&run.letters) == Spells::Known && run.letters.len() > 1
+					|| spells(&run.letters) == Spells::Perhaps && run.letters.len() > 2));
+		(spelled && !name && (word.text.ends_with('-') || self.word_ends(word.end))).then_some(word)
 	}
 
 	/// Adds `word`, which is at `pos`, to `items`.
@@ -378,6 +415,12 @@ impl Parser<'_> {
 			);
 		}
 	}
+}
+
+/// True if `letters`, straight after `items`, are the ending of an ordinal. A numeral after a letter is not the beginning of one.
+fn ends_in_ordinal(items: &[Node], letters: &str) -> bool {
+	let [before @ .., Node { kind: NodeKind::Number(numeral), .. }] = items else { return false };
+	is_ordinal_ending(numeral, letters) && !matches!(before.last(), Some(Node { kind: NodeKind::Identifier(_), .. }))
 }
 
 /// True straight after a slash or a multiplication dot that follows a word.

@@ -168,6 +168,8 @@ const LATEX_PIECES: &[&str] = &[
 	r"\text{H₂O}",
 	r"\text{ for 2½ days, 10³ m²: 5/6 }",
 	r"\text{3 1st}",
+	r"\text{the 2nd 5-day, 2-to-1 type-3}",
+	"3\\text{rd}",
 ];
 
 const NEMETH_PIECES: &[&str] = &[
@@ -304,6 +306,7 @@ const ASCIIMATH_PIECES: &[&str] = &[
 	"tt",
 	"\"m²·s/kg\"",
 	"\"for 2½ days, 10³ m²: 5/6\"",
+	"\"the 2nd 5-day, 2-to-1 type-3\"",
 	"\"H₂O\"",
 ];
 

@@ -4,8 +4,9 @@ use super::{
 	BASELINE, BrailleEncoding, COMPARISON_SIGNS, Cell, Diagnostic, DiagnosticCode, Face, GROUPING_SIGNS, Kind, LevelId,
 	Levels, Node, NodeId, NodeKind, Notation, OPERATION_SIGNS, OperatorClass, PREFIX_SIGNS, PUNCTUATION, Part, Place,
 	Sign, Slot, Step, Token, bars, compounds, core_sign, delimiter_for, ends_operand, faces, is_abbreviation,
-	is_accent, is_bar_group, is_function_name, is_function_word, is_grouped_number, is_modified_numeral, is_primes,
-	is_text, layers, leading_primes, letters, nem, only_sign, operator_class, prime_count, sign_for, single_char, sym,
+	is_accent, is_bar_group, is_function_name, is_function_word, is_grouped_number, is_joined, is_modified_numeral,
+	is_primes, is_text, layers, leading_primes, letters, nem, only_sign, operator_class, prime_count, sign_for,
+	single_char, sym,
 };
 
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
@@ -162,6 +163,8 @@ pub(super) struct Linearizer {
 	pub(super) place: Place,
 	/// The numeral flattened next has digits after it that have something over or under them, so that it may be no more than a decimal point.
 	pub(super) digits_follow: bool,
+	/// The text flattened next is one word with the numeral before it.
+	pub(super) joined: bool,
 	/// The item before the one flattened next has scripts.
 	pub(super) after_scripts: bool,
 	/// The sign flattened next has something over or under it that is not a mark, such as a bar.
@@ -239,8 +242,12 @@ impl Linearizer {
 			let previous = i.checked_sub(1).map(|j| &items[j]);
 			self.in_list = list;
 			self.digits_follow = items.get(i + 1).is_some_and(is_modified_numeral);
+			self.joined = previous.is_some_and(|before| is_joined(before, item));
 			self.after_scripts = previous.is_some_and(|before| matches!(before.kind, NodeKind::Scripts { .. }));
 			self.node(item, previous, level, radicals, height);
+			if items.get(i + 1).is_some_and(|next| is_joined(item, next)) {
+				self.owed_word = None;
+			}
 			self.settle_function_space();
 		}
 		self.in_list = false;
@@ -304,8 +311,9 @@ impl Linearizer {
 	/// One word, which begins at `at` in the text it is in.
 	fn word(&mut self, node: &Node, word: &str, at: usize, level: LevelId, in_phrase: bool) {
 		let abbreviation = is_abbreviation(word);
-		// A hyphen that begins it joins it to what it follows.
-		if !word.starts_with('-') {
+		// A hyphen that begins it joins it to what it follows, as an ordinal ending is.
+		let joined = std::mem::take(&mut self.joined);
+		if !joined && !word.starts_with('-') {
 			self.push(Kind::BeforeWord { abbreviation }, Vec::new(), level, node.id, Part::Extra, "");
 		}
 		let letter =

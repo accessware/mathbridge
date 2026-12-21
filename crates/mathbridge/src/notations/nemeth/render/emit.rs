@@ -2,7 +2,7 @@
 
 use super::{
 	BASELINE, BrailleEncoding, COMPARISON_SIGNS, Cell, Diagnostic, DiagnosticCode, Kind, LevelId, Levels, NodeId,
-	OPERATION_SIGNS, PUNCTUATION, Part, Slot, Token, Writer,
+	OPERATION_SIGNS, PUNCTUATION, Part, Slot, Token, Writer, letters,
 	linearize::cells,
 	nem, sign_for,
 	spacing::{
@@ -537,6 +537,11 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 				} else if matches!(e.last, Last::Start | Last::Space | Last::LeadingMinus | Last::Punctuation) {
 					// Rule 3.3.1: at the start, after a space, and after a minus sign that is itself at the start or after a space. Rule 3.3.2: after a mark of punctuation, and a minus sign after one. Rule 3.4.1: nowhere else. Rule 3.5.2: and not at the beginning of an item in an enclosed list.
 					e.write(&[nem::NUMERIC], t.node, Part::Extra, "numeric indicator");
+				} else if e.adjacent.is_some_and(|kind| matches!(kind, Kind::Word { .. }))
+					&& tokens[..i].iter().rev().find(|n| !n.kind.is_place()).is_some_and(ends_in_hyphen)
+				{
+					// Rule 3.3.9: after a hyphen that follows a word or an abbreviation. Rule 3.4.4: but not one that follows a letter.
+					e.write(&[nem::NUMERIC], t.node, Part::Extra, "numeric indicator");
 				} else if e.level == BASELINE
 					&& matches!(e.adjacent, Some(Kind::Shape { .. }))
 					&& tokens[..i].iter().rev().find(|n| !n.kind.is_place()).is_some_and(is_polygon)
@@ -634,4 +639,10 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 	}
 	e.flush_pending();
 	e.w
+}
+
+/// True for a word of more than one letter with a hyphen at the end.
+fn ends_in_hyphen(word: &Token) -> bool {
+	word.cells.last() == Some(&Cell::ascii(b'-'))
+		&& word.cells.iter().filter(|&&cell| letters::cell_letter(cell).is_some()).count() > 1
 }
