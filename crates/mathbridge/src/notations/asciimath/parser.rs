@@ -26,7 +26,6 @@ use crate::{
 	bars::{could_pair_otherwise, ends_operand, is_bar, may_open, settle, settle_colons},
 	diag::{Diagnostic, DiagnosticCode, quote},
 	faces::{self, Face},
-	letters,
 	map::Part,
 	modified::{Modifiers, is_mark, mark, modify},
 	quotes::settle_quotes,
@@ -1395,22 +1394,7 @@ impl<'a> Parser<'a> {
 			// An argument is a row, unless the backstop in `Sink::node_with` made it unparsed text, which is then its one item.
 			kind => vec![Node { id: row.id, kind }],
 		};
-		let mut others = false;
-		for item in &mut items {
-			let Some(face) = face else { break };
-			let styled = match &item.kind {
-				NodeKind::Identifier(text) => sym::single_char(text)
-					.filter(|&c| letters::letter_spelling(c).is_some())
-					.and_then(|c| faces::styled(face, c))
-					.map(|c| NodeKind::Identifier(c.to_string())),
-				NodeKind::Number(text) => faces::styled_number(face, text).map(NodeKind::Number),
-				_ => None,
-			};
-			match styled {
-				Some(kind) => item.kind = kind,
-				None => others = true,
-			}
-		}
+		let others = face.is_some_and(|face| faces::apply(face, &mut items));
 		let span = Span::new(name.start, self.pos);
 		if !closed {
 			self.sink.diag(DiagnosticCode::UnclosedDelimiter, span, "this bracket is not closed");

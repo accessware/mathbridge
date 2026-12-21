@@ -4084,3 +4084,35 @@ fn a_misreading_is_said_of_the_whole() {
 		}
 	}
 }
+
+/// Bold and another typeface together are read as the other one, with a word that the bold was left out, in MathML as in Office Math. MathML read `bold-fraktur` as a plain letter, and said it was not supported.
+#[test]
+fn bold_and_another_face_are_read_alike() {
+	const M: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+	let omml = |face: &str, text: &str| {
+		format!(
+			r#"<m:oMath xmlns:m="{M}"><m:r><m:rPr><m:scr m:val="{face}"/><m:sty m:val="b"/></m:rPr><m:t>{text}</m:t></m:r></m:oMath>"#
+		)
+	};
+	for (variant, face, text, alone) in [
+		("bold-fraktur", "fraktur", "g", r#"<math><mi mathvariant="fraktur">g</mi></math>"#),
+		("bold-script", "script", "L", r#"<math><mi mathvariant="script">L</mi></math>"#),
+		("bold-sans-serif", "sans-serif", "7", r#"<math><mn mathvariant="sans-serif">7</mn></math>"#),
+	] {
+		let element = if text == "7" { "mn" } else { "mi" };
+		let mathml = format!(r#"<math><{element} mathvariant="{variant}">{text}</{element}></math>"#);
+		let from_mathml = translate(&mathml, MathMl, Nemeth, &Options::default());
+		let from_omml = translate(&omml(face, text), Omml, Nemeth, &Options::default());
+		let without_bold = translate(alone, MathMl, Nemeth, &Options::default());
+		assert_eq!(from_mathml.text(), without_bold.text(), "{variant}");
+		assert_eq!(from_omml.text(), without_bold.text(), "{variant}");
+		for t in [&from_mathml, &from_omml] {
+			let said: Vec<&str> = t.diagnostics().map(|d| d.message.as_str()).collect();
+			assert_eq!(
+				said,
+				["bold and another typeface together are not supported; the bold was left out"],
+				"{variant}"
+			);
+		}
+	}
+}

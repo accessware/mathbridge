@@ -17,7 +17,7 @@ use crate::{
 	characters,
 	delimiters::{Delimiters, content_end},
 	diag::{Diagnostic, DiagnosticCode},
-	faces::{self, Face},
+	faces::{self, Face, Variant},
 	letters,
 	map::Part,
 	modified::{Modifiers, modify},
@@ -1096,26 +1096,23 @@ impl<'a> Parser<'a> {
 		let normal = properties.on("nor");
 		let script = properties.get("scr").flatten().map(str::trim);
 		let bold = properties.is("sty", "b") || properties.is("sty", "bi");
-		let face = match script {
-			None | Some("roman") if bold => Some(Some(Face::Bold)),
-			None | Some("roman") => Some(None),
-			Some("double-struck") => Some(Some(Face::DoubleStruck)),
-			Some("script") => Some(Some(Face::Script)),
-			Some("fraktur") => Some(Some(Face::Fraktur)),
-			Some("sans-serif") => Some(Some(Face::SansSerif)),
-			Some(_) => None,
+		// Office Math names its typefaces as MathML does, apart from bold, which it gives on its own.
+		let variant = match script {
+			None | Some("roman") => Variant::Plain,
+			Some(name @ ("double-struck" | "script" | "fraktur" | "sans-serif")) => Variant::named(name),
+			Some(_) => Variant::Unknown,
 		};
-		let face = match face {
+		let face = match if bold { variant.bold() } else { variant } {
+			Variant::Plain => None,
+			Variant::Face(face) => Some(face),
 			// Bold Fraktur and the like are not written; the face without the bold is kept.
-			Some(face) if !normal && bold && face != Some(Face::Bold) => {
-				self.typeface_not_supported(
-					properties,
-					"bold and another typeface together are not supported; the bold was left out",
-				);
-				face
+			Variant::WithoutBold(face) => {
+				if !normal {
+					self.typeface_not_supported(properties, faces::BOLD_LEFT_OUT);
+				}
+				Some(face)
 			}
-			Some(face) => face,
-			None => {
+			Variant::Unknown => {
 				if !normal {
 					self.typeface_not_supported(
 						properties,

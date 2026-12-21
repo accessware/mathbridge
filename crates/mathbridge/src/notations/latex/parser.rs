@@ -15,7 +15,6 @@ use crate::{
 	characters::{script_char, script_run},
 	diag::{Diagnostic, DiagnosticCode, quote},
 	faces::{self, Face},
-	letters,
 	map::Part,
 	modified::{Modifiers, large_operator, modify},
 	quotes::settle_quotes,
@@ -1564,7 +1563,6 @@ impl<'a> Parser<'a> {
 			// An argument is a row, unless the backstop in `Sink::node_with` made it unparsed text, which is then its one item.
 			kind => vec![Node { id: row.id, kind }],
 		};
-		let mut others = false;
 		// Upright letters are the plain ones, and so are italic ones.
 		let Some(face) = face else {
 			let span = Span::new(command.start, self.pos);
@@ -1576,20 +1574,7 @@ impl<'a> Parser<'a> {
 			}
 			return Piece::Many(items, span);
 		};
-		for item in &mut items {
-			let styled = match &item.kind {
-				NodeKind::Identifier(text) => sym::single_char(text)
-					.filter(|&c| letters::letter_spelling(c).is_some())
-					.and_then(|c| faces::styled(face, c))
-					.map(|c| NodeKind::Identifier(c.to_string())),
-				NodeKind::Number(text) => faces::styled_number(face, text).map(NodeKind::Number),
-				_ => None,
-			};
-			match styled {
-				Some(kind) => item.kind = kind,
-				None => others = true,
-			}
-		}
+		let others = faces::apply(face, &mut items);
 		let span = Span::new(command.start, self.pos);
 		if !closed {
 			self.sink.diag(DiagnosticCode::UnclosedDelimiter, span, "this left brace is not closed");

@@ -2,6 +2,12 @@
 //!
 //! The tree holds such a letter as its character in Unicode's Mathematical Alphanumeric Symbols, `𝐯` or `ℝ`, which is how MathML writes it too, so that the face is part of the letter wherever the letter goes. Italic is not a face here: letters in mathematics are italic anyway, and the Nemeth Code (Rule 7.4.3) and UEB (RUEB 9.1.1) both say to leave that out. An italic letter is read as the plain one, a bold italic one as bold.
 
+use crate::{
+	letters,
+	symbols::single_char,
+	tree::{Node, NodeKind},
+};
+
 /// A typeface that braille can show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Face {
@@ -23,6 +29,77 @@ impl Face {
 			Face::SansSerif => "sans-serif",
 		}
 	}
+}
+
+/// What a typeface named as MathML's `mathvariant` names it makes of a letter here. Office Math names its typefaces the same way, and gives bold apart from them: see [`Variant::bold`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Variant {
+	/// The plain letter: upright and italic are the same here.
+	Plain,
+	/// A face that braille shows.
+	Face(Face),
+	/// Bold and another face together, which are not written: the other face, without the bold.
+	WithoutBold(Face),
+	/// A face that braille does not show, such as monospace.
+	Unknown,
+}
+
+/// What is said where bold and another face are given together.
+pub(crate) const BOLD_LEFT_OUT: &str = "bold and another typeface together are not supported; the bold was left out";
+
+impl Variant {
+	/// The typeface with this `mathvariant` name.
+	pub(crate) fn named(name: &str) -> Variant {
+		match name.trim() {
+			"normal" | "italic" => Variant::Plain,
+			"bold" | "bold-italic" => Variant::Face(Face::Bold),
+			"double-struck" => Variant::Face(Face::DoubleStruck),
+			"script" => Variant::Face(Face::Script),
+			"fraktur" => Variant::Face(Face::Fraktur),
+			"sans-serif" | "sans-serif-italic" => Variant::Face(Face::SansSerif),
+			"bold-script" => Variant::WithoutBold(Face::Script),
+			"bold-fraktur" => Variant::WithoutBold(Face::Fraktur),
+			"bold-sans-serif" | "sans-serif-bold-italic" => Variant::WithoutBold(Face::SansSerif),
+			_ => Variant::Unknown,
+		}
+	}
+
+	/// The same in bold.
+	pub(crate) fn bold(self) -> Variant {
+		match self {
+			Variant::Plain | Variant::Face(Face::Bold) => Variant::Face(Face::Bold),
+			Variant::Face(face) | Variant::WithoutBold(face) => Variant::WithoutBold(face),
+			Variant::Unknown => Variant::Unknown,
+		}
+	}
+
+	/// The face that is written, if any.
+	pub(crate) fn face(self) -> Option<Face> {
+		match self {
+			Variant::Face(face) | Variant::WithoutBold(face) => Some(face),
+			Variant::Plain | Variant::Unknown => None,
+		}
+	}
+}
+
+/// Puts the letters and numerals of `items` in `face`, as LaTeX's `\mathbf` and AsciiMath's `bb` do. True if something in them is neither, and was left as it is.
+pub(crate) fn apply(face: Face, items: &mut [Node]) -> bool {
+	let mut others = false;
+	for item in items {
+		let styled = match &item.kind {
+			NodeKind::Identifier(text) => single_char(text)
+				.filter(|&c| letters::letter_spelling(c).is_some())
+				.and_then(|c| styled(face, c))
+				.map(|c| NodeKind::Identifier(c.to_string())),
+			NodeKind::Number(text) => styled_number(face, text).map(NodeKind::Number),
+			_ => None,
+		};
+		match styled {
+			Some(kind) => item.kind = kind,
+			None => others = true,
+		}
+	}
+	others
 }
 
 /// Where each style of Latin letters begins: 52 code points each, A to Z and then a to z.

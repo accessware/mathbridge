@@ -15,7 +15,7 @@ use crate::{
 	characters::{self, script_char},
 	delimiters::{Delimiters, content_end},
 	diag::{Diagnostic, DiagnosticCode, quote},
-	faces::{self, Face},
+	faces::{self, Variant},
 	letters,
 	map::Part,
 	modified::{Modifiers, modify},
@@ -1039,17 +1039,15 @@ impl<'a> Parser<'a> {
 			"mn" if matches!(content, "..." | "\u{2026}") => NodeKind::Operator(ELLIPSIS.to_string()),
 			"mn" => {
 				// Only a numeral's own mathvariant: converters put a whole formula in a bold `<mstyle>` for a bold heading, and that says nothing of its numerals.
-				let own = xml::attribute(attributes, "mathvariant").map(str::trim);
-				let face = numeral_face.as_ref().map(|&(face, _)| face).or(match own {
-					Some("bold" | "bold-italic") => Some(Face::Bold),
-					Some("double-struck") => Some(Face::DoubleStruck),
-					Some("sans-serif" | "sans-serif-italic") => Some(Face::SansSerif),
-					Some("script") => Some(Face::Script),
-					Some("fraktur") => Some(Face::Fraktur),
-					_ => None,
-				});
+				let own = xml::attribute(attributes, "mathvariant").map(Variant::named);
+				let face = numeral_face.as_ref().map(|&(face, _)| face).or(own.and_then(Variant::face));
 				match face.map(|face| (face, faces::styled_number(face, content))) {
-					Some((_, Some(styled))) => NodeKind::Number(styled),
+					Some((_, Some(styled))) => {
+						if matches!(own, Some(Variant::WithoutBold(_))) && numeral_face.is_none() {
+							self.sink.diag(DiagnosticCode::UnsupportedConstruct, start, faces::BOLD_LEFT_OUT);
+						}
+						NodeKind::Number(styled)
+					}
 					Some((face, None)) => {
 						if own_variant {
 							let message =
@@ -1065,16 +1063,13 @@ impl<'a> Parser<'a> {
 			"mi" | "mo" if content == DEGREE => NodeKind::Operator(DEGREE.to_string()),
 			"mi" => {
 				// The letter in its face, if it is one letter and the face is one that braille shows. Italic is not: see `crate::faces`.
-				let face = match variant {
-					None | Some("italic" | "normal") => None,
-					Some("bold" | "bold-italic") => Some(Face::Bold),
-					Some("double-struck") => Some(Face::DoubleStruck),
-					Some("script") => Some(Face::Script),
-					Some("fraktur") => Some(Face::Fraktur),
-					Some("sans-serif" | "sans-serif-italic") => Some(Face::SansSerif),
+				let named = variant.map(Variant::named);
+				let face = match named {
+					None | Some(Variant::Plain) => None,
+					Some(Variant::Face(face) | Variant::WithoutBold(face)) => Some(face),
 					// One that an `<mstyle>` gives says nothing of this letter.
-					Some(_) if !own_variant => None,
-					Some(_) => {
+					Some(Variant::Unknown) if !own_variant => None,
+					Some(Variant::Unknown) => {
 						let message = format!(
 							"the mathvariant {} is not supported; the letter was read as plain",
 							quote(variant.unwrap_or_default())
@@ -1090,6 +1085,8 @@ impl<'a> Parser<'a> {
 				if face.is_some() && styled.is_none() && own_variant {
 					let message = "mathvariant is supported only on one letter; this was read as plain";
 					self.sink.diag(DiagnosticCode::UnsupportedConstruct, start, message);
+				} else if styled.is_some() && own_variant && matches!(named, Some(Variant::WithoutBold(_))) {
+					self.sink.diag(DiagnosticCode::UnsupportedConstruct, start, faces::BOLD_LEFT_OUT);
 				}
 				let styled = styled.map(String::from);
 				let content = styled.as_deref().unwrap_or(content);
