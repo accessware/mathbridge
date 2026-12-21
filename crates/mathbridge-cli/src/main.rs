@@ -29,9 +29,9 @@ Usage:
   mathbridge help
 
 NOTATION is latex, mathml, asciimath, unicodemath, nemeth, ueb, or omml,
-which is Office Math, the XML of an equation in Word. Braille is read as Unicode braille or
-ASCII braille, whichever the text is. If TEXT is left out (or is -), it is
-read from standard input. Put -- before a TEXT that begins
+which is Office Math, the XML of an equation in Word. Braille is read as
+Unicode braille or ASCII braille, whichever the text is. If TEXT is left out
+(or is -), it is read from standard input. Put -- before a TEXT that begins
 with a hyphen.
 
 Options:
@@ -40,10 +40,10 @@ Options:
   --ascii               write braille as ASCII braille, not Unicode braille
   --grade1              take UEB to be in grade 1 mode throughout, so that it
                         needs no grade 1 indicators
-  --unclosed MODE       how LaTeX, AsciiMath, and braille write a fraction
-                        or radical that was not closed: as-typed leaves it
-                        open, close writes the closing. Braille leaves it
-                        open by default, and the others close it.
+  --unclosed MODE       how LaTeX, AsciiMath, UnicodeMath, and braille write
+                        a fraction or radical that was not closed: as-typed
+                        leaves it open, close writes the closing. Braille
+                        leaves it open by default, and the others close it.
   --no-xmlns            write <math> and <m:oMath> without the namespace
                         declaration
   --max-depth N         the deepest nesting that is read (default 64)

@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 readme = "../../README.md"
 repository.workspace = true
+# This reads the README at the root of the repository, which is not there in the package.
+exclude = ["tests/readme.rs"]
 keywords = ["braille", "nemeth", "ueb", "latex", "cli"]
 categories = ["accessibility", "command-line-utilities", "text-processing"]
 # `LICENSE` is a copy of the one at the root of the repository, as the library's is, and CI checks that they agree.

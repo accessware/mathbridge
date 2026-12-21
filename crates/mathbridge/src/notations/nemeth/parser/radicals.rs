@@ -114,6 +114,4 @@ impl<'a> Parser<'a> {
 		self.context = Context::Other;
 		j
 	}
-
-	// ----- cells with several uses -----
 }

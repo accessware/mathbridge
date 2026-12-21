@@ -1,6 +1,6 @@
 //! Tree to LaTeX.
 //!
-//! The output is compact and conventional: `x^2`, `x_{12}`, `\frac{1}{2}`, `\sqrt[3]{x}`. A script is written without braces only when it is a single digit or letter, which is also the only case in which TeX would read it back the same way.
+//! The output is compact and conventional: `x^2`, `x_{12}`, `\frac{1}{2}`, `\sqrt[3]{x}`. A script is written without braces only when it is a single digit or letter, or the command for one letter: `x^2`, `x^\alpha`, `x^\mathbf{v}`.
 
 use std::collections::HashSet;
 

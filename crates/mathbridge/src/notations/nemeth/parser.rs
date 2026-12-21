@@ -1,6 +1,6 @@
 //! Nemeth to tree.
 //!
-//! Nemeth is read in one pass over the cells, left to right, with an explicit stack of the constructs that are open. A recursive-descent parser does not fit well: a level indicator does not open a bracketed region, it says which level is in effect from here on, and one indicator can end several scripts at once and begin others.
+//! Nemeth is read from left to right, with an explicit stack of the constructs that are open. Where what a cell means depends on what follows, the parser looks ahead, and how far is limited, so that the time taken stays in proportion to the length. A recursive-descent parser does not fit well: a level indicator does not open a bracketed region, it says which level is in effect from here on, and one indicator can end several scripts at once and begin others.
 //!
 //! # The stack
 //!
@@ -697,14 +697,12 @@ impl<'a> Parser<'a> {
 		j
 	}
 
-	// ----- shapes (Rule 17) -----
-
 	/// True if a capital letter begins at `i`.
 	fn capital_at(&self, i: usize) -> bool {
 		self.cell(i) == Some(nem::DOT6) && self.cell(i + 1).and_then(letters::cell_letter).is_some()
 	}
 
-	// ----- function names (Rule 18) -----
+	// ----- punctuation and signs -----
 
 	/// True if a numeral read now begins an item directly inside grouping signs. Whether it takes the numeric indicator is decided when the group closes.
 	fn begins_group_item(&self) -> bool {
@@ -871,7 +869,7 @@ impl<'a> Parser<'a> {
 		self.unknown(i, j, DiagnosticCode::NestingTooDeep, "this is nested too deeply to be read".to_string())
 	}
 
-	// ----- spaces and levels -----
+	// ----- looking ahead -----
 
 	/// Where the letters that begin at `i`, with their capitalization indicators, end.
 	fn letters_end(&self, mut i: usize) -> usize {
@@ -898,6 +896,8 @@ impl<'a> Parser<'a> {
 		self.hyphens_at(i, long_dash + 1) == long_dash
 			|| (i..i + 3).all(|k| self.cell(k) == Some(nem::DOT3)) && self.cell(i + 3) != Some(nem::DOT3)
 	}
+
+	// ----- dot 3, and what was left out -----
 
 	fn factorial(&mut self, i: usize) -> usize {
 		let span = self.span(i, i + 1);
@@ -997,6 +997,8 @@ impl<'a> Parser<'a> {
 		self.context = Context::Ellipsis;
 		j
 	}
+
+	// ----- levels, and building nodes from frames -----
 
 	fn level_step(&self, i: usize) -> Option<Step> {
 		match self.cell(i) {
@@ -1175,7 +1177,7 @@ impl<'a> Parser<'a> {
 		self.sink.finish(root)
 	}
 
-	// ----- grouping -----
+	// ----- cells with several uses -----
 
 	/// Dots 4-6: decimal point, Greek-letter indicator, or order-of-radical indicator. (Its uses in `÷`, the braces, and the comparison signs were tried before this is called.)
 	fn dots_46(&mut self, i: usize, after_letter: bool) -> usize {

@@ -7,7 +7,7 @@
 //! # Structure
 //!
 //! * `symbols`: tables of signs, as data.
-//! * `parser`: braille to tree. One pass over the cells with an explicit stack, because Nemeth's structure is carried by indicators that say what level or construct is in effect from here on, not by brackets.
+//! * `parser`: braille to tree. The cells are read from left to right with an explicit stack, looking ahead a bounded way where that decides what a cell means, because Nemeth's structure is carried by indicators that say what level or construct is in effect from here on, not by brackets.
 //! * `render`: tree to braille, in two steps. The tree is first flattened into the signs it needs, each tagged with the level it sits at; then the signs are written out, and the indicators that depend on neighbours (numeric, level, multipurpose, English-letter) and the spaces are added.
 
 mod parser;

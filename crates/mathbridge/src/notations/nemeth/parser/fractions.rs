@@ -180,6 +180,4 @@ impl<'a> Parser<'a> {
 		let message = "a closing fraction indicator with no fraction open".to_string();
 		self.unknown(i, i + 1, DiagnosticCode::UnmatchedClose, message)
 	}
-
-	// ----- radicals (Rule 16) -----
 }

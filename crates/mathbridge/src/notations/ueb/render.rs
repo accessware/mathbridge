@@ -5,7 +5,7 @@
 //! 1. [`Linearizer`] flattens the tree into [`Token`]s, one per sign, and decides everything that depends on structure: which fractions are simple numeric ones, where braille grouping indicators go, and where there are spaces.
 //! 2. [`emit()`] writes the tokens out and adds the capitals indicators and the grade 1 indicators. GTM 1.7.3 chooses the latter by counting: how many symbols need one in each symbols-sequence (what stands between two spaces), and in how many symbols-sequences any does.
 //!
-//! What was written is then read back. If it would be read as something else, or the reader would have to guess, the output says so. That finds every such case, where foreseeing them one by one would miss some.
+//! What was written is then read back. If it would be read as something else, or the reader would have to guess, the output says so. Foreseeing such cases one by one would miss some. This finds what this library's own reader would stumble on, except where something was left out, which is reported by itself, or where the braille nests too deeply to be read.
 
 use emit::emit;
 use linearize::Linearizer;

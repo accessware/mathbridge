@@ -1,6 +1,6 @@
 // Builds the npm package into dist/: one ES module with the WebAssembly in it, so that there is no second file to serve and nothing to set up. See README.md.
 //
-//   node build.mjs                          all six notations
+//   node build.mjs                          every notation
 //   node build.mjs --features latex,nemeth  only these, for a smaller file
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

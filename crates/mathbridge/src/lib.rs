@@ -137,7 +137,7 @@ impl Notation {
 		Notation::UnicodeMath,
 	];
 
-	/// A lower-case name: `latex`, `mathml`, `nemeth`, `ueb`, `asciimath`, or `omml`.
+	/// A lower-case name: `latex`, `mathml`, `nemeth`, `ueb`, `asciimath`, `omml`, or `unicodemath`.
 	pub fn name(self) -> &'static str {
 		match self {
 			Notation::Latex => "latex",

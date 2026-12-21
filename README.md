@@ -59,10 +59,10 @@ $ mathbridge translate --from latex --to nemeth --ascii 'a+b)'
 a+b)
 malformed at 3..4: this ")" closes nothing
 
-$ mathbridge translate --from latex --to nemeth --ascii '\oint x'
+$ mathbridge translate --from latex --to nemeth --ascii '\oiint x'
 x
-unsupported at 0..5: the command \oint is not supported
-unsupported at 0..5: "\\oint" was not understood as latex and was left out of the braille
+unsupported at 0..6: the command \oiint is not supported
+unsupported at 0..6: "\\oiint" was not understood as latex and was left out of the braille
 ```
 
 ## Using the library
@@ -109,7 +109,7 @@ Each notation is a feature, and all seven are on by default. A program that need
 mathbridge = { git = "https://github.com/accessware/mathbridge", default-features = false, features = ["latex", "nemeth", "ueb"] }
 ```
 
-A notation that is left out is reported as unsupported. The web page has all seven, and its WebAssembly is 702 KB; with only LaTeX, Nemeth, and UEB it would be 476 KB.
+A notation that is left out is reported as unsupported. The web page has all seven, and its WebAssembly is about 870 KB; with only LaTeX, Nemeth, and UEB it would be about 620 KB.
 
 ### From JavaScript, Python, Swift, and Kotlin
 

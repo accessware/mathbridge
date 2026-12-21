@@ -1204,7 +1204,7 @@ impl<'a> Parser<'a> {
 		})
 	}
 
-	/// Passes over the element whose start tag is the current token and returns the text it covers. Tags are counted, not matched by name.
+	/// Passes over the element whose start tag is the current token and returns the text it covers.
 	fn skip_span(&mut self) -> Span {
 		let start = self.offset();
 		// By name, so that an element left open inside does not take the end tag of one outside, and with it the rest of the input: an end tag closes its own element and what is still open in it, and one for an element outside ends this one, and is left for that.

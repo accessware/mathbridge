@@ -399,6 +399,4 @@ impl<'a> Parser<'a> {
 		self.stack.push(Frame::new(FrameKind::Script { step, base, sub: None, sup: None }, id, start, span.end));
 		true
 	}
-
-	// ----- building nodes from frames -----
 }

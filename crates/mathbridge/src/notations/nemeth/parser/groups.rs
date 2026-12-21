@@ -83,6 +83,4 @@ impl<'a> Parser<'a> {
 		}
 		j
 	}
-
-	// ----- fractions (Rule 13) -----
 }

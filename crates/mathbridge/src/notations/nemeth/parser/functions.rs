@@ -138,6 +138,4 @@ impl<'a> Parser<'a> {
 			.with_alternatives(&["letters written side by side, which are the same braille"]),
 		);
 	}
-
-	// ----- commas (Rules 8.6, 3.5, and 14.7) -----
 }

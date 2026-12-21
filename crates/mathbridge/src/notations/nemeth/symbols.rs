@@ -14,7 +14,7 @@ pub(crate) const DOT5: Cell = Cell::ascii(b'"');
 pub(crate) const SUPERSCRIPT: Cell = Cell::ascii(b'^');
 /// Subscript level indicator (Rule 14). Also the English-letter indicator (Rule 6.3).
 pub(crate) const SUBSCRIPT: Cell = Cell::ascii(b';');
-/// Capitalization indicator (Rule 5). Also the prefix that turns a fraction indicator into a complex-fraction indicator (Rule 13.5), the mathematical comma (Rule 8.6), and the comma inside a numeral (Rule 8.6.2, Example 8-50).
+/// Capitalization indicator (Rule 5). Also the prefix that turns a fraction indicator into a complex-fraction indicator (Rule 13.6), the mathematical comma (Rule 8.6), and the comma inside a numeral (Rule 8.6.2, Example 8-50).
 pub(crate) const DOT6: Cell = Cell::ascii(b',');
 /// The factorial sign (Rule 23.9), unspaced from what it applies to.
 pub(crate) const FACTORIAL: Cell = Cell::ascii(b'&');
@@ -316,7 +316,7 @@ pub(crate) static NABLA: Sign = sign(sym::NABLA, ".$", "del");
 /// The percent sign (Rule 23.15; Examples 23-31 and 23-32).
 pub(crate) static PERCENT: Sign = sign(sym::PERCENT, "@0", "percent sign");
 
-/// Monetary units (Rule 23 list, 23.13; Examples 23-23 to 23-29), which are UEB's signs. The euro sign is the same cells as the membership sign, which is spaced (Rule 22.1).
+/// Monetary units (Rule 23 list, 23.13; Examples 23-23 to 23-29), which are UEB's signs. The euro sign is the same cells as the membership sign, which is spaced (Rule 21.13).
 pub(crate) static CURRENCY: [Sign; 7] = [
 	sign(sym::CENT, "@c", "cent sign"),
 	sign(sym::EURO, "@e", "euro sign"),

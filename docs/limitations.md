@@ -223,7 +223,7 @@ These are the places where the library does something the book does not spell ou
 - Matrices, equation arrays, boxes, phantoms, smashes, colour, and sizes are kept as they are written, not read.
 - A space between operands is not printed, so `a b` is read as `ab`, as the note says. Spaces for their own sake, such as `\thinsp`, are not kept.
 - Function names are only the ones the library knows. The note lets a document add more.
-- Unusual combinations, such as a bar over an equals sign or a prime on `lim` that has a limit, are sometimes written in a way that would be read back as something else. That is reported each time as `ambiguous`, but the property test that checks for no such reports on ordinary trees leaves UnicodeMath out for now.
+- Unusual combinations, such as a prime on `lim` that has a limit, are sometimes written in a way that would be read back as something else. That is reported each time as `unsupported`. It is common in the generated expressions of the property tests, which nest odd things: up to 426 of 3,000 there, a number that may only go down.
 - Scripts directly after a sign are on the sign, as in LaTeX: `=_2` is a subscript on the equals sign. Scripts on the left after a sign need a space first.
 
 ## Office Math
@@ -240,14 +240,14 @@ These are the places where the library does something the book does not spell ou
 - Parsers bound nesting depth (64 by default), tree height, input length (1 MiB by default), and the number of diagnostics. Past the depth limit input is kept as an unknown node, not parsed.
 - A tree built by hand, not by a parser, can be arbitrarily tall. The renderers stop at the height limit, but the tree's own methods, and dropping the tree, recurse and can exhaust the stack on a tree thousands of levels tall.
 - The whole input is reparsed after every edit. That is fast for single expressions and has not been measured for anything larger.
-- The time to read is in proportion to the length, with exceptions: tens of thousands of primes in a row in UEB take time in proportion to the square of their number, and so do as many upright letters in a row in Office Math that are not a word.
+- The time to read and to write is in proportion to the length. `tests/scaling.rs` checks that for the inputs that were once slower, and for others like them.
 - At the deepest nesting it reads, the library takes up to about 270 KB of stack when it is optimised, a quarter of the 1 MB that Windows gives a program's main thread and that WebAssembly has. Without optimisation the LaTeX reader takes more than 1 MB, so a debug build may need a thread with a larger stack.
-- Each writer reads back what it wrote, and reports it if it would be read as something else. Except in UEB, that is not done for what nests too deeply to be read at the limit that the caller set.
+- Each writer reads back what it wrote, and reports it if it would be read as something else. That is not done for what nests too deeply to be read at the limit that the caller set.
 - Fuzzing has been done by hand, for minutes and not for days, and is not run continuously. `fuzz/README.md` says how.
 
 ## Other
 
 - The API is unstable and will change.
-- Bindings for JavaScript, Python, Swift, and Kotlin are in `bindings/`, but none is published to a package registry yet, and there is no C API.
+- Bindings for JavaScript, Python, Swift, and Kotlin are in `bindings/`. Those for JavaScript and Python are published, on npm and PyPI; those for Swift and Kotlin have to be built from the repository. There is no C API.
 - The tests run on Linux, macOS, and Windows in continuous integration. The library has no dependencies, forbids unsafe code, and uses nothing specific to an operating system. It is also compiled there for WebAssembly (`wasm32-unknown-unknown`), Android (64-bit and 32-bit ARM), and iOS, but it has not been run on any of those, so nothing shows that the tests pass on them.
 - The comparison with MathCAT covers only this library's subset.

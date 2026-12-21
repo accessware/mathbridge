@@ -17,7 +17,7 @@ It runs in browsers, Node 22 and later, Deno, and Bun. Under a content security 
 
 ## Loading it later
 
-The module is about 270 KB with gzip, more than a page may want to download before anyone asks for braille. Import it when it is wanted, and the page loads as it did:
+The module is about 380 KB with gzip, more than a page may want to download before anyone asks for braille. Import it when it is wanted, and the page loads as it did:
 
 ```js
 button.addEventListener("click", async () => {
@@ -73,9 +73,9 @@ node build.mjs --features latex,nemeth
 
 | Notations | With gzip |
 | --- | --- |
-| All seven | 295 KB |
-| LaTeX, Nemeth, UEB | 200 KB |
-| LaTeX, Nemeth | 166 KB |
+| All seven | about 380 KB |
+| LaTeX, Nemeth, UEB | about 285 KB |
+| LaTeX, Nemeth | about 240 KB |
 
 A notation that is left out is reported as unsupported.
 

@@ -43,7 +43,7 @@ Each addition should come with its code-book examples in the tests before it is 
 
 - Run the tests on WebAssembly, Android, and iOS, where the library is so far only compiled.
 - Fuzzing that runs for long and by itself. The targets are in `fuzz/`.
-- Bindings: JavaScript, Python, Swift, and Kotlin are in `bindings/`. A C API would go beside them, on the same layer in `bindings/api`. None is published to a package registry yet.
+- Bindings: JavaScript, Python, Swift, and Kotlin are in `bindings/`. A C API would go beside them, on the same layer in `bindings/api`. Those for JavaScript and Python are published; `docs/publishing.md` says what the others still need.
 - A larger comparison corpus for the MathCAT tool, and a second oracle.
 - The comparison with the AsciiMath reference implementation as a tool that can be run again, as the one for MathCAT can.
 - Benchmarks, before any optimization.

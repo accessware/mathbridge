@@ -194,7 +194,7 @@ jobs:
           npm test
       - name: Size
         run: |
-          echo "mathbridge.js: $(wc -c < dist/mathbridge.js) bytes, $(gzip -9 -c dist/mathbridge.js | wc -c) with gzip" >> "$GITHUB_STEP_SUMMARY"
+          echo "mathbridge.js: $(wc -c < dist/mathbridge.js) bytes, $(gzip -9 -c dist/mathbridge.js | wc -c) with gzip" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: mathbridge-js

@@ -602,7 +602,7 @@ proptest! {
 			NodeKind::Radical { radicand, index: None, .. } => {
 				radicand.row_items().is_some_and(|items| items.first().is_some_and(left))
 			}
-			// Words are not supported in UEB.
+			// A word is letters that are read as one where that is likely. Without a space on each side it can read as letters side by side, or run on into the letter after it.
 			NodeKind::Text(_) => true,
 			// UEB has no sign for a hat upside down, or for an arc under something. An ellipsis over something is three dots.
 			NodeKind::Modified { under, over, .. } => {
@@ -832,6 +832,8 @@ fn formulas_for_the_office_math_checker() {
 			render(&tree, Notation::Omml, &options),
 			translate(&text, Notation::Latex, Notation::Omml, &options).rendered().clone(),
 		] {
+			// What comes before the first tab is a formula's name. There is none, but a tab in the formula would be taken for the end of one.
+			lines.push('\t');
 			lines.push_str(&written.text().replace(['\n', '\r'], " "));
 			lines.push('\n');
 		}
