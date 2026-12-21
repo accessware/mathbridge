@@ -148,7 +148,7 @@ fn is_plain_part(items: &[Node]) -> bool {
 /// True for a symbol that AsciiMath puts scripts over and under.
 fn has_limits(node: &Node) -> bool {
 	match &node.kind {
-		NodeKind::Operator(op) => sym::is_large_operator(op) && !sym::is_integral(op),
+		NodeKind::Operator(op) => sym::has_limits(op),
 		NodeKind::Identifier(name) => matches!(name.as_str(), "lim" | "min" | "max"),
 		_ => false,
 	}

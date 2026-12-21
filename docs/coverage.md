@@ -88,7 +88,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\bar \overline \underline`, `\hat \widehat`, `\check`, `\tilde \widetilde`, `\dot \ddot \dddot`, `\mathring`, `\vec \overrightarrow \overleftarrow \overleftrightarrow`, and the same with `under`, `\overbrace \underbrace \overbracket \underbracket` | A mark over or under the argument. `\bar` and `\overline` are the same. A `^` after `\overbrace`, or a `_` after `\underbrace`, puts a label beyond it. |
 | `\overset{}{}`, `\stackrel{}{}`, `\underset{}{}` | The first argument over or under the second. |
 | `\underaccent{\hat}{}`, and with any other accent | The accent under the second argument. |
-| `\sum \prod \bigcap \bigcup \bigwedge \bigvee`, `\lim \max \min \sup \inf \det`, `\varlimsup \varliminf` | `^` and `_` after these are limits over and under them, as in a displayed formula; `\nolimits` puts them at the side. |
+| `\sum \prod \bigcap \bigcup \bigwedge \bigvee`, `\lim \max \min \sup \inf \det`, `\varlimsup \varliminf` | `^` and `_` after these are limits over and under them, as in a displayed formula, and so are those after `∑` and the other signs themselves; `\nolimits` puts them at the side. |
 | `\int \iint \iiint \oint` | Integral signs, the last with a circle over it. `^` and `_` after these are scripts, unless `\limits` comes between. |
 | `\infty`, `\circ`, `\frown`, `\smile` | `∞`, `∘`, and the arcs `⌢` and `⌣`. |
 | `\partial`, `\nabla`, `\%`, `\&` | `∂`, `∇`, `%`, and `&`. A `%` with no backslash begins a comment in TeX, and is reported. |
@@ -145,7 +145,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `°` | A degree: a ring in a superscript, which is written `^@`. After a sign of operation or comparison it is on nothing. |
 | `$` and the other currency signs | Identifiers, which are written as the characters. |
 | `del`, `grad`, `/_`, `/_\`, `square`, `%` | `∂`, `∇`, `∠`, `△`, `□`, and the percent sign. The other shapes have no name, and are read and written as characters. |
-| `sum prod nnn uuu ^^^ vvv lim min max` | `_` and `^` after these are limits under and over them. |
+| `sum prod nnn uuu ^^^ vvv lim min max` | `_` and `^` after these, and after `∑` and the other signs themselves, are limits under and over them. |
 | `int`, `oint` | `_` and `^` after them are scripts. |
 | `hat bar ul vec tilde dot ddot overarc ubrace obrace` | A mark over or under the argument. |
 | `overset(a)(b)`, `stackrel(a)(b)`, `underset(a)(b)` | The first argument over or under the second. |

@@ -13,8 +13,8 @@ use crate::{
 	modified::{bars, is_accent, only_sign},
 	sink::Writer,
 	symbols::{
-		self as sym, FUNCTION_NAMES, OperatorClass, is_degree, is_function_name, is_integral, is_large_operator,
-		leading_primes, operator_class, prime_count, single_char, takes_limits,
+		self as sym, FUNCTION_NAMES, OperatorClass, is_degree, is_function_name, is_large_operator, leading_primes,
+		operator_class, prime_count, single_char, takes_limits,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
 	words::printed_spaces,
@@ -76,7 +76,7 @@ fn is_function(node: &Node) -> bool {
 /// True if scripts on `base` are written `_` and `^` when they go under and over it, since that is how they are read.
 fn has_limits(base: &Node) -> bool {
 	match &base.kind {
-		NodeKind::Operator(op) => is_large_operator(op) && !is_integral(op),
+		NodeKind::Operator(op) => sym::has_limits(op),
 		NodeKind::Identifier(name) => takes_limits(name),
 		NodeKind::Modified { under, over, open: None, .. } => over
 			.as_deref()

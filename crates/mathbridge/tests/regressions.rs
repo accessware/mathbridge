@@ -3353,3 +3353,37 @@ fn script_characters_in_mathml() {
 		check_everything(&text, MathMl, &options);
 	}
 }
+
+/// A large sign that is pasted has its limits where the one with a name has them: over and under all but the integrals.
+#[test]
+fn limits_of_pasted_large_operators() {
+	let options = Options::default();
+	for (sign, latex, asciimath) in [
+		("∑", r"\sum", "sum"),
+		("∏", r"\prod", "prod"),
+		("⋃", r"\bigcup", "uuu"),
+		("⋂", r"\bigcap", "nnn"),
+		("⋁", r"\bigvee", "vvv"),
+		("⋀", r"\bigwedge", "^^^"),
+		("∫", r"\int", "int"),
+		("∮", r"\oint", "oint"),
+	] {
+		for rest in ["_{j=0}^m c_j", "_j c_j", "^m c", "₀ᵐ c", " c", r"\limits_0^m c", r"\nolimits_0^m c"] {
+			let (pasted, named) = (format!("{sign}{rest}"), format!("{latex}{rest}"));
+			let (parsed, print) = (parse(&pasted, Latex, &options), parse(&named, Latex, &options));
+			assert!(parsed.tree().same_structure(print.tree()), "{pasted}: {}", parsed.tree());
+			for braille in [Nemeth, Ueb] {
+				let expected = translate(&named, Latex, braille, &options);
+				assert_eq!(translate(&pasted, Latex, braille, &options).text(), expected.text(), "{pasted}");
+			}
+			check_everything(&pasted, Latex, &options);
+		}
+		for rest in ["_(j=0)^m c_j", "_j c_j", "^m c", "₀ᵐ c", " c", "_0^m c/2"] {
+			let (pasted, named) = (format!("{sign}{rest}"), format!("{asciimath}{rest}"));
+			let parsed = parse(&pasted, Notation::AsciiMath, &options);
+			let print = parse(&named, Notation::AsciiMath, &options);
+			assert!(parsed.tree().same_structure(print.tree()), "{pasted}: {}", parsed.tree());
+			check_everything(&pasted, Notation::AsciiMath, &options);
+		}
+	}
+}

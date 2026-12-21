@@ -559,7 +559,7 @@ impl<'a> Parser<'a> {
 					}
 					Symbol::Operator(op) => {
 						let last = Last::One(self.operator(op, span, "operator"));
-						let limits = sym::is_large_operator(op) && !sym::is_integral(op);
+						let limits = sym::has_limits(op);
 						return Some(Simple { before, last, function, limits });
 					}
 					Symbol::Differential(letter) => {
@@ -678,7 +678,9 @@ impl<'a> Parser<'a> {
 				// This was dealt with above.
 				Kind::End => return None,
 			};
-			return Some(Simple { before, last: Last::One(node), function, limits: false });
+			// `∑` is what `sum` prints, and is read as that is.
+			let limits = matches!((kind, &node.kind), (Kind::Char(_), NodeKind::Operator(op)) if sym::has_limits(op));
+			return Some(Simple { before, last: Last::One(node), function, limits });
 		}
 	}
 

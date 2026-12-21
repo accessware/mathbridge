@@ -23,8 +23,8 @@ use crate::{
 	quotes::settle_quotes,
 	sink::Sink,
 	symbols::{
-		self as sym, OperatorClass, canonical_operator, is_function_name, is_integral, is_large_operator,
-		operator_class, takes_limits,
+		self as sym, OperatorClass, canonical_operator, is_function_name, is_large_operator, operator_class,
+		takes_limits,
 	},
 	text::Span,
 	tree::{Node, NodeId, NodeKind, Slot},
@@ -149,7 +149,7 @@ fn prime_count(c: char) -> usize {
 /// True if scripts on `node` go under and over it: a sum and its like, a function name such as `lim`, and a brace over or under something, whose scripts are its labels.
 fn has_limits(node: &Node) -> bool {
 	match &node.kind {
-		NodeKind::Operator(op) => is_large_operator(op) && !is_integral(op),
+		NodeKind::Operator(op) => sym::has_limits(op),
 		NodeKind::Identifier(name) => takes_limits(name),
 		NodeKind::Modified { under, over, open: None, .. } => over
 			.as_deref()

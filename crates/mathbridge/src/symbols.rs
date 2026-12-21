@@ -752,6 +752,11 @@ pub(crate) fn is_primes(node: &crate::Node) -> bool {
 	node.row_items().is_some_and(|items| !items.is_empty() && leading_primes(items) == items.len())
 }
 
+/// True for a large operator that has its scripts over and under it in a displayed formula: all but the integrals, which have them at the side.
+pub(crate) fn has_limits(op: &str) -> bool {
+	is_large_operator(op) && !is_integral(op)
+}
+
 /// True for `(`, `[`, `{`, `⟨`, `⌊`, and `⌈`.
 pub(crate) fn is_open_delimiter(s: &str) -> bool {
 	operator_class(s) == OperatorClass::Open

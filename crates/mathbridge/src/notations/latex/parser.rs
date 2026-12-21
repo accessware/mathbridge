@@ -681,8 +681,13 @@ impl<'a> Parser<'a> {
 						let written = &self.text[span.start..span.end];
 						let op = canonical_operator(written);
 						if operator_class(op) != OperatorClass::Other {
-							let op = op.to_string();
-							return Piece::One(self.leaf(NodeKind::Operator(op), span, "operator"));
+							// `∑` is what `\sum` prints, and is read as that is.
+							let limits = sym::has_limits(op);
+							let node = self.leaf(NodeKind::Operator(op.to_string()), span, "operator");
+							if limits {
+								self.takes_limits = Some(node.id);
+							}
+							return Piece::One(node);
 						}
 						if c.is_alphabetic() || sym::is_sign_identifier(op) {
 							let op = op.to_string();
@@ -707,7 +712,7 @@ impl<'a> Parser<'a> {
 					}
 					Some(CommandKind::Operator(c)) => {
 						let node = self.leaf(NodeKind::Operator(c.to_string()), span, "operator command");
-						if sym::is_large_operator(c) && !sym::is_integral(c) {
+						if sym::has_limits(c) {
 							self.takes_limits = Some(node.id);
 						}
 						return Piece::One(node);

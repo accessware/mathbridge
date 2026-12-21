@@ -93,7 +93,7 @@ fn is_single_token(node: &Node) -> bool {
 /// True for an operator or a function name that TeX puts scripts over and under in a displayed formula.
 fn has_limits(node: &Node) -> bool {
 	match &node.kind {
-		NodeKind::Operator(op) => sym::is_large_operator(op) && !sym::is_integral(op),
+		NodeKind::Operator(op) => sym::has_limits(op),
 		NodeKind::Identifier(name) => sym::takes_limits(name),
 		_ => false,
 	}
