@@ -11,11 +11,12 @@ use std::collections::HashMap;
 use super::{
 	BRACKETS_OVER_UNDER, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, is_combining, keyword_begun_by,
 	lexer::{self, Kind, Token, is_space},
-	script_char, unsupported,
+	unsupported,
 };
 use crate::{
 	Notation, Options, Parsed,
 	bars::{ends_operand, may_open, settle, settle_colons},
+	characters::{fraction_char, script_char},
 	diag::{Diagnostic, DiagnosticCode},
 	map::Part,
 	modified::{Modifiers, mark, modify},
@@ -403,6 +404,7 @@ impl<'a> Parser<'a> {
 			PLACEHOLDER => true,
 			'_' | '^' | '\u{252C}' | '\u{2534}' => !after_factor,
 			c if script_char(c).is_some() => !after_factor,
+			c if fraction_char(c).is_some() => true,
 			c if BRACKETS_OVER_UNDER.iter().any(|(other, ..)| *other == c) => true,
 			c if unsupported(c).is_some() && self.text[token.span.end..].starts_with('(') => true,
 			c => sym::is_sign_identifier(canonical_operator(&c.to_string())),
@@ -556,6 +558,10 @@ impl<'a> Parser<'a> {
 					}
 					'_' | '^' | '\u{252C}' | '\u{2534}' => self.sink.empty_row(span.start),
 					c if script_char(c).is_some() => self.sink.empty_row(span.start),
+					c if let Some(node) = self.sink.fraction_char(None, c, span, depth) => {
+						self.pos = span.end;
+						node
+					}
 					c if let Some(&(_, sign, over)) = BRACKETS_OVER_UNDER.iter().find(|(other, ..)| *other == c) => {
 						self.over_under(span, sign, over, stop, depth)
 					}
@@ -879,41 +885,14 @@ impl<'a> Parser<'a> {
 
 	/// A run of superscript or subscript characters, as the row of a script.
 	fn unicode_script(&mut self, superscript: bool) -> Node {
-		let start = self.pos;
-		let mut items = Vec::new();
-		let mut digits: Option<(NodeId, Span, String)> = None;
-		loop {
-			let Token { kind, span } = self.peek();
-			let Some((plain, kind_of)) = (match kind {
-				Kind::Char(c) => script_char(c),
-				_ => None,
-			}) else {
-				break;
-			};
-			if kind_of != superscript {
-				break;
-			}
-			if plain.is_ascii_digit() {
-				let (id, digits_span, text) = digits.get_or_insert_with(|| (self.sink.fresh(), span, String::new()));
-				self.sink.seg(span, *id, Part::Char(text.len() as u32), "digit");
-				text.push(plain);
-				*digits_span = digits_span.cover(span);
-				self.pos = span.end;
-				continue;
-			}
-			if let Some((id, span, text)) = digits.take() {
-				items.push(self.sink.node_with(id, NodeKind::Number(text), span));
-			}
-			let node = match plain {
-				'+' | '-' | '=' | '(' | ')' => self.operator(canonical_operator(&plain.to_string()), span, "operator"),
-				letter => self.leaf(NodeKind::Identifier(letter.to_string()), span, "letter"),
-			};
-			items.push(node);
+		let mut chars = Vec::new();
+		while let Token { kind: Kind::Char(c), span } = self.peek()
+			&& script_char(c).is_some_and(|(_, side)| side == superscript)
+		{
+			chars.push((span, c));
+			self.pos = span.end;
 		}
-		if let Some((id, span, text)) = digits.take() {
-			items.push(self.sink.node_with(id, NodeKind::Number(text), span));
-		}
-		self.sink.node(NodeKind::Row(items), Span::new(start, self.pos))
+		self.sink.script_row(&chars, None)
 	}
 
 	/// `(_c^b)`, scripts that go before what follows them.

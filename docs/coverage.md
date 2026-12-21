@@ -83,6 +83,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\genfrac` | One thing over another with no line, if the thickness is zero, in parentheses, brackets, braces, or nothing. With no thickness and no delimiters it is a fraction. Any other is `unsupported`. |
 | `\sqrt{}`, `\sqrt[]{}` | A radical. |
 | `^`, `_` | Scripts. With nothing before them, as in `{}^{14}C`, they are left scripts of what comes next. |
+| `²`, `₁`, `½`, and the other characters that are scripts or fractions | What they stand for: `x²` is `x^2`, and `½` is `\frac{1}{2}`. In `\text` they are characters like others. |
 | `°`, `\degree` | A degree: `^\circ`, as it is written in TeX. After a sign of operation or comparison, as in `1+°C`, it is on nothing. |
 | `\bar \overline \underline`, `\hat \widehat`, `\check`, `\tilde \widetilde`, `\dot \ddot \dddot`, `\mathring`, `\vec \overrightarrow \overleftarrow \overleftrightarrow`, and the same with `under`, `\overbrace \underbrace \overbracket \underbracket` | A mark over or under the argument. `\bar` and `\overline` are the same. A `^` after `\overbrace`, or a `_` after `\underbrace`, puts a label beyond it. |
 | `\overset{}{}`, `\stackrel{}{}`, `\underset{}{}` | The first argument over or under the second. |
@@ -140,6 +141,7 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `((n),(k))`, `{:(n),(k):}` | A matrix of two rows with one entry in each: one thing over another, in parentheses or in nothing. In parentheses it is reported as `ambiguous`, since it may be a column vector. |
 | `sqrt x`, `root(3)(x)` | Radicals. |
 | `^`, `_`, `'` | Scripts and primes. A minus sign straight after `^`, `_`, or `/` goes with what follows it (`x^-1`). |
+| `²`, `₁`, `½`, and the other characters that are scripts or fractions | What they stand for: `x²` is `x^2`, and `½` is `1/2` as one thing. |
 | `°` | A degree: a ring in a superscript, which is written `^@`. After a sign of operation or comparison it is on nothing. |
 | `$` and the other currency signs | Identifiers, which are written as the characters. |
 | `del`, `grad`, `/_`, `/_\`, `square`, `%` | `∂`, `∇`, `∠`, `△`, `□`, and the percent sign. The other shapes have no name, and are read and written as characters. |
@@ -176,6 +178,7 @@ UnicodeMath is the linear format of Word's equation editor, the text that is typ
 | `_`, `^` | Scripts. A script is an operand or what brackets hold; scripts go from right to left, so `a^b^c` is a to the b to the c. `a^b_c` is the same as `a_c^b`. A `,` or `.` with a letter or a digit after it belongs to a subscript, as in `a_i,j`. |
 | `_2^4 He`, `(_2^4)He` | Scripts on the left. |
 | `²`, `₁` and the other script characters | Scripts. |
+| `½` and the other characters that are fractions | Fractions. |
 | `'`, `″`, `‴` | Primes. |
 | `°` | A degree: a ring in a superscript, on what is before or on nothing. It is written so, before any subscript, as a prime is. |
 | `┬`, `┴` | Something under or over what is before. |
@@ -212,7 +215,7 @@ Office Math, or OMML, is the XML in which Word keeps an equation: section 22.1 o
 | Element | Read as |
 |---|---|
 | `<m:oMath>`, `<m:oMathPara>` | The formula. A second one is kept and reported. |
-| `<m:r>`, `<m:t>` | Text, divided into numerals, letters, and signs. Runs that follow one another are one text. Delimiters, bars, primes, and the degree sign in it are read as in LaTeX. |
+| `<m:r>`, `<m:t>` | Text, divided into numerals, letters, and signs. Runs that follow one another are one text. Delimiters, bars, primes, the degree sign, and characters such as `²` and `½` in it are read as in LaTeX. |
 | `<m:sty m:val="p"/>` | Upright. A function name is one identifier, and other letters side by side are words if they can be. |
 | `<m:sty m:val="b"/>`, `<m:sty m:val="bi"/>` | Letters and numerals in bold. Unicode's mathematical digits in a run are a numeral in their typeface. |
 | `<m:scr>` | Letters in double-struck, script, Fraktur, or sans-serif type. With bold as well, the bold is left out and reported; `monospace` is reported, and the letters read as plain. |
@@ -251,6 +254,7 @@ The structures above, with nothing about fonts. A part that is missing is an emp
 | What converters put in tokens | What the content is decides how a token is read, whatever its element: a numeral in `<mo>`, `<mi>`, or `<mtext>` is a number; a `<mn>` with no digits is a letter or a sign; a letter in `<mo>` is a letter; a function name in `<mtext>` is one, unless it has a `mathvariant` or is `min` or `sec` after a number with nothing after it to apply to (`5 min`); and one letter in `<mtext>` in a typeface, as in `<mstyle mathvariant="bold"><mtext>v</mtext></mstyle>`, is a letter in it. A sign before a number (`<mn>−2</mn>`, also with a hyphen or an en dash, `±`, or `$`) is a sign of its own, and so are punctuation, `%`, and `°` after a number or a name (`<mn>2,</mn>`, `<mi>P.</mi>`, `<mn>45°</mn>`). A point after a number is split off only at the end of the expression, where it is read as a full stop and reported as perhaps a decimal point. A zero-width space is white space. |
 | `′`, `″`, `‴`, in `<mo>` | Primes: one, two, or three. After something, they are a superscript on it, as `<msup>` would make them. |
 | `〈 〉` and `〈 〉`, in `<mo>` | The angle brackets `⟨ ⟩`. Converters write these older ones, which Unicode has since told apart from those of mathematics. |
+| `²`, `₁`, `½`, and the other characters that are scripts or fractions | What they stand for, in an element of their own or with other characters, as in `<mi>x²</mi>` and `<mn>3½</mn>`. In an `<mtext>` with words they are characters like others. |
 | `°`, in `<mo>` or `<mi>`, and `º`, which converters use for it | A degree: a ring in a superscript on what is before it, as `<msup>` with `∘` is, or on nothing, also inside brackets. On its own, as a script, it is the ring. |
 | `<mfrac>` | A fraction. With `linethickness="0"` it is one thing over another with no line. With `bevelled="true"` it has a slanted line and is reported as unsupported. |
 | `<msqrt>`, `<mroot>` | A radical. |

@@ -2,8 +2,9 @@
 //!
 //! Most of UnicodeMath is single characters, and the parser looks at them one at a time. What this does first is what Word does as it is typed: `\alpha` becomes `α`, `<=` becomes `≤`, and `/` before a sign puts a stroke through it. A space is a token, since it ends an operand.
 
-use super::{DIFFERENTIALS, keyword, script_char};
+use super::{DIFFERENTIALS, keyword};
 use crate::{
+	characters::script_char,
 	faces::{self, Face},
 	symbols as sym,
 	text::Span,

@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use crate::{
 	Notation, Options, Parsed,
 	bars::{ends_operand, settle, settle_colons},
+	characters::{self, script_char},
 	delimiters::{Delimiters, content_end},
 	diag::{Diagnostic, DiagnosticCode},
 	faces::{self, Face},
@@ -43,6 +44,7 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 		delimiters: Delimiters::default(),
 		variants: Vec::new(),
 		name_texts: HashSet::new(),
+		loose: HashSet::new(),
 	};
 	let (arguments, _) = parser.children(root_id, 0);
 	let items = arguments.into_iter().flat_map(|a| a.items).collect();
@@ -112,6 +114,8 @@ struct Parser<'a> {
 	variants: Vec<&'a str>,
 	/// `<mtext>` elements that hold only a function name and no `mathvariant`: see [`Parser::names_in_text`].
 	name_texts: HashSet<NodeId>,
+	/// The scripts that script characters such as `²` are at the beginning of their element, which are on nothing yet: see [`Parser::scripts_here`].
+	loose: HashSet<NodeId>,
 }
 
 impl<'a> Parser<'a> {
@@ -154,7 +158,132 @@ impl<'a> Parser<'a> {
 			.collect();
 		let items = self.names_in_text(items);
 		let items = self.degrees_here(items, depth);
-		self.primes_here(items, depth)
+		let items = self.primes_here(items, depth);
+		self.scripts_here(items, depth)
+	}
+
+	/// A script character in a row, as in `<mi>x</mi><mo>²</mo>`, is a script on what comes before it. Those side by side are one script, as in `<mo>⁻</mo><mo>¹</mo>`.
+	fn scripts_here(&mut self, items: Vec<Node>, depth: usize) -> Vec<Node> {
+		if self.loose.is_empty() || !items.iter().any(|item| self.loose.contains(&item.id)) {
+			return items;
+		}
+		let mut out: Vec<Node> = Vec::with_capacity(items.len());
+		// The side of the script character that the item before is or ends in.
+		let mut before = None;
+		for item in items {
+			if !self.loose.contains(&item.id) {
+				before = None;
+				out.push(item);
+				continue;
+			}
+			let Node { id, kind: NodeKind::Scripts { base, sub, sup, open } } = item else {
+				out.push(item);
+				continue;
+			};
+			let last = if sup.is_some() { Some(true) } else { Some(false) };
+			let goes_on = before == last && (sub.is_none() || sup.is_none());
+			before = last;
+			let superscript = last == Some(true);
+			if goes_on
+				&& let Some(Node { id: whole, kind: NodeKind::Scripts { sub: under, sup: over, .. } }) = out.last_mut()
+				&& let Some(row) = if superscript { over } else { under }
+				&& let NodeKind::Row(_) = row.kind
+			{
+				let more = sub.or(sup).map_or(Vec::new(), |more| match more.kind {
+					NodeKind::Row(more) => more,
+					_ => vec![*more],
+				});
+				let end = self.sink.span(id).end;
+				let own = std::mem::replace(&mut **row, Node { id, kind: NodeKind::Row(Vec::new()) });
+				**row = self.sink.extend_row(own, more, end);
+				let whole = *whole;
+				self.sink.lengthen(whole, end);
+				continue;
+			}
+			if let Some(mut node) = out.pop_if(|base| characters::bears_script(base) && self.sink.can_wrap(base, depth))
+			{
+				for (row, superscript) in [(sub, false), (sup, true)] {
+					if let Some(row) = row {
+						node = self.sink.script_on(Some(node), *row, superscript, depth);
+					}
+				}
+				out.push(node);
+			} else {
+				out.push(Node { id, kind: NodeKind::Scripts { base, sub, sup, open } });
+			}
+		}
+		out
+	}
+
+	/// `items`, which are all there is in a script, with what script characters stand for in place of those that are on nothing, as in `<msup><mi>x</mi><mo>²</mo></msup>`.
+	fn in_script(&mut self, items: Vec<Node>) -> Vec<Node> {
+		let mut out = Vec::with_capacity(items.len());
+		for item in items {
+			match item.kind {
+				NodeKind::Scripts { base, sub, sup, .. }
+					if self.loose.contains(&item.id) && base.row_items().is_some_and(<[Node]>::is_empty) =>
+				{
+					for row in [sub, sup].into_iter().flatten() {
+						if let NodeKind::Row(more) = row.kind {
+							out.extend(more);
+						}
+					}
+				}
+				kind => out.push(Node { id: item.id, kind }),
+			}
+		}
+		out
+	}
+
+	/// What the characters in `units` are, some of which are scripts or fractions. `before` is what is before them in the same element. The first of them has the id `id`, if there is one.
+	fn notation(
+		&mut self,
+		units: &[(Span, char)],
+		mut id: Option<NodeId>,
+		before: Option<Node>,
+		depth: usize,
+	) -> Vec<Node> {
+		let mut items: Vec<Node> = before.into_iter().collect();
+		let mut rest = units;
+		while let [(span, c), ..] = rest {
+			if let Some((_, superscript)) = script_char(*c) {
+				let run = characters::script_run(rest.iter().map(|unit| unit.1));
+				let row = self.sink.script_row(&rest[..run], id.take());
+				let base = items.pop_if(|base| characters::bears_script(base) && self.sink.can_wrap(base, depth));
+				let first = base.is_none() && items.is_empty();
+				let node = self.sink.script_on(base, row, superscript, depth);
+				if first {
+					self.loose.insert(node.id);
+				}
+				items.push(node);
+				rest = &rest[run..];
+				continue;
+			}
+			let own = id.take().unwrap_or_else(|| self.sink.fresh());
+			if let Some(node) = self.sink.fraction_char(Some(own), *c, *span, depth) {
+				items.push(node);
+				rest = &rest[1..];
+				continue;
+			}
+			let alike = |test: fn(char) -> bool| rest.iter().take_while(|unit| test(unit.1)).count();
+			let digits = alike(|c| c.is_ascii_digit());
+			let letters = alike(|c| c.is_alphabetic() && !characters::is_notation(c));
+			let len = digits.max(letters).max(1);
+			let whole = span.cover(rest[len - 1].0);
+			let text: String = rest[..len].iter().map(|unit| unit.1).collect();
+			let kind = if digits > 0 {
+				for (unit, k) in rest[..len].iter().zip(0..) {
+					self.sink.seg(unit.0, own, Part::Char(k), "digit");
+				}
+				NodeKind::Number(text)
+			} else {
+				self.sink.seg(whole, own, Part::Atom, "text");
+				if letters > 0 { NodeKind::Identifier(text) } else { sign_kind(&text) }
+			};
+			items.push(self.sink.node_with(own, kind, whole));
+			rest = &rest[len..];
+		}
+		items
 	}
 
 	/// A function name in `<mtext>`, as in `<mtext>sin</mtext><mi>x</mi>`, is one, as converters write it, except `min` and `sec` after a number with nothing after them to apply to: `5 min` is minutes, and `2 sec x` is a secant. With a `mathvariant`, it is words.
@@ -401,7 +530,9 @@ impl<'a> Parser<'a> {
 				let items = self.pair(items, depth, local == "mrow");
 				Argument { items, span: Span::new(start.start, self.offset()), divides: false }
 			}
-			"mn" | "mi" | "mo" | "mtext" => self.token_element(local, name, attributes, self_closing, start, owner),
+			"mn" | "mi" | "mo" | "mtext" => {
+				self.token_element(local, name, attributes, self_closing, start, owner, depth)
+			}
 			"mfrac" | "msqrt" | "mroot" | "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" => {
 				if depth >= self.sink.max_depth() {
 					return self.skip_element(
@@ -550,6 +681,7 @@ impl<'a> Parser<'a> {
 	fn script_pairs(&mut self, scripts: Vec<Argument>) -> Vec<(Option<Box<Node>>, Option<Box<Node>>)> {
 		let mut rows = scripts.into_iter().map(|argument| {
 			let Argument { items, span, .. } = argument;
+			let items = self.in_script(items);
 			(!items.is_empty()).then(|| Box::new(self.sink.node(NodeKind::Row(items), span)))
 		});
 		let mut pairs = Vec::new();
@@ -627,7 +759,8 @@ impl<'a> Parser<'a> {
 		let mut rows: Vec<Option<Node>> = Vec::new();
 		for argument in arguments {
 			// A degree sign that is a script on its own is the ring.
-			let items = argument.items.into_iter().map(|item| match item {
+			let items = if local == "mfrac" { argument.items } else { self.in_script(argument.items) };
+			let items = items.into_iter().map(|item| match item {
 				Node { id, kind: NodeKind::Operator(op) } if op == DEGREE => {
 					Node { id, kind: NodeKind::Operator(RING.to_string()) }
 				}
@@ -692,6 +825,7 @@ impl<'a> Parser<'a> {
 	}
 
 	/// `<mn>`, `<mi>`, or `<mo>`: an element whose content is text.
+	#[allow(clippy::too_many_arguments)]
 	fn token_element(
 		&mut self,
 		local: &str,
@@ -700,6 +834,7 @@ impl<'a> Parser<'a> {
 		self_closing: bool,
 		start: Span,
 		owner: NodeId,
+		depth: usize,
 	) -> Argument {
 		self.pos += 1;
 		let first = self.sink.mark();
@@ -789,6 +924,27 @@ impl<'a> Parser<'a> {
 			[span] => self.units(*span).filter(|units| units.iter().map(|u| u.1).eq(content.chars())),
 			_ => None,
 		};
+		// From the first script or fraction that is a character on, as in `<mi>x²</mi>` and `<mn>3½</mn>`, the characters are things of their own.
+		let (units, rest) = match units {
+			Some(mut units) if has_notation(local, content) => {
+				let at = units.iter().position(|unit| characters::is_notation(unit.1)).unwrap_or(units.len());
+				let rest = units.split_off(at);
+				(Some(units), rest)
+			}
+			units => (units, Vec::new()),
+		};
+		if let (Some([]), Some(first), Some(last), [text]) =
+			(units.as_deref(), rest.first(), rest.last(), texts.as_slice())
+		{
+			self.sink.seg(Span::new(text.start, first.0.start), id, Part::Extra, "white space");
+			let items = self.notation(&rest, Some(id), None, depth);
+			self.sink.seg(Span::new(last.0.end, text.end), id, Part::Extra, "white space");
+			return Argument { items, span: whole, divides: false };
+		}
+		let content = match &units {
+			Some(units) if !rest.is_empty() => &content[..units.iter().map(|unit| unit.1.len_utf8()).sum()],
+			_ => content,
+		};
 		// Digits in a face are read as plain ones, and the face is put back on the numeral.
 		let numeral_face = faces::split_number(content);
 		let content = numeral_face.as_ref().map_or(content, |(_, plain)| plain.as_str());
@@ -807,8 +963,11 @@ impl<'a> Parser<'a> {
 		} else {
 			element
 		};
-		let (before, body, trail) =
-			if units.is_some() { split_token(element, content, self.at_end()) } else { (None, content, Vec::new()) };
+		let (before, body, trail) = if units.is_some() {
+			split_token(element, content, rest.is_empty() && self.at_end())
+		} else {
+			(None, content, Vec::new())
+		};
 		let minus = before.map(|_| self.sink.fresh());
 		let stops: Vec<NodeId> = trail.iter().map(|_| self.sink.fresh()).collect();
 		let content = body;
@@ -817,7 +976,8 @@ impl<'a> Parser<'a> {
 		for (k, span) in texts.iter().enumerate() {
 			let text = &self.text[span.start..span.end];
 			let lead = text.len() - text.trim_start().len();
-			let core = Span::new(span.start + lead, span.start + text.trim_end().len().max(lead));
+			let end = span.start + text.trim_end().len().max(lead);
+			let core = Span::new(span.start + lead, rest.first().map_or(end, |unit| unit.0.start));
 			self.sink.seg(Span::new(span.start, core.start), id, Part::Extra, "white space");
 			if k > 0 || core.is_empty() {
 				self.sink.seg(core, id, Part::Extra, "text");
@@ -847,7 +1007,7 @@ impl<'a> Parser<'a> {
 				text_segment = Some(self.sink.mark());
 				self.sink.seg(core, id, Part::Atom, "text");
 			}
-			self.sink.seg(Span::new(core.end, span.end), id, Part::Extra, "white space");
+			self.sink.seg(Span::new(end, span.end), id, Part::Extra, "white space");
 		}
 
 		let all = first..self.sink.mark();
@@ -974,6 +1134,10 @@ impl<'a> Parser<'a> {
 				.with_node(stop);
 				self.sink.diag_full(diagnostic);
 			}
+		}
+		if !rest.is_empty() {
+			let last = items.pop();
+			items.extend(self.notation(&rest, None, last, depth));
 		}
 		Argument { items, span: whole, divides: false }
 	}
@@ -1126,6 +1290,13 @@ fn split_token<'a>(local: &str, content: &'a str, at_end: bool) -> (Option<&'a s
 	};
 	let trail = content[end..].char_indices().map(|(i, c)| &content[end + i..end + i + c.len_utf8()]).collect();
 	(lead, body, trail)
+}
+
+/// Whether scripts and fractions that are characters are to be read as such in the token element `local`, which has `content` in it: `x²`, `3½`, and `H₂O`. In `<mtext>` they are characters of the text, unless there is nothing else in it.
+fn has_notation(local: &str, content: &str) -> bool {
+	let others = |c: char| c.is_alphanumeric() || SIGNS_BEFORE.contains(&c) || PUNCTUATION.contains(&c);
+	content.contains(characters::is_notation)
+		&& content.chars().all(|c| characters::is_notation(c) || (local != "mtext" && others(c)))
 }
 
 /// The element a token is read as: its own, unless its content says otherwise. A numeral, perhaps with a sign before it and punctuation after it, is read as `<mn>`; a `<mn>` with no digits in it, as `<mi>` if it is a letter and as `<mo>` if not; and one character in `<mtext>` that is not an ASCII letter, as `<mi>` if it is a letter and `<mo>` if not.

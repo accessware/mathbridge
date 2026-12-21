@@ -77,6 +77,8 @@ enum Symbol {
 	Prime,
 	/// `°`, which is a ring in a superscript in the tree.
 	Degree,
+	/// Characters that are a script, such as `²` and `₁₂`. True for a superscript.
+	Script(bool),
 	Sqrt,
 	Root,
 	Frac,

@@ -3266,3 +3266,90 @@ fn html_names_for_characters() {
 		assert!(codes(&t).contains(&DiagnosticCode::UnknownName), "{name}");
 	}
 }
+
+/// Scripts and fractions that are one character, as they are pasted or typed, are what they stand for, in every notation: `x²` is `x^2`, and `½` is a fraction.
+#[test]
+fn script_and_fraction_characters() {
+	let options = Options::default();
+	for (typed, latex) in [
+		("x²", "x^2"),
+		("x²³", "x^{23}"),
+		("7y⁻⁴", "7y^{-4}"),
+		("a₁+b₂", "a_1+b_2"),
+		("a₁²", "a_1^2"),
+		("a²₁", "a_1^2"),
+		("(p+q)²", "(p+q)^2"),
+		("eˣ", "e^x"),
+		("Mᵀ", "M^T"),
+		("y′²", "y'^2"),
+		("½", r"\frac{1}{2}"),
+		("5¾", r"5\frac{3}{4}"),
+		("⅔k", r"\frac{2}{3}k"),
+		("x+⅒", r"x+\frac{1}{10}"),
+		("∇²f", r"\nabla^2f"),
+	] {
+		let print = parse(latex, Latex, &options);
+		let word = format!("<m:oMath xmlns:m=\"m\"><m:r><m:t>{typed}</m:t></m:r></m:oMath>");
+		let signs: String = typed.chars().map(|c| format!("<mo>{c}</mo>")).collect();
+		let mathml = format!("<math>{signs}</math>");
+		for (text, notation) in [
+			(typed, Latex),
+			(typed, Notation::AsciiMath),
+			(typed, Notation::UnicodeMath),
+			(word.as_str(), Notation::Omml),
+			(mathml.as_str(), MathMl),
+		] {
+			// Digits in elements of their own are numbers of their own.
+			if notation == MathMl && typed == "x²³" {
+				continue;
+			}
+			let parsed = parse(text, notation, &options);
+			assert!(parsed.tree().same_structure(print.tree()), "{notation} {typed}: {}", parsed.tree());
+			assert_eq!(parsed.diagnostics, [], "{notation} {typed}");
+			for braille in [Nemeth, Ueb] {
+				let expected = translate(latex, Latex, braille, &options);
+				assert_eq!(translate(text, notation, braille, &options).text(), expected.text(), "{notation} {typed}");
+			}
+			check_everything(text, notation, &options);
+		}
+	}
+	// What a line or a function applies to.
+	for (typed, plain) in [("1/x²", "1/x^2"), ("½/n", "(1/2)/n"), ("sin²x", "sin^2x"), ("sumᵢ₌₁ⁿi", "sum_(i=1)^n i")]
+	{
+		let parsed = parse(typed, Notation::AsciiMath, &options);
+		let print = parse(plain, Notation::AsciiMath, &options);
+		assert!(parsed.tree().same_structure(print.tree()), "{typed}: {}", parsed.tree());
+	}
+	// In words they are characters like others.
+	assert_eq!(translate(r"\text{½ of it}", Latex, Notation::AsciiMath, &options).text(), "\"½ of it\"");
+}
+
+/// Converters to MathML put a script character in the element of what it is on, in one of its own, or in a script.
+#[test]
+fn script_characters_in_mathml() {
+	let options = Options::default();
+	for (mathml, latex) in [
+		("<mi>x²</mi>", "x^2"),
+		("<mi>x</mi><mi>&sup2;</mi>", "x^2"),
+		("<mn>10³</mn>", "10^3"),
+		("<mn>−4²,</mn>", "-4^2,"),
+		("<mn>2½</mn>", r"2\frac{1}{2}"),
+		("<mn>2</mn><mn>&frac12;</mn>", r"2\frac{1}{2}"),
+		("<mtext>¼</mtext>", r"\frac{1}{4}"),
+		("<mi>N₂O</mi>", "N_2O"),
+		("<mi mathvariant=\"bold\"> u² </mi>", r"\mathbf{u}^2"),
+		("<msup><mi>x</mi><mo>²</mo></msup>", "x^2"),
+		("<msup><mi>x</mi><mrow><mo>⁻</mo><mn>1</mn></mrow></msup>", "x^{-1}"),
+		("<msub><mi>x</mi><mn>1</mn></msub><mo>²</mo>", "x_1^2"),
+		("<mi>x</mi><mo>⁻</mo><mo>ⁿ</mo><mo>₀</mo><mo>₊</mo><mo>ₖ</mo>", "x_{0+k}^{-n}"),
+		("<msup><mi>x</mi><mrow><mo>⁻</mo><mo>¹</mo></mrow></msup>", "x^{-1}"),
+		("<mfrac><mn>1</mn><mi>r²</mi></mfrac>", r"\frac{1}{r^2}"),
+		("<mo>(</mo><mi>x</mi><mo>)</mo><mo>²</mo>", "(x)^2"),
+	] {
+		let text = format!("<math>{mathml}</math>");
+		let parsed = parse(&text, MathMl, &options);
+		assert!(parsed.tree().same_structure(parse(latex, Latex, &options).tree()), "{mathml}: {}", parsed.tree());
+		assert_eq!(parsed.diagnostics, [], "{mathml}");
+		check_everything(&text, MathMl, &options);
+	}
+}

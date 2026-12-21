@@ -118,66 +118,6 @@ fn unsupported(c: char) -> Option<&'static str> {
 	UNSUPPORTED.iter().find(|(other, _)| *other == c).map(|&(_, name)| name)
 }
 
-/// The superscript characters, each with what it is in a script.
-const SUPERSCRIPTS: &[(char, char)] = &[
-	('\u{2070}', '0'),
-	('\u{00B9}', '1'),
-	('\u{00B2}', '2'),
-	('\u{00B3}', '3'),
-	('\u{2074}', '4'),
-	('\u{2075}', '5'),
-	('\u{2076}', '6'),
-	('\u{2077}', '7'),
-	('\u{2078}', '8'),
-	('\u{2079}', '9'),
-	('\u{207A}', '+'),
-	('\u{207B}', '-'),
-	('\u{207C}', '='),
-	('\u{207D}', '('),
-	('\u{207E}', ')'),
-	('\u{207F}', 'n'),
-	('\u{2071}', 'i'),
-];
-
-/// The subscript characters, each with what it is in a script.
-const SUBSCRIPTS: &[(char, char)] = &[
-	('\u{2080}', '0'),
-	('\u{2081}', '1'),
-	('\u{2082}', '2'),
-	('\u{2083}', '3'),
-	('\u{2084}', '4'),
-	('\u{2085}', '5'),
-	('\u{2086}', '6'),
-	('\u{2087}', '7'),
-	('\u{2088}', '8'),
-	('\u{2089}', '9'),
-	('\u{208A}', '+'),
-	('\u{208B}', '-'),
-	('\u{208C}', '='),
-	('\u{208D}', '('),
-	('\u{208E}', ')'),
-	('\u{2090}', 'a'),
-	('\u{2091}', 'e'),
-	('\u{2092}', 'o'),
-	('\u{2093}', 'x'),
-	('\u{2095}', 'h'),
-	('\u{2096}', 'k'),
-	('\u{2097}', 'l'),
-	('\u{2098}', 'm'),
-	('\u{2099}', 'n'),
-	('\u{209A}', 'p'),
-	('\u{209B}', 's'),
-	('\u{209C}', 't'),
-];
-
-/// What `c` is in a script, and whether it is a superscript, if it is a superscript or a subscript character.
-fn script_char(c: char) -> Option<(char, bool)> {
-	if let Some(&(_, plain)) = SUPERSCRIPTS.iter().find(|(other, _)| *other == c) {
-		return Some((plain, true));
-	}
-	SUBSCRIPTS.iter().find(|(other, _)| *other == c).map(|&(_, plain)| (plain, false))
-}
-
 /// The letters that are also operands in UnicodeMath, the double-struck italic ones of differential calculus, each with the letter the tree has.
 const DIFFERENTIALS: &[(char, char)] =
 	&[('\u{2145}', 'D'), ('\u{2146}', 'd'), ('\u{2147}', 'e'), ('\u{2148}', 'i'), ('\u{2149}', 'j')];

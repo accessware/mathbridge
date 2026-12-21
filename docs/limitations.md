@@ -12,7 +12,7 @@ Not supported in any notation:
 
 - An apostrophe or a hyphen outside a word, quotation marks of other shapes (`„`, `‹`, and ones that do not say which way they face, where braille has a sign for that), and an exclamation point that is not a factorial sign.
 - Contracted words in UEB, apart from the 160 on the library's list (see the judgements below). Other words are written spelled out, and other contracted ones in the input are reported and kept as unknown braille.
-- Text with anything in it but English letters, spaces, the marks `, ; : ?`, full stops, hyphens, and apostrophes, in braille: `\text{1st}` is reported and left out. So are possessives of letters (`x's`) and a degree sign in words. One in mathematics is read.
+- Text with anything in it but English letters, spaces, the marks `, ; : ?`, full stops, hyphens, and apostrophes, in braille: `\text{1st}`, `\text{m²}`, and `\text{½ cup}` are reported and left out. So are possessives of letters (`x's`) and a degree sign in words. One in mathematics is read.
 - A slash in a text with something other than a letter on either side of it, as in `\text{1/2 cup}` or `\text{miles / hour}`. Braille writes no slash inside a word, so the text is reported and left out. With a letter on each side, as in `\text{ m/s}`, the slash is a unit over a unit; see `docs/coverage.md`.
 - Function names other than the twenty-three in `docs/coverage.md`. `\limsup` and `\liminf` are not among those: the upper and lower limits are read and written as `\varlimsup` and `\varliminf`. In braille, a name that is not listed is read as letters, so `arcsec` is read as the letters a, r, c and the function name `sec`.
 - `⊢` and `⊨`, `⊊` and `⊋`, `≺` and `≻`, `⊘` and `⊚`, and every other sign of operation or comparison that is not in `docs/coverage.md`.
@@ -197,7 +197,7 @@ These are the places where the library does something the book does not spell ou
 ## LaTeX
 
 - The reader handles the mathematics inside math mode and nothing else. It does not expand macros, has no notion of environments, and does not process `%` comments or `\begin` and `\end`.
-- Unicode characters are accepted for the letters and signs in the subset (`α`, `×`, `≤`). Other characters are reported.
+- Unicode characters are accepted for the letters, signs, scripts, and fractions in the subset (`α`, `×`, `≤`, `²`, `½`). Other characters are reported.
 - A capital Greek letter that has no LaTeX command because it looks like a Latin letter (capital alpha, for instance) is written as the character itself and reported.
 - A letter in a typeface is written with one command to a letter (`\mathbf{A}\mathbf{B}`), and `\mathcal` for script, which standard LaTeX defines for capitals only. `\mathbf{AB}` is read, and kept when the other text of `Linked` is edited. `\boldsymbol{v}`, bold italic in print, is read as bold.
 

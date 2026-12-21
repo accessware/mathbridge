@@ -242,7 +242,8 @@ impl<'a> Parser<'a> {
 				}
 				// What is between two bars does not begin with a script or a comma, so in `f(x)|_a^b` the bar carries the scripts.
 				let next = lexer::next(self.text, span.end).kind;
-				let alone = matches!(next, Kind::Char(',') | Kind::Symbol(Symbol::Sub | Symbol::Sup));
+				let alone =
+					matches!(next, Kind::Char(',') | Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Script(_)));
 				if alone {
 					self.single = Some(span.start);
 				} else if could_pair_otherwise(&items) {
@@ -399,8 +400,10 @@ impl<'a> Parser<'a> {
 			let simple = self.simple(owner, stop, depth, after_infix);
 			after_infix = false;
 			let next = self.peek();
-			let scripted =
-				matches!(next.kind, Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Prime | Symbol::Degree));
+			let scripted = matches!(
+				next.kind,
+				Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Prime | Symbol::Degree | Symbol::Script(_))
+			);
 			let Some(Simple { before, last, function, limits }) = simple else {
 				if scripted && depth >= self.sink.max_depth() {
 					self.skip_space(owner);
@@ -515,7 +518,7 @@ impl<'a> Parser<'a> {
 			let found = move |last: Last, before: Vec<Node>| Some(Simple { before, last, function, limits: false });
 			let nothing = kind == Kind::End
 				|| is_infix(kind)
-				|| (matches!(kind, Kind::Symbol(Symbol::Prime | Symbol::Degree)) && !first)
+				|| (matches!(kind, Kind::Symbol(Symbol::Prime | Symbol::Degree | Symbol::Script(_))) && !first)
 				|| is_right_bracket(kind);
 			if nothing {
 				let last = Last::One(before.pop()?);
@@ -639,7 +642,7 @@ impl<'a> Parser<'a> {
 					Symbol::Close(_) | Symbol::CloseInvisible | Symbol::RightSign(_) => {
 						return None;
 					}
-					Symbol::Over | Symbol::Sub | Symbol::Sup | Symbol::Degree => return None,
+					Symbol::Over | Symbol::Sub | Symbol::Sup | Symbol::Degree | Symbol::Script(_) => return None,
 					Symbol::Prime => self.operator(sym::PRIME, span, "prime"),
 				},
 				Kind::Number => self.number(span),
@@ -653,7 +656,7 @@ impl<'a> Parser<'a> {
 					self.unknown(span, code, "a backslash with no name after it")
 				}
 				Kind::Char(c) => {
-					let node = match self.character(c, span) {
+					let node = match self.character(c, span, depth) {
 						Some(node) => node,
 						None => {
 							self.take(span, owner, Part::Extra, "math delimiter");
@@ -687,7 +690,7 @@ impl<'a> Parser<'a> {
 		}
 	}
 
-	fn character(&mut self, c: char, span: Span) -> Option<Node> {
+	fn character(&mut self, c: char, span: Span, depth: usize) -> Option<Node> {
 		Some(match c {
 			'a'..='z' | 'A'..='Z' => {
 				if self.letters.last().is_none_or(|at| at + 1 != span.start) {
@@ -718,6 +721,10 @@ impl<'a> Parser<'a> {
 			}
 			'$' => self.leaf(NodeKind::Identifier(sym::DOLLAR.to_string()), span, "dollar sign"),
 			'`' if self.is_outer_delimiter(span) => return None,
+			c if let Some(node) = self.sink.fraction_char(None, c, span, depth) => {
+				self.pos = span.end;
+				node
+			}
 			c if !c.is_ascii() => {
 				let written = c.to_string();
 				let op = canonical_operator(&written);
@@ -1122,16 +1129,23 @@ impl<'a> Parser<'a> {
 			}
 			base = self.sink.empty_row(self.pos);
 		}
-		if limits && matches!(self.peek().kind, Kind::Symbol(Symbol::Sub | Symbol::Sup)) {
+		if limits && matches!(self.peek().kind, Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Script(_))) {
 			infix = true;
 			base = self.limits(from, base, stop, depth);
 			let next = self.peek();
-			if !matches!(next.kind, Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Prime | Symbol::Degree)) {
+			if !matches!(
+				next.kind,
+				Kind::Symbol(Symbol::Sub | Symbol::Sup | Symbol::Prime | Symbol::Degree | Symbol::Script(_))
+			) {
 				out.push(base);
 				return (primed, infix);
 			}
 			if !matches!(next.kind, Kind::Symbol(Symbol::Prime | Symbol::Degree)) {
-				let which = if next.kind == Kind::Symbol(Symbol::Sup) { "over" } else { "under" };
+				let which = if matches!(next.kind, Kind::Symbol(Symbol::Sup | Symbol::Script(true))) {
+					"over"
+				} else {
+					"under"
+				};
 				let message = format!("the base already has something {which} it");
 				self.sink.diag(DiagnosticCode::DoubleScript, next.span, message);
 			}
@@ -1169,8 +1183,8 @@ impl<'a> Parser<'a> {
 					after_prime = false;
 					continue;
 				}
-				Kind::Symbol(Symbol::Sup) => Slot::Superscript,
-				Kind::Symbol(Symbol::Sub) => Slot::Subscript,
+				Kind::Symbol(Symbol::Sup | Symbol::Script(true)) => Slot::Superscript,
+				Kind::Symbol(Symbol::Sub | Symbol::Script(false)) => Slot::Subscript,
 				_ => break,
 			};
 			self.skip_space(owner);
@@ -1190,16 +1204,11 @@ impl<'a> Parser<'a> {
 				base = self.sink.empty_row(self.pos);
 				start = self.pos;
 				id = self.sink.fresh();
-			} else if slot == Slot::Subscript && sup.is_some() && !after_prime {
+			} else if kind == Kind::Symbol(Symbol::Sub) && sup.is_some() && !after_prime {
 				let message = "AsciiMath has a subscript only before a superscript; this was read as if it came first";
 				self.sink.diag(DiagnosticCode::UnexpectedToken, span, message);
 			}
-			let label = if slot == Slot::Superscript { "superscript mark" } else { "subscript mark" };
-			self.take(span, id, Part::Before(slot), label);
-			let (script, closed) = match self.argument(id, Part::Extra, Part::After(slot), stop, depth, true) {
-				Some(found) => found,
-				None => (self.sink.empty_row(self.pos), true),
-			};
+			let (script, closed) = self.script(id, slot, Token { kind, span }, stop, depth);
 			open = (!closed).then_some(slot);
 			if slot == Slot::Subscript {
 				sub = Some(script);
@@ -1220,6 +1229,27 @@ impl<'a> Parser<'a> {
 		(primed, infix)
 	}
 
+	/// The script that `token` begins, or is, and whether it is closed: see [`Parser::argument`].
+	fn script(&mut self, id: NodeId, slot: Slot, token: Token, stop: Stop, depth: usize) -> (Node, bool) {
+		let Token { kind, span } = token;
+		if matches!(kind, Kind::Symbol(Symbol::Script(_))) {
+			let start = span.start + usize::from(self.text[span.start..].starts_with('\\'));
+			self.sink.seg(Span::new(span.start, start), id, Part::Extra, "backslash");
+			let chars: Vec<_> = self.text[start..span.end]
+				.char_indices()
+				.map(|(i, c)| (Span::new(start + i, start + i + c.len_utf8()), c))
+				.collect();
+			self.pos = span.end;
+			return (self.sink.script_row(&chars, None), true);
+		}
+		let above = matches!(slot, Slot::Superscript | Slot::Over);
+		self.take(span, id, Part::Before(slot), if above { "superscript mark" } else { "subscript mark" });
+		match self.argument(id, Part::Extra, Part::After(slot), stop, depth, true) {
+			Some(found) => found,
+			None => (self.sink.empty_row(self.pos), true),
+		}
+	}
+
 	/// The row `script`, if there is one, with `more` after what is in it.
 	fn join(&mut self, script: Option<Node>, more: Vec<Node>, start: usize) -> Node {
 		match script {
@@ -1237,24 +1267,19 @@ impl<'a> Parser<'a> {
 		loop {
 			let Token { kind, span } = self.peek();
 			let (slot, taken) = match kind {
-				Kind::Symbol(Symbol::Sup) => (Slot::Over, modifiers.over.is_some()),
-				Kind::Symbol(Symbol::Sub) => (Slot::Under, modifiers.under.is_some()),
+				Kind::Symbol(Symbol::Sup | Symbol::Script(true)) => (Slot::Over, modifiers.over.is_some()),
+				Kind::Symbol(Symbol::Sub | Symbol::Script(false)) => (Slot::Under, modifiers.under.is_some()),
 				_ => break,
 			};
 			if taken {
 				break;
 			}
 			self.skip_space(id);
-			if slot == Slot::Under && modifiers.over.is_some() {
+			if kind == Kind::Symbol(Symbol::Sub) && modifiers.over.is_some() {
 				let message = "AsciiMath has a subscript only before a superscript; this was read as if it came first";
 				self.sink.diag(DiagnosticCode::UnexpectedToken, span, message);
 			}
-			let label = if slot == Slot::Over { "superscript mark" } else { "subscript mark" };
-			self.take(span, id, Part::Before(slot), label);
-			let (script, closed) = match self.argument(id, Part::Extra, Part::After(slot), stop, depth, true) {
-				Some(found) => found,
-				None => (self.sink.empty_row(self.pos), true),
-			};
+			let (script, closed) = self.script(id, slot, Token { kind, span }, stop, depth);
 			modifiers.open = (!closed).then_some(slot);
 			*(if slot == Slot::Over { &mut modifiers.over } else { &mut modifiers.under }) = Some(script);
 			end = self.pos;

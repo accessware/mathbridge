@@ -14,6 +14,7 @@ use super::{BLANK_PART, DOUBLE_OVERLINE};
 use crate::{
 	Notation, Options, Parsed,
 	bars::{settle, settle_colons},
+	characters,
 	delimiters::{Delimiters, content_end},
 	diag::{Diagnostic, DiagnosticCode},
 	faces::{self, Face},
@@ -1264,6 +1265,8 @@ impl<'a> Parser<'a> {
 				}
 				items.push(node);
 				len
+			} else if characters::is_notation(c) && !style.literal {
+				self.notation(&rest[..alike], items, depth)
 			} else if is_letter(c) {
 				self.letters(&rest[..alike], items)
 			} else {
@@ -1409,6 +1412,22 @@ impl<'a> Parser<'a> {
 		let node = self.sink.node(kind, span);
 		self.whole(&glyphs[..len], node.id, "sign");
 		self.delimiters.add(node.id, first..first + 1, first);
+		items.push(node);
+		len
+	}
+
+	/// A character that is a fraction, or characters that are a script on what comes before them.
+	fn notation(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>, depth: usize) -> usize {
+		if let Some(node) = self.sink.fraction_char(None, glyphs[0].c, glyphs[0].span, depth) {
+			items.push(node);
+			return 1;
+		}
+		let superscript = characters::script_char(glyphs[0].c).is_none_or(|(_, superscript)| superscript);
+		let len = characters::script_run(glyphs.iter().map(|glyph| glyph.c)).max(1);
+		let chars: Vec<_> = glyphs[..len].iter().map(|glyph| (glyph.span, glyph.c)).collect();
+		let row = self.sink.script_row(&chars, None);
+		let base = items.pop_if(|base| characters::bears_script(base) && self.sink.can_wrap(base, depth));
+		let node = self.sink.script_on(base, row, superscript, depth);
 		items.push(node);
 		len
 	}

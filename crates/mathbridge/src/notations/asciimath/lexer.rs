@@ -5,7 +5,10 @@
 use std::sync::OnceLock;
 
 use super::{SYMBOLS, Symbol, Takes};
-use crate::text::Span;
+use crate::{
+	characters::{script_char, script_run},
+	text::Span,
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Kind {
@@ -116,6 +119,10 @@ pub(super) fn next(text: &str, pos: usize) -> Token {
 	}
 	if c == '°' {
 		return token(Kind::Symbol(Symbol::Degree), slash + c.len_utf8());
+	}
+	if let Some((_, superscript)) = script_char(c) {
+		let run: usize = rest.chars().take(script_run(rest.chars())).map(char::len_utf8).sum();
+		return token(Kind::Symbol(Symbol::Script(superscript)), slash + run);
 	}
 	if let Some((symbol, len)) = symbol(rest) {
 		let takes_brackets = matches!(symbol, Symbol::Text | Symbol::WideSpace | Symbol::Unsupported(Takes::Attribute));

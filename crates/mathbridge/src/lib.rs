@@ -48,6 +48,7 @@
 )]
 
 pub mod braille;
+mod characters;
 #[cfg(any(feature = "mathml", feature = "omml"))]
 mod delimiters;
 pub mod diag;

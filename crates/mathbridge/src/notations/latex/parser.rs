@@ -12,6 +12,7 @@ use super::{CommandKind, Side, command, is_command_prefix};
 use crate::{
 	Notation, Options, Parsed,
 	bars::{bar_sign, could_pair_otherwise, ends_operand, may_open, settle, settle_colons},
+	characters::{script_char, script_run},
 	diag::{Diagnostic, DiagnosticCode},
 	faces::{self, Face},
 	letters,
@@ -64,6 +65,26 @@ enum Tok<'a> {
 /// The degree sign, as a character or as the `gensymb` command.
 fn is_degree(tok: Tok) -> bool {
 	matches!(tok, Tok::Char('\u{B0}') | Tok::Command("degree"))
+}
+
+/// True for what comes after the thing it is a script on: a mark of a script, a prime, a degree sign, or a script character, such as `²`.
+fn begins_script(tok: Tok) -> bool {
+	matches!(tok, Tok::Char('^' | '_' | '\'' | '\u{2032}')) || is_degree(tok) || is_script(tok)
+}
+
+/// True for a script character.
+fn is_script(tok: Tok) -> bool {
+	matches!(tok, Tok::Char(c) if script_char(c).is_some())
+}
+
+/// True for `^` and for a superscript character, and false for `_` and for a subscript one.
+fn script_side(tok: Tok) -> Option<bool> {
+	match tok {
+		Tok::Char('^') => Some(true),
+		Tok::Char('_') => Some(false),
+		Tok::Char(c) => script_char(c).map(|(_, superscript)| superscript),
+		_ => None,
+	}
 }
 
 /// What ends the row being parsed, besides the end of the input.
@@ -246,7 +267,7 @@ impl<'a> Parser<'a> {
 					break;
 				}
 				// What is between two bars does not begin with a script, so in `f(x)|_a^b` the bar carries the scripts.
-				let scripted = self.text[end..].trim_start().starts_with(['^', '_']);
+				let scripted = self.text[end..].trim_start().starts_with(|c| script_side(Tok::Char(c)).is_some());
 				if side == Side::Right || (side == Side::Either && after_operand && scripted) {
 					self.single = Some(self.pos);
 					self.item(owner, stop, depth, &mut items);
@@ -306,7 +327,7 @@ impl<'a> Parser<'a> {
 			}
 			piece => piece,
 		};
-		if !matches!(tok, Tok::Char('^' | '_' | '\'' | '\u{2032}')) && !is_degree(tok) {
+		if !begins_script(tok) {
 			match piece {
 				Piece::One(node) => out.push(node),
 				Piece::Many(items, _) => out.extend(items),
@@ -347,15 +368,15 @@ impl<'a> Parser<'a> {
 			out.push(base);
 			base = self.sink.empty_row(self.pos);
 		}
-		if limits && matches!(tok, Tok::Char('^' | '_')) {
+		if limits && script_side(tok).is_some() {
 			base = self.limits(from, base, stop, depth);
 			let (tok, end) = self.peek();
-			if !matches!(tok, Tok::Char('^' | '_' | '\'' | '\u{2032}')) && !is_degree(tok) {
+			if !begins_script(tok) {
 				out.push(base);
 				return;
 			}
-			if matches!(tok, Tok::Char('^' | '_')) {
-				let which = if tok == Tok::Char('^') { "over" } else { "under" };
+			if let Some(superscript) = script_side(tok) {
+				let which = if superscript { "over" } else { "under" };
 				let mark = Span::new(self.pos, end);
 				self.sink.diag(
 					DiagnosticCode::DoubleScript,
@@ -422,16 +443,14 @@ impl<'a> Parser<'a> {
 				primes_only = false;
 				continue;
 			}
-			let slot = match tok {
-				Tok::Char('^') => Slot::Superscript,
-				Tok::Char('_') => Slot::Subscript,
-				_ => break,
+			let slot = match script_side(tok) {
+				Some(true) => Slot::Superscript,
+				Some(false) => Slot::Subscript,
+				None => break,
 			};
 			let mark = Span::new(self.pos, end);
 			if slot == Slot::Superscript && primes_only {
-				self.sink.seg(mark, id, Part::Before(slot), "superscript mark");
-				self.pos = end;
-				let (script, closed) = self.script_argument(id, slot, stop, depth);
+				let (script, closed) = self.script(id, slot, stop, depth);
 				open = (!closed).then_some(slot);
 				if let Some(row @ Node { kind: NodeKind::Row(_), .. }) = sup.take() {
 					let more = match script.kind {
@@ -460,10 +479,7 @@ impl<'a> Parser<'a> {
 				id = self.sink.fresh();
 				primes_only = false;
 			}
-			let label = if slot == Slot::Superscript { "superscript mark" } else { "subscript mark" };
-			self.sink.seg(mark, id, Part::Before(slot), label);
-			self.pos = end;
-			let (script, closed) = self.script_argument(id, slot, stop, depth);
+			let (script, closed) = self.script(id, slot, stop, depth);
 			open = (!closed).then_some(slot);
 			if slot == Slot::Superscript {
 				sup = Some(script);
@@ -475,6 +491,27 @@ impl<'a> Parser<'a> {
 		out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
 	}
 
+	/// The script that begins here, with its mark, or that the characters here are, and whether it is closed.
+	fn script(&mut self, id: NodeId, slot: Slot, stop: Stop, depth: usize) -> (Node, bool) {
+		let (tok, end) = self.peek();
+		if !is_script(tok) {
+			let above = matches!(slot, Slot::Superscript | Slot::Over);
+			let label = if above { "superscript mark" } else { "subscript mark" };
+			self.sink.seg(Span::new(self.pos, end), id, Part::Before(slot), label);
+			self.pos = end;
+			return self.script_argument(id, slot, stop, depth);
+		}
+		let start = self.pos;
+		let rest = &self.text[start..];
+		let chars: Vec<_> = rest
+			.char_indices()
+			.take(script_run(rest.chars()))
+			.map(|(i, c)| (Span::new(start + i, start + i + c.len_utf8()), c))
+			.collect();
+		self.pos = chars.last().map_or(end, |(span, _)| span.end);
+		(self.sink.script_row(&chars, None), true)
+	}
+
 	/// What follows `^` and `_` after an operator that has them over and under it.
 	fn limits(&mut self, from: usize, base: Node, stop: Stop, depth: usize) -> Node {
 		let id = self.sink.fresh();
@@ -483,19 +520,15 @@ impl<'a> Parser<'a> {
 		let mut end = self.pos;
 		loop {
 			self.skip_space(id);
-			let (tok, after) = self.peek();
-			let (slot, taken) = match tok {
-				Tok::Char('^') => (Slot::Over, modifiers.over.is_some()),
-				Tok::Char('_') => (Slot::Under, modifiers.under.is_some()),
-				_ => break,
+			let (slot, taken) = match script_side(self.peek().0) {
+				Some(true) => (Slot::Over, modifiers.over.is_some()),
+				Some(false) => (Slot::Under, modifiers.under.is_some()),
+				None => break,
 			};
 			if taken {
 				break;
 			}
-			let label = if slot == Slot::Over { "superscript mark" } else { "subscript mark" };
-			self.sink.seg(Span::new(self.pos, after), id, Part::Before(slot), label);
-			self.pos = after;
-			let (script, closed) = self.script_argument(id, slot, stop, depth);
+			let (script, closed) = self.script(id, slot, stop, depth);
 			modifiers.open = (!closed).then_some(slot);
 			*(if slot == Slot::Over { &mut modifiers.over } else { &mut modifiers.under }) = Some(script);
 			end = self.pos;
@@ -588,7 +621,7 @@ impl<'a> Parser<'a> {
 			match tok {
 				Tok::End => return Piece::Nothing,
 				// What it follows takes it as a superscript, or it has nothing.
-				_ if is_degree(tok) => return Piece::Nothing,
+				_ if is_degree(tok) || is_script(tok) => return Piece::Nothing,
 				Tok::Space => self.skip_space(owner),
 				Tok::Char(c) => match c {
 					'0'..='9' => return Piece::One(self.number(single)),
@@ -639,6 +672,10 @@ impl<'a> Parser<'a> {
 					'$' if self.is_outer_math_shift(span) => {
 						self.sink.seg(span, owner, Part::Extra, "math shift");
 						self.pos = end;
+					}
+					c if let Some(node) = self.sink.fraction_char(None, c, span, depth) => {
+						self.pos = end;
+						return Piece::One(node);
 					}
 					c if !c.is_ascii() => {
 						let written = &self.text[span.start..span.end];

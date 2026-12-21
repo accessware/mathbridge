@@ -112,6 +112,12 @@ impl<'a> Sink<'a> {
 		Node { id, kind: NodeKind::Row(items) }
 	}
 
+	/// Has the node `id` go on to `end`, after something was added at the end of what is in it.
+	pub(crate) fn lengthen(&mut self, id: NodeId, end: usize) {
+		let span = &mut self.spans[id.0 as usize];
+		span.end = span.end.max(end);
+	}
+
 	/// Measures `node` again, after something in it was changed in place. What it is in has to be measured after it.
 	pub(crate) fn measure(&mut self, node: &Node) {
 		self.heights[node.id.0 as usize] = self.height_from_children(node) as u32;
