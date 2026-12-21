@@ -243,6 +243,11 @@ impl<'a> Sink<'a> {
 		self.segments.len()
 	}
 
+	/// Where [`Sink::mark`] was when the last segments were recorded that are all at `offset` or after it. It looks only at those.
+	pub(crate) fn mark_at(&self, offset: usize) -> usize {
+		self.segments.iter().rposition(|segment| segment.span.start < offset).map_or(0, |last| last + 1)
+	}
+
 	/// Gives the segments at `range` (positions from [`Sink::mark`]) to another node. Used when a parser only learns later what some text was: a `)` that turns out to close a group belongs to the group. With `demote`, the segments also stop standing for any part of the node.
 	pub(crate) fn give(&mut self, range: std::ops::Range<usize>, node: NodeId, demote: bool) {
 		for segment in self.segments.get_mut(range).unwrap_or_default() {

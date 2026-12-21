@@ -213,6 +213,8 @@ pub(crate) fn modify(sink: &mut Sink, from: usize, id: NodeId, base: Node, modif
 				parts.extend(row.row_items().unwrap_or_default().iter().map(|item| item.id));
 			}
 			let core = inner.id;
+			// A mark that the base had already can have been read before `from`.
+			let from = from.min(sink.mark_at(sink.span(base.id).start));
 			sink.fold(from, &parts, core);
 			return sink.node_with(core, NodeKind::Operator(sign.to_string()), span);
 		}

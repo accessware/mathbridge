@@ -38,9 +38,9 @@ impl Span {
 		self.end.saturating_sub(self.start)
 	}
 
-	/// True if no bytes are covered.
+	/// True if no bytes are covered, as [`Span::len`] counts them.
 	pub fn is_empty(self) -> bool {
-		self.start == self.end
+		self.len() == 0
 	}
 
 	/// The smallest span that contains both `self` and `other`.

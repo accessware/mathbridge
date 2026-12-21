@@ -3900,3 +3900,30 @@ fn scripts_on_texts_that_end_in_brackets() {
 	}
 	check_everything("(<mo>°</mo>)", MathMl, &ascii());
 }
+
+/// A dot under an equals sign and then one over it are one sign, `≑`, and the first of them was left on a node that was gone. Found by the property tests.
+#[test]
+fn marks_that_make_one_sign_in_either_order() {
+	for (input, notation) in [
+		("\"7,^4^4", Ueb),
+		("\"7^4,^4", Ueb),
+		("x \"7,^4^4 #7", Ueb),
+		(r"\overset{\cdot}{\underset{\cdot}{=}}", Latex),
+		(r"\underset{\cdot}{\overset{\cdot}{=}}", Latex),
+		("underset(.)(overset(.)(=))", AsciiMath),
+		("=\u{323}\u{307}", Notation::UnicodeMath),
+		("=┬˙┴˙", Notation::UnicodeMath),
+	] {
+		check_everything(input, notation, &ascii());
+	}
+	assert_eq!(parse("\"7,^4^4", Ueb, &ascii()).tree().to_string(), r#"(row (op "≑"))"#);
+}
+
+/// A span that ends before it begins covers nothing, and said that it was not empty.
+#[test]
+fn a_span_the_wrong_way_round_is_empty() {
+	let mut span = mathbridge::Span::empty(5);
+	span.end = 3;
+	assert!(span.is_empty());
+	assert_eq!(span.len(), 0);
+}
