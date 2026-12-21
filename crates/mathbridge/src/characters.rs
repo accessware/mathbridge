@@ -5,7 +5,10 @@
 use crate::{
 	map::Part,
 	sink::Sink,
-	symbols::{DEGREE, OperatorClass, RING, canonical_operator, is_primes, operator_class},
+	symbols::{
+		DEGREE, OperatorClass, PRIME, RING, bears_degree, bears_prime, canonical_operator, is_primes, operator_class,
+		prime_count,
+	},
 	text::Span,
 	tree::{Node, NodeId, NodeKind, Slot},
 };
@@ -213,6 +216,74 @@ impl Sink<'_> {
 			}
 		}
 		self.new_script(base, row, superscript, whole, depth)
+	}
+
+	/// Primes and degree signs in a row, as signs that are typed after what they are on, which is how MathML and Office Math have them. The row is nested `depth` constructs deep.
+	///
+	/// - A run of primes is a superscript on what is before it, if that takes one ([`bears_prime`]) and the tree can grow there; more primes on one with primes already are added to them. A double prime is two primes, and a triple prime three.
+	/// - A degree sign is a ring in a superscript on what is before it, if that takes one ([`bears_degree`]), or on nothing, as in `°C`. One that is all there is in the row is the ring.
+	pub(crate) fn marks_here(&mut self, items: Vec<Node>, depth: usize) -> Vec<Node> {
+		let is_mark = |item: &Node| matches!(&item.kind, NodeKind::Operator(op) if prime_count(op) > 0 || op == DEGREE);
+		if !items.iter().any(is_mark) {
+			return items;
+		}
+		let alone = items.len() == 1;
+		let mut out: Vec<Node> = Vec::with_capacity(items.len());
+		let mut items = items.into_iter().peekable();
+		while let Some(item) = items.next() {
+			let NodeKind::Operator(op) = &item.kind else {
+				out.push(item);
+				continue;
+			};
+			if op == DEGREE {
+				let ring = Node { id: item.id, kind: NodeKind::Operator(RING.to_string()) };
+				if alone {
+					out.push(ring);
+					continue;
+				}
+				let span = self.span(ring.id);
+				let base = out.pop_if(|base| bears_degree(base) && self.can_wrap(base, depth));
+				let base = base.unwrap_or_else(|| self.empty_row(span.start));
+				let start = self.span(base.id).start.min(span.start);
+				let row = self.node(NodeKind::Row(vec![ring]), span);
+				let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
+				let node = self.node(kind, Span::new(start, span.end));
+				out.push(self.item(node, depth));
+				continue;
+			}
+			if prime_count(op) == 0 {
+				out.push(item);
+				continue;
+			}
+			let mut run = vec![item];
+			while let Some(more) =
+				items.next_if(|next| matches!(&next.kind, NodeKind::Operator(op) if prime_count(op) > 0))
+			{
+				run.push(more);
+			}
+			let span = self.span(run[0].id).cover(self.span(run[run.len() - 1].id));
+			let mut primes = Vec::new();
+			for sign in run {
+				let count = match &sign.kind {
+					NodeKind::Operator(op) => prime_count(op),
+					_ => 1,
+				};
+				let end = self.span(sign.id).end;
+				primes.push(Node { id: sign.id, kind: NodeKind::Operator(PRIME.to_string()) });
+				for _ in 1..count {
+					primes.push(self.node(NodeKind::Operator(PRIME.to_string()), Span::empty(end)));
+				}
+			}
+			match out.pop_if(|base| bears_prime(base) && self.can_wrap(base, depth) && self.can_wrap_leaf(depth)) {
+				Some(base) => {
+					let row = self.node(NodeKind::Row(primes), span);
+					let node = self.script_on(Some(base), row, true, depth);
+					out.push(node);
+				}
+				None => out.extend(primes),
+			}
+		}
+		out
 	}
 
 	fn new_script(&mut self, base: Node, row: Node, superscript: bool, span: Span, depth: usize) -> Node {

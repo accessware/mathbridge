@@ -24,9 +24,8 @@ use crate::{
 	quotes::settle_quotes,
 	sink::Sink,
 	symbols::{
-		BAR, BRACE_UNDER, DEGREE, DOUBLE_BAR, INTEGRAL, MACRON, MINUS, MODULO, OperatorClass, PARALLEL, RING, SLASH,
-		bears_degree, canonical_operator, is_dash, is_function_name, is_integral, is_sign_identifier, operator_class,
-		prime_count,
+		BAR, BRACE_UNDER, DEGREE, DOUBLE_BAR, INTEGRAL, MACRON, MINUS, MODULO, OperatorClass, PARALLEL, SLASH,
+		canonical_operator, is_dash, is_function_name, is_integral, is_sign_identifier, operator_class, prime_count,
 	},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
@@ -341,6 +340,8 @@ impl<'a> Parser<'a> {
 			glyphs.extend(point);
 		}
 		self.flush(&mut glyphs, &mut items, owner, depth);
+		// Before the delimiters are paired, as they are typed: a closing bracket takes primes, as in `(x)′`.
+		let items = self.sink.marks_here(items, depth);
 		let items = self.delimiters.pair(&mut self.sink, items, depth, spliced);
 		(items, end)
 	}
@@ -1271,7 +1272,7 @@ impl<'a> Parser<'a> {
 			} else if is_letter(c) {
 				self.letters(&rest[..alike], items)
 			} else {
-				self.sign(&rest[..alike], items, depth)
+				self.sign(&rest[..alike], items)
 			};
 			i += len;
 		}
@@ -1378,7 +1379,7 @@ impl<'a> Parser<'a> {
 	}
 
 	/// A sign that is not a letter or a numeral.
-	fn sign(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>, depth: usize) -> usize {
+	fn sign(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>) -> usize {
 		let mut text = glyphs[0].c.to_string();
 		let mut len = 1;
 		if glyphs.get(1).is_some_and(|glyph| glyph.c == '\u{0338}') {
@@ -1390,10 +1391,10 @@ impl<'a> Parser<'a> {
 		}
 		let sign = canonical_operator(&text);
 		if prime_count(sign) > 0 {
-			return self.primes(glyphs, items, depth);
+			return self.primes(glyphs, items);
 		}
 		if sign == DEGREE {
-			return self.degree(glyphs, items, depth);
+			return self.degree(glyphs, items);
 		}
 		let span = cover(&glyphs[..len]);
 		if glyphs[0].style.literal && is_dash(sign) {
@@ -1427,15 +1428,25 @@ impl<'a> Parser<'a> {
 		let len = characters::script_run(glyphs.iter().map(|glyph| glyph.c)).max(1);
 		let chars: Vec<_> = glyphs[..len].iter().map(|glyph| (glyph.span, glyph.c)).collect();
 		let row = self.sink.script_row(&chars, None);
+		// Primes just before are on what is before them first, so that `y′²` has one superscript.
+		let primes = items
+			.iter()
+			.rev()
+			.take_while(|item| matches!(&item.kind, NodeKind::Operator(op) if prime_count(op) > 0))
+			.count();
+		if primes > 0 {
+			let tail = items.split_off(items.len().saturating_sub(primes + 1));
+			items.extend(self.sink.marks_here(tail, depth));
+		}
 		let base = items.pop_if(|base| characters::bears_script(base) && self.sink.can_wrap(base, depth));
 		let node = self.sink.script_on(base, row, superscript, depth);
 		items.push(node);
 		len
 	}
 
-	/// Primes typed after something are a superscript of it, as they are in the other notations.
-	fn primes(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>, depth: usize) -> usize {
-		let mut primes = Vec::new();
+	/// Primes, each a sign for now: [`Sink::marks_here`] puts them on what is before them when the row is read.
+	fn primes(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>) -> usize {
+		let mut len = 0;
 		for glyph in glyphs {
 			let text = glyph.c.to_string();
 			let sign = canonical_operator(&text);
@@ -1444,55 +1455,18 @@ impl<'a> Parser<'a> {
 			}
 			let node = self.sink.node(NodeKind::Operator(sign.to_string()), glyph.span);
 			self.sink.seg(glyph.span, node.id, Part::Atom, "prime");
-			primes.push(node);
-		}
-		let len = primes.len();
-		let takes = |node: &Node| match &node.kind {
-			NodeKind::Operator(op) => matches!(
-				operator_class(op),
-				OperatorClass::Close | OperatorClass::Ellipsis | OperatorClass::Other | OperatorClass::Prefix
-			),
-			_ => true,
-		};
-		match items.pop() {
-			Some(base) if takes(&base) && self.sink.can_wrap(&base, depth) => {
-				let from = self.sink.span(base.id).start;
-				let span = cover(&glyphs[..len]);
-				let sup = self.sink.node(NodeKind::Row(primes), span);
-				let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(sup)), open: None };
-				let node = self.sink.node(kind, Span::new(from.min(span.start), span.end));
-				items.push(node);
-			}
-			before => {
-				items.extend(before);
-				items.extend(primes);
-			}
+			items.push(node);
+			len += 1;
 		}
 		len
 	}
 
-	/// A degree sign is a ring in a superscript on what comes before it, as TeX writes it, or on nothing, as in `°C`. One with nothing on either side, as in a superscript of its own, is the ring.
-	fn degree(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>, depth: usize) -> usize {
+	/// A degree sign, a sign for now: [`Sink::marks_here`] makes it a ring in a superscript when the row is read.
+	fn degree(&mut self, glyphs: &[Glyph], items: &mut Vec<Node>) -> usize {
 		let span = glyphs[0].span;
-		let ring = self.sink.node(NodeKind::Operator(RING.to_string()), span);
-		self.sink.seg(span, ring.id, Part::Atom, "degree sign");
-		let base = match items.pop() {
-			Some(base) if bears_degree(&base) && self.sink.can_wrap(&base, depth) => Some(base),
-			before => {
-				items.extend(before);
-				None
-			}
-		};
-		if base.is_none() && items.is_empty() && glyphs.len() == 1 {
-			items.push(ring);
-			return 1;
-		}
-		let base = base.unwrap_or_else(|| self.sink.empty_row(span.start));
-		let start = self.sink.span(base.id).start.min(span.start);
-		let row = self.sink.node(NodeKind::Row(vec![ring]), span);
-		let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
-		let node = self.sink.node(kind, Span::new(start, span.end));
-		items.push(self.sink.item(node, depth));
+		let node = self.sink.node(NodeKind::Operator(DEGREE.to_string()), span);
+		self.sink.seg(span, node.id, Part::Atom, "degree sign");
+		items.push(node);
 		1
 	}
 

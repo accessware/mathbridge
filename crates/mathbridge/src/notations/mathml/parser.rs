@@ -23,8 +23,8 @@ use crate::{
 	sink::Sink,
 	symbols::{
 		BLANK, DEGREE, DOUBLE_BAR, ELLIPSIS, INFINITY, MACRON, MINUS, OperatorClass, PARALLEL, PERCENT, PRIME,
-		QUESTION, RING, bears_degree, canonical_operator, is_function_name, is_primes, is_sign_identifier,
-		operator_class, single_char,
+		QUESTION, RING, canonical_operator, is_function_name, is_sign_identifier, operator_class, prime_count,
+		single_char,
 	},
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
@@ -157,8 +157,7 @@ impl<'a> Parser<'a> {
 			})
 			.collect();
 		let items = self.names_in_text(items);
-		let items = self.degrees_here(items, depth);
-		let items = self.primes_here(items, depth);
+		let items = self.sink.marks_here(items, depth);
 		self.scripts_here(items, depth)
 	}
 
@@ -313,88 +312,6 @@ impl<'a> Parser<'a> {
 			}
 		}
 		items
-	}
-
-	/// A prime in a row is a superscript on what comes before it, as it is in UnicodeMath and in print: `<mi>y</mi><mo>′</mo>` is `y′`. The row is nested `depth` constructs deep; where a superscript would make the tree too tall, the prime stays a sign.
-	fn primes_here(&mut self, items: Vec<Node>, depth: usize) -> Vec<Node> {
-		if !items.iter().any(|item| prime_count(item) > 0) {
-			return items;
-		}
-		let mut out: Vec<Node> = Vec::with_capacity(items.len());
-		for item in items {
-			let count = prime_count(&item);
-			let bears = out.last().is_some_and(|base| {
-				!matches!(base.kind, NodeKind::Operator(_) | NodeKind::Text(_))
-					&& self.sink.can_wrap(base, depth)
-					&& self.sink.can_wrap_leaf(depth)
-			});
-			if count == 0 || !bears {
-				out.push(item);
-				continue;
-			}
-			let span = self.sink.span(item.id);
-			let mut primes = vec![Node { id: item.id, kind: NodeKind::Operator(PRIME.to_string()) }];
-			for _ in 1..count {
-				primes.push(self.sink.node(NodeKind::Operator(PRIME.to_string()), Span::empty(span.end)));
-			}
-			let Some(mut base) = out.pop() else { continue };
-			let start = self.sink.span(base.id).start;
-			match &mut base.kind {
-				// More primes on a base with primes already, or a first superscript on one with a subscript.
-				NodeKind::Scripts { sup: Some(sup), .. } if is_primes(sup) => {
-					if let NodeKind::Row(row) = &mut sup.kind {
-						row.extend(primes);
-					}
-					out.push(base);
-				}
-				NodeKind::Scripts { sup: sup @ None, .. } => {
-					*sup = Some(Box::new(self.sink.node(NodeKind::Row(primes), span)));
-					self.sink.measure(&base);
-					out.push(base);
-				}
-				_ => {
-					let row = self.sink.node(NodeKind::Row(primes), span);
-					let kind =
-						NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
-					out.push(self.sink.node(kind, Span::new(start, span.end)));
-				}
-			}
-		}
-		out
-	}
-
-	/// A degree sign in a row is a ring in a superscript on what comes before it, as TeX writes it, or on nothing, as in `°C`. One on its own is a ring.
-	fn degrees_here(&mut self, items: Vec<Node>, depth: usize) -> Vec<Node> {
-		if !items.iter().any(is_degree_sign) {
-			return items;
-		}
-		let alone = items.len() == 1;
-		let mut out: Vec<Node> = Vec::with_capacity(items.len());
-		for item in items {
-			if !is_degree_sign(&item) {
-				out.push(item);
-				continue;
-			}
-			let ring = Node { id: item.id, kind: NodeKind::Operator(RING.to_string()) };
-			if alone {
-				out.push(ring);
-				continue;
-			}
-			let span = self.sink.span(ring.id);
-			let base = match out.pop() {
-				Some(base) if bears_degree(&base) && self.sink.can_wrap(&base, depth) => base,
-				before => {
-					out.extend(before);
-					self.sink.empty_row(span.start)
-				}
-			};
-			let start = self.sink.span(base.id).start.min(span.start);
-			let row = self.sink.node(NodeKind::Row(vec![ring]), span);
-			let kind = NodeKind::Scripts { base: Box::new(base), sub: None, sup: Some(Box::new(row)), open: None };
-			let node = self.sink.node(kind, Span::new(start, span.end));
-			out.push(self.sink.item(node, depth));
-		}
-		out
 	}
 
 	/// Reads child elements until the end tag of the innermost open element, the end tag of one further out, or the end of the input. Text between them is attributed to `owner`.
@@ -1119,7 +1036,10 @@ impl<'a> Parser<'a> {
 		let node = self.sink.node_with(id, kind, whole);
 		let mut items = Vec::new();
 		// A double prime and a triple prime are two primes and three, as they are when typed as apostrophes.
-		let primes = prime_count(&node);
+		let primes = match &node.kind {
+			NodeKind::Operator(op) => prime_count(op),
+			_ => 0,
+		};
 		if primes >= 2 {
 			items.push(Node { id: node.id, kind: NodeKind::Operator(PRIME.to_string()) });
 			for _ in 1..primes {
@@ -1426,21 +1346,4 @@ fn line(mut row: Node) -> Node {
 fn is_zero_length(value: &str) -> bool {
 	let number = value.trim().trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
 	number.parse::<f64>().is_ok_and(|n| n == 0.0)
-}
-
-/// How many primes `node` is, if it is a sign of one, two, or three.
-fn prime_count(node: &Node) -> usize {
-	match &node.kind {
-		NodeKind::Operator(op) => match op.as_str() {
-			PRIME => 1,
-			"\u{2033}" => 2,
-			"\u{2034}" => 3,
-			_ => 0,
-		},
-		_ => 0,
-	}
-}
-
-fn is_degree_sign(node: &Node) -> bool {
-	matches!(&node.kind, NodeKind::Operator(op) if op == DEGREE)
 }

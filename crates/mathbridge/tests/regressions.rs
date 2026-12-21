@@ -4166,3 +4166,42 @@ fn a_numeral_with_a_control_character_is_well_formed_mathml() {
 	assert!(!t.text().contains('\u{0}'), "{:?}", t.text());
 	assert!(t.text().contains("<mn>\u{FFFD}1</mn>"), "{:?}", t.text());
 }
+
+/// MathML and Office Math read primes and degree signs after what they are on by one pass, and so alike. They had a pass each, with other rules for what takes a prime and for a degree sign on its own: MathML put the degree of `x′°` on the prime, and Office Math kept `″` as one sign and put a prime after a subscript in a second superscript.
+#[test]
+fn primes_and_degrees_are_read_alike_in_mathml_and_office_math() {
+	const W: &str = r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math""#;
+	let cases = [
+		(
+			"<mtext>ft</mtext><mo>′</mo>",
+			r#"<m:r><m:rPr><m:nor/></m:rPr><m:t>ft</m:t></m:r><m:r><m:t>′</m:t></m:r>"#,
+			None,
+		),
+		("<mo>″</mo>", "<m:r><m:t>″</m:t></m:r>", Some(r#"(row (op "′") (op "′"))"#)),
+		("<mi>x</mi><mo>+</mo><mo>′</mo>", "<m:r><m:t>x+′</m:t></m:r>", None),
+		("<mo>…</mo><mo>′</mo>", "<m:r><m:t>…′</m:t></m:r>", None),
+		(
+			"<mo>°</mo><mi>C</mi>",
+			r#"<m:r><m:t>°</m:t></m:r><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>C</m:t></m:r>"#,
+			Some(r#"(row (scripts (row) (sup (row (op "∘")))) (id "C"))"#),
+		),
+		(
+			"<msub><mi>x</mi><mn>1</mn></msub><mo>′</mo>",
+			"<m:sSub><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sub><m:r><m:t>1</m:t></m:r></m:sub></m:sSub><m:r><m:t>′</m:t></m:r>",
+			Some(r#"(row (scripts (id "x") (sub (row (num "1"))) (sup (row (op "′")))))"#),
+		),
+		(
+			"<mi>x</mi><mo>′</mo><mo>°</mo>",
+			"<m:r><m:t>x′°</m:t></m:r>",
+			Some(r#"(row (scripts (scripts (id "x") (sup (row (op "′")))) (sup (row (op "∘")))))"#),
+		),
+	];
+	for (mathml, omml, tree) in cases {
+		let from_mathml = parse(&format!("<math>{mathml}</math>"), MathMl, &Options::default()).tree().to_string();
+		let from_omml = parse(&format!("<m:oMath {W}>{omml}</m:oMath>"), Omml, &Options::default()).tree().to_string();
+		assert_eq!(from_mathml, from_omml, "{mathml}");
+		if let Some(tree) = tree {
+			assert_eq!(from_mathml, tree, "{mathml}");
+		}
+	}
+}

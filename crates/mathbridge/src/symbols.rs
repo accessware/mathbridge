@@ -757,6 +757,15 @@ pub(crate) fn bears_degree(node: &crate::Node) -> bool {
 	)
 }
 
+/// True if primes straight after `node` are a superscript on it: anything but a sign of operation or comparison, a mark of punctuation, or what opens something. A closing bracket takes them, as in `(x)′` where the brackets are not paired yet, and so does an ellipsis, a prefix such as `∂`, and a sign this crate has no class for.
+pub(crate) fn bears_prime(node: &crate::Node) -> bool {
+	let crate::NodeKind::Operator(op) = &node.kind else { return true };
+	matches!(
+		operator_class(op),
+		OperatorClass::Close | OperatorClass::Ellipsis | OperatorClass::Other | OperatorClass::Prefix
+	)
+}
+
 /// True if `node` is a row of primes and nothing else.
 pub(crate) fn is_primes(node: &crate::Node) -> bool {
 	node.row_items().is_some_and(|items| !items.is_empty() && leading_primes(items) == items.len())
