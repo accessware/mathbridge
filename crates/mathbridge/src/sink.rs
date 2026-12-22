@@ -22,7 +22,7 @@ use crate::{
 	diag::{self, Diagnostic, DiagnosticCode},
 	map::{Part, Segment},
 	text::Span,
-	tree::{Node, NodeId, NodeIds, NodeKind},
+	tree::{Node, NodeId, NodeIds, NodeKind, Slot},
 };
 
 /// Collects what a parser produces besides the tree itself.
@@ -443,6 +443,76 @@ pub(crate) fn not_built_render(tree: &Node, notation: Notation) -> Rendered {
 	let mut writer = Writer::new();
 	writer.diag(DiagnosticCode::UnsupportedConstruct, tree.id, not_built_message(notation));
 	writer.finish(notation)
+}
+
+/// A base and the scripts read after it so far, as the readers of LaTeX and AsciiMath build them up.
+pub(crate) struct Scripted {
+	pub id: NodeId,
+	pub start: usize,
+	pub base: Node,
+	pub sub: Option<Node>,
+	pub sup: Option<Node>,
+	/// The script that is not closed, if one is not.
+	pub open: Option<Slot>,
+}
+
+impl Sink<'_> {
+	/// `row`, if it is a row, with `more` after what is in it, and ending at `end`; otherwise a row of `more` from `start`. Primes are added to a superscript so, and so is a script after primes.
+	pub(crate) fn join_row(&mut self, row: Option<Node>, more: Vec<Node>, start: usize, end: usize) -> Node {
+		match row {
+			Some(row @ Node { kind: NodeKind::Row(_), .. }) => self.extend_row(row, more, end),
+			_ => self.node(NodeKind::Row(more), Span::new(start, end)),
+		}
+	}
+
+	/// What a script `script` adds to `row`, as [`Sink::join_row`] has it: what is in it, if it is a row, and otherwise itself.
+	pub(crate) fn join_script(&mut self, row: Option<Node>, script: Node, start: usize, end: usize) -> Node {
+		let more = match script.kind {
+			NodeKind::Row(more) => more,
+			kind => vec![Node { id: script.id, kind }],
+		};
+		self.join_row(row, more, start, end)
+	}
+
+	/// An argument that something goes over or under, as the base of that: what is in it, if that is one thing, or an empty row at `at` if there is no argument.
+	pub(crate) fn as_base(&mut self, argument: Option<Node>, at: usize) -> Node {
+		match argument {
+			Some(Node { kind: NodeKind::Row(mut items), .. }) if items.len() == 1 => items.remove(0),
+			Some(row) => row,
+			None => self.empty_row(at),
+		}
+	}
+
+	/// No scripts yet on `base`.
+	pub(crate) fn scripted(&mut self, base: Node) -> Scripted {
+		let start = self.span(base.id).start;
+		Scripted { id: self.fresh(), start, base, sub: None, sup: None, open: None }
+	}
+
+	/// The node for `scripted`, which ends at `end`.
+	pub(crate) fn finish_scripts(&mut self, scripted: Scripted, end: usize) -> Node {
+		let Scripted { id, start, base, sub, sup, open } = scripted;
+		let kind = NodeKind::Scripts { base: Box::new(base), sub: sub.map(Box::new), sup: sup.map(Box::new), open };
+		self.node_with(id, kind, Span::new(start, end))
+	}
+
+	/// The node for the scripts read so far, which end at `at`, where a second script of one kind comes: TeX reports "Double superscript" and carries on as if `{}` stood before it, and so do LaTeX and AsciiMath here. `scripted` begins again on an empty base at `at`.
+	pub(crate) fn restart_scripts(&mut self, scripted: &mut Scripted, at: usize) -> Node {
+		let placeholder = Node { id: scripted.id, kind: NodeKind::Row(Vec::new()) };
+		let done = Scripted {
+			id: scripted.id,
+			start: scripted.start,
+			base: std::mem::replace(&mut scripted.base, placeholder),
+			sub: scripted.sub.take(),
+			sup: scripted.sup.take(),
+			open: scripted.open.take(),
+		};
+		let node = self.finish_scripts(done, at);
+		scripted.base = self.empty_row(at);
+		scripted.start = at;
+		scripted.id = self.fresh();
+		node
+	}
 }
 
 /// A delimiter that a writer of text leaves out, because the tree says that what it closes is open. A right delimiter closes the innermost left one, so it can be left out only at the very end: if anything is written after all, what is owed is written before it.

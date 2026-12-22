@@ -690,7 +690,7 @@ impl<'a> Parser<'a> {
 						primes.push(self.sink.node(NodeKind::Operator(sym::PRIME.to_string()), Span::empty(span.end)));
 					}
 				}
-				sup = Some(self.join(sup.take(), primes, span.start));
+				sup = Some(self.sink.join_row(sup.take(), primes, span.start, self.pos));
 				after_prime = true;
 				continue;
 			}
@@ -711,11 +711,7 @@ impl<'a> Parser<'a> {
 				}
 				let row = self.unicode_script(superscript);
 				if superscript {
-					let more = match row.kind {
-						NodeKind::Row(items) => items,
-						_ => vec![row],
-					};
-					sup = Some(self.join(sup.take(), more, span.start));
+					sup = Some(self.sink.join_script(sup.take(), row, span.start, self.pos));
 					after_prime = false;
 				} else {
 					sub = Some(row);
@@ -737,11 +733,7 @@ impl<'a> Parser<'a> {
 			if slot == Slot::Subscript {
 				sub = Some(script);
 			} else if after_prime {
-				let more = match script.kind {
-					NodeKind::Row(more) => more,
-					_ => vec![script],
-				};
-				sup = Some(self.join(sup.take(), more, span.start));
+				sup = Some(self.sink.join_script(sup.take(), script, span.start, self.pos));
 				after_prime = false;
 			} else {
 				sup = Some(script);
@@ -767,18 +759,6 @@ impl<'a> Parser<'a> {
 		}
 		let kind = NodeKind::Scripts { base: Box::new(base), sub: sub.map(Box::new), sup: sup.map(Box::new), open };
 		self.sink.node_with(id, kind, span)
-	}
-
-	/// The row `script`, if there is one, with `more` after what is in it.
-	fn join(&mut self, script: Option<Node>, more: Vec<Node>, start: usize) -> Node {
-		match script {
-			Some(Node { id, kind: NodeKind::Row(mut items) }) => {
-				items.extend(more);
-				let span = Span::new(self.sink.span(id).start, self.pos);
-				self.sink.node_with(id, NodeKind::Row(items), span)
-			}
-			_ => self.sink.node(NodeKind::Row(more), Span::new(start, self.pos)),
-		}
 	}
 
 	/// What follows `_`, `^`, `┬`, or `┴`: signs that begin it, as in `x^-1` and `ℕ^+`, and then factors side by side, which take no scripts of their own. A comma or a full stop with a letter or a digit after it is part of it too: `a_i,j`. Another `mark` after it is a script on it: `a_b_c`. Returns the row, and whether it is closed.

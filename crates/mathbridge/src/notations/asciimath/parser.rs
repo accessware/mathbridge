@@ -1144,11 +1144,7 @@ impl<'a> Parser<'a> {
 				base = self.sink.empty_row(self.pos);
 			}
 		}
-		let mut start = self.sink.span(base.id).start;
-		let mut id = self.sink.fresh();
-		let mut sub: Option<Node> = None;
-		let mut sup: Option<Node> = None;
-		let mut open = None;
+		let mut scripted = self.sink.scripted(base);
 		// A prime is a superscript, and so is a script on it: `x'^2` prints as `x` with both.
 		let mut after_prime = false;
 		loop {
@@ -1161,15 +1157,15 @@ impl<'a> Parser<'a> {
 						self.skip_space(owner);
 						primes.push(self.operator(sym::PRIME, span, "prime"));
 					}
-					sup = Some(self.join(sup.take(), primes, span.start));
+					scripted.sup = Some(self.sink.join_row(scripted.sup.take(), primes, span.start, self.pos));
 					after_prime = true;
 					continue;
 				}
-				Kind::Symbol(Symbol::Degree) if sup.is_none() => {
+				Kind::Symbol(Symbol::Degree) if scripted.sup.is_none() => {
 					// A ring in a superscript, as TeX writes a degree. A space before it is the row's, as one before a prime is.
 					self.skip_space(owner);
 					let ring = self.operator(sym::RING, span, "degree sign");
-					sup = Some(self.sink.node(NodeKind::Row(vec![ring]), span));
+					scripted.sup = Some(self.sink.node(NodeKind::Row(vec![ring]), span));
 					after_prime = false;
 					continue;
 				}
@@ -1180,42 +1176,29 @@ impl<'a> Parser<'a> {
 			self.skip_space(owner);
 			infix = true;
 			let joins = slot == Slot::Superscript && after_prime;
-			let taken = if slot == Slot::Superscript { sup.is_some() && !joins } else { sub.is_some() };
+			let taken =
+				if slot == Slot::Superscript { scripted.sup.is_some() && !joins } else { scripted.sub.is_some() };
 			if taken {
 				let which = if slot == Slot::Superscript { "superscript" } else { "subscript" };
 				self.sink.diag(DiagnosticCode::DoubleScript, span, format!("the base already has a {which}"));
-				let kind = NodeKind::Scripts {
-					base: Box::new(base),
-					sub: sub.take().map(Box::new),
-					sup: sup.take().map(Box::new),
-					open: open.take(),
-				};
-				out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
-				base = self.sink.empty_row(self.pos);
-				start = self.pos;
-				id = self.sink.fresh();
-			} else if kind == Kind::Symbol(Symbol::Sub) && sup.is_some() && !after_prime {
+				out.push(self.sink.restart_scripts(&mut scripted, self.pos));
+			} else if kind == Kind::Symbol(Symbol::Sub) && scripted.sup.is_some() && !after_prime {
 				let message = "AsciiMath has a subscript only before a superscript; this was read as if it came first";
 				self.sink.diag(DiagnosticCode::UnexpectedToken, span, message);
 			}
-			let (script, closed) = self.script(id, slot, Token { kind, span }, stop, depth);
-			open = (!closed).then_some(slot);
+			let (script, closed) = self.script(scripted.id, slot, Token { kind, span }, stop, depth);
+			scripted.open = (!closed).then_some(slot);
 			if slot == Slot::Subscript {
-				sub = Some(script);
+				scripted.sub = Some(script);
 			} else if joins {
 				let row_start = self.sink.span(script.id).start;
-				let more = match script.kind {
-					NodeKind::Row(more) => more,
-					_ => vec![script],
-				};
-				sup = Some(self.join(sup.take(), more, row_start));
+				scripted.sup = Some(self.sink.join_script(scripted.sup.take(), script, row_start, self.pos));
 				after_prime = false;
 			} else {
-				sup = Some(script);
+				scripted.sup = Some(script);
 			}
 		}
-		let kind = NodeKind::Scripts { base: Box::new(base), sub: sub.map(Box::new), sup: sup.map(Box::new), open };
-		out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
+		out.push(self.sink.finish_scripts(scripted, self.pos));
 		(primed, infix)
 	}
 
@@ -1237,14 +1220,6 @@ impl<'a> Parser<'a> {
 		match self.argument(id, Part::Extra, Part::After(slot), stop, depth, true) {
 			Some(found) => found,
 			None => (self.sink.empty_row(self.pos), true),
-		}
-	}
-
-	/// The row `script`, if there is one, with `more` after what is in it.
-	fn join(&mut self, script: Option<Node>, more: Vec<Node>, start: usize) -> Node {
-		match script {
-			Some(row @ Node { kind: NodeKind::Row(_), .. }) => self.sink.extend_row(row, more, self.pos),
-			_ => self.sink.node(NodeKind::Row(more), Span::new(start, self.pos)),
 		}
 	}
 
@@ -1340,15 +1315,6 @@ impl<'a> Parser<'a> {
 		self.sink.node_with(id, kind, Span::new(name.start, self.pos))
 	}
 
-	/// An argument that has something over or under it, as a base.
-	fn base(&mut self, argument: Option<Node>) -> Node {
-		match argument {
-			Some(Node { kind: NodeKind::Row(mut items), .. }) if items.len() == 1 => items.remove(0),
-			Some(row) => row,
-			None => self.sink.empty_row(self.pos),
-		}
-	}
-
 	/// `bar(x)` and its like, with the one argument that the sign goes over or under.
 	fn accent(&mut self, name: Span, place: Slot, sign: &'static str, stop: Stop, depth: usize) -> Node {
 		let from = self.sink.mark();
@@ -1356,12 +1322,11 @@ impl<'a> Parser<'a> {
 		// The brackets are the sign's, since its node is sure to stay.
 		let argument = self.argument(sign.id, Part::Extra, Part::Extra, stop, depth, false);
 		let open = matches!(argument, Some((_, false))).then_some(Slot::Base);
-		let base = self.base(argument.map(|(row, _)| row));
+		let base = self.sink.as_base(argument.map(|(row, _)| row), self.pos);
 		let row = self.sink.node(NodeKind::Row(vec![sign]), name);
-		let (under, over) = if place == Slot::Under { (Some(row), None) } else { (None, Some(row)) };
 		let id = self.sink.fresh();
 		let span = Span::new(name.start, self.pos);
-		let node = modify(&mut self.sink, from, id, base, Modifiers { under, over, open }, span);
+		let node = modify(&mut self.sink, from, id, base, Modifiers::one(place, row, open), span);
 		self.sink.item(node, depth)
 	}
 
@@ -1417,10 +1382,9 @@ impl<'a> Parser<'a> {
 			argument = Some(row);
 			open = (!closed).then_some(Slot::Base);
 		}
-		let base = self.base(argument);
-		let (under, over) = if place == Slot::Under { (Some(modifier), None) } else { (None, Some(modifier)) };
+		let base = self.sink.as_base(argument, self.pos);
 		let span = Span::new(name.start, self.pos);
-		let node = modify(&mut self.sink, from, id, base, Modifiers { under, over, open }, span);
+		let node = modify(&mut self.sink, from, id, base, Modifiers::one(place, modifier, open), span);
 		self.sink.item(node, depth)
 	}
 }

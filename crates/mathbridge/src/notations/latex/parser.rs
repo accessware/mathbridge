@@ -385,11 +385,7 @@ impl<'a> Parser<'a> {
 				base = self.sink.empty_row(self.pos);
 			}
 		}
-		let mut start = self.sink.span(base.id).start;
-		let mut id = self.sink.fresh();
-		let mut sub: Option<Node> = None;
-		let mut sup: Option<Node> = None;
-		let mut open = None;
+		let mut scripted = self.sink.scripted(base);
 		// TeX reads `'` as `^\prime`, and a `^` straight after primes adds to the same superscript: `x'^2` is `x^{\prime 2}`.
 		let mut primes_only = false;
 		loop {
@@ -397,45 +393,24 @@ impl<'a> Parser<'a> {
 			let (tok, end) = self.peek();
 			if matches!(tok, Tok::Char('\'' | '\u{2032}')) {
 				let mark = Span::new(self.pos, end);
-				if sup.is_some() && !primes_only {
+				if scripted.sup.is_some() && !primes_only {
 					self.sink.diag(DiagnosticCode::DoubleScript, mark, "the base already has a superscript");
-					let kind = NodeKind::Scripts {
-						base: Box::new(base),
-						sub: sub.take().map(Box::new),
-						sup: sup.take().map(Box::new),
-						open: open.take(),
-					};
-					out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
-					base = self.sink.empty_row(self.pos);
-					start = self.pos;
-					id = self.sink.fresh();
+					out.push(self.sink.restart_scripts(&mut scripted, self.pos));
 				}
 				let prime = self.leaf(NodeKind::Operator(sym::PRIME.to_string()), mark, "prime");
-				sup = Some(match sup.take() {
-					Some(row @ Node { kind: NodeKind::Row(_), .. }) => self.sink.extend_row(row, vec![prime], mark.end),
-					_ => self.sink.node(NodeKind::Row(vec![prime]), mark),
-				});
+				scripted.sup = Some(self.sink.join_row(scripted.sup.take(), vec![prime], mark.start, mark.end));
 				primes_only = true;
 				continue;
 			}
 			if is_degree(tok) {
 				// A superscript ring, as TeX writes a degree.
 				let mark = Span::new(self.pos, end);
-				if sup.is_some() {
+				if scripted.sup.is_some() {
 					self.sink.diag(DiagnosticCode::DoubleScript, mark, "the base already has a superscript");
-					let kind = NodeKind::Scripts {
-						base: Box::new(base),
-						sub: sub.take().map(Box::new),
-						sup: sup.take().map(Box::new),
-						open: open.take(),
-					};
-					out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
-					base = self.sink.empty_row(self.pos);
-					start = self.pos;
-					id = self.sink.fresh();
+					out.push(self.sink.restart_scripts(&mut scripted, self.pos));
 				}
 				let ring = self.leaf(NodeKind::Operator(sym::RING.to_string()), mark, "degree sign");
-				sup = Some(self.sink.node(NodeKind::Row(vec![ring]), mark));
+				scripted.sup = Some(self.sink.node(NodeKind::Row(vec![ring]), mark));
 				primes_only = false;
 				continue;
 			}
@@ -446,45 +421,35 @@ impl<'a> Parser<'a> {
 			};
 			let mark = Span::new(self.pos, end);
 			if slot == Slot::Superscript && primes_only {
-				let (script, closed) = self.script(id, slot, stop, depth);
-				open = (!closed).then_some(slot);
-				if let Some(row @ Node { kind: NodeKind::Row(_), .. }) = sup.take() {
+				let (script, closed) = self.script(scripted.id, slot, stop, depth);
+				scripted.open = (!closed).then_some(slot);
+				if let Some(row @ Node { kind: NodeKind::Row(_), .. }) = scripted.sup.take() {
 					let more = match script.kind {
 						NodeKind::Row(more) => more,
 						_ => vec![script],
 					};
-					sup = Some(self.sink.extend_row(row, more, self.pos));
+					scripted.sup = Some(self.sink.extend_row(row, more, self.pos));
 				}
 				primes_only = false;
 				continue;
 			}
-			let taken = if slot == Slot::Superscript { sup.is_some() } else { sub.is_some() };
+			let taken = if slot == Slot::Superscript { scripted.sup.is_some() } else { scripted.sub.is_some() };
 			if taken {
 				// TeX reports "Double superscript" (or subscript) and then carries on as if `{}` stood before the second one.
 				let which = if slot == Slot::Superscript { "superscript" } else { "subscript" };
 				self.sink.diag(DiagnosticCode::DoubleScript, mark, format!("the base already has a {which}"));
-				let kind = NodeKind::Scripts {
-					base: Box::new(base),
-					sub: sub.take().map(Box::new),
-					sup: sup.take().map(Box::new),
-					open: open.take(),
-				};
-				out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
-				base = self.sink.empty_row(self.pos);
-				start = self.pos;
-				id = self.sink.fresh();
+				out.push(self.sink.restart_scripts(&mut scripted, self.pos));
 				primes_only = false;
 			}
-			let (script, closed) = self.script(id, slot, stop, depth);
-			open = (!closed).then_some(slot);
+			let (script, closed) = self.script(scripted.id, slot, stop, depth);
+			scripted.open = (!closed).then_some(slot);
 			if slot == Slot::Superscript {
-				sup = Some(script);
+				scripted.sup = Some(script);
 			} else {
-				sub = Some(script);
+				scripted.sub = Some(script);
 			}
 		}
-		let kind = NodeKind::Scripts { base: Box::new(base), sub: sub.map(Box::new), sup: sup.map(Box::new), open };
-		out.push(self.sink.node_with(id, kind, Span::new(start, self.pos)));
+		out.push(self.sink.finish_scripts(scripted, self.pos));
 	}
 
 	/// The script that begins here, with its mark, or that the characters here are, and whether it is closed.
@@ -1478,18 +1443,8 @@ impl<'a> Parser<'a> {
 	}
 
 	fn modified(&mut self, from: usize, base: Node, place: Slot, row: Node, open: Option<Slot>, span: Span) -> Node {
-		let (under, over) = if place == Slot::Under { (Some(row), None) } else { (None, Some(row)) };
 		let id = self.sink.fresh();
-		modify(&mut self.sink, from, id, base, Modifiers { under, over, open }, span)
-	}
-
-	/// An argument that has something over or under it, as a base.
-	fn base(&mut self, argument: Option<Node>) -> Node {
-		match argument {
-			Some(Node { kind: NodeKind::Row(mut items), .. }) if items.len() == 1 => items.remove(0),
-			Some(row) => row,
-			None => self.sink.empty_row(self.pos),
-		}
+		modify(&mut self.sink, from, id, base, Modifiers::one(place, row, open), span)
 	}
 
 	/// True if the command at `command` has a word in braces after it: two letters or more, and nothing else.
@@ -1586,7 +1541,7 @@ impl<'a> Parser<'a> {
 		// The braces are the sign's, since its node is sure to stay.
 		let argument = self.argument(sign.id, Part::Extra, Part::Extra, stop, depth);
 		let open = matches!(argument, Some((_, false))).then_some(Slot::Base);
-		let base = self.base(argument.map(|(row, _)| row));
+		let base = self.sink.as_base(argument.map(|(row, _)| row), self.pos);
 		let brace = matches!(&sign.kind, NodeKind::Operator(op) if op == sym::BRACE_OVER || op == sym::BRACE_UNDER);
 		let row = self.sink.node(NodeKind::Row(vec![sign]), command);
 		let node = self.modified(from, base, place, row, open, Span::new(command.start, self.pos));
@@ -1614,10 +1569,9 @@ impl<'a> Parser<'a> {
 			argument = Some(row);
 			open = (!closed).then_some(Slot::Base);
 		}
-		let base = self.base(argument);
-		let (under, over) = if place == Slot::Under { (Some(modifier), None) } else { (None, Some(modifier)) };
-		let node =
-			modify(&mut self.sink, from, id, base, Modifiers { under, over, open }, Span::new(command.start, self.pos));
+		let base = self.sink.as_base(argument, self.pos);
+		let span = Span::new(command.start, self.pos);
+		let node = modify(&mut self.sink, from, id, base, Modifiers::one(place, modifier, open), span);
 		self.takes_limits = None;
 		self.sink.item(node, depth)
 	}

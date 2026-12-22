@@ -200,6 +200,17 @@ pub(crate) struct Modifiers {
 	pub(crate) open: Option<Slot>,
 }
 
+impl Modifiers {
+	/// `row` alone, under or over as `place` says.
+	pub(crate) fn one(place: Slot, row: Node, open: Option<Slot>) -> Self {
+		if place == Slot::Under {
+			Modifiers { under: Some(row), over: None, open }
+		} else {
+			Modifiers { under: None, over: Some(row), open }
+		}
+	}
+}
+
 /// Builds the node for `base` with `modifiers`, at least one of which there must be. Its id is `id`, unless they join modifiers that `base` has. The segments from `from` on are those of what is being built.
 pub(crate) fn modify(sink: &mut Sink, from: usize, id: NodeId, base: Node, modifiers: Modifiers, span: Span) -> Node {
 	let Modifiers { under, over, open } = modifiers;
