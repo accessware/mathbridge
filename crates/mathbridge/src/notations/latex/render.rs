@@ -15,7 +15,7 @@ use crate::{
 	faces,
 	map::Part,
 	modified::{self, bars, is_accent, is_modified_numeral, large_operator, only_sign},
-	sink::Writer,
+	sink::{Debts, Owed, Writer},
 	symbols::{
 		self as sym, OperatorClass, is_function_name, is_grouped_number, is_primes, leading_primes, operator_class,
 		prime_count, single_char, without_negation,
@@ -38,7 +38,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		spelled_out: HashSet::new(),
 		place: Place::default(),
 		close_unclosed: options.latex.unclosed == Unclosed::Close,
-		owed: Vec::new(),
+		owed: Debts::default(),
 		max_height: options.limits.max_tree_height(),
 	};
 	r.node(tree, 1);
@@ -72,8 +72,8 @@ struct Renderer {
 	/// Where the node written next stands, as far as vertical bars care.
 	place: Place,
 	close_unclosed: bool,
-	/// The delimiters left out so far, because the tree says that what they close is open. A `}` closes the innermost brace, so they can be left out only at the very end: if anything is written after all, they are written before it.
-	owed: Vec<(&'static str, NodeId, Part, &'static str)>,
+	/// The delimiters left out so far.
+	owed: Debts,
 	max_height: usize,
 }
 
@@ -132,7 +132,7 @@ fn mark_command(op: &str) -> Option<&'static str> {
 impl Renderer {
 	/// Writes what is owed, since something is about to follow it.
 	fn settle(&mut self) {
-		for (text, node, part, label) in std::mem::take(&mut self.owed) {
+		for Owed { text, node, part, label } in self.owed.take() {
 			self.w.push(text, node, part, label);
 			(self.after_word, self.after_digit, self.after_function) = (false, false, false);
 		}
@@ -140,10 +140,8 @@ impl Renderer {
 
 	/// Writes a delimiter, or notes that it is owed.
 	fn put_if(&mut self, now: bool, text: &'static str, node: NodeId, part: Part, label: &'static str) {
-		if now || self.close_unclosed {
-			self.put(text, node, part, label);
-		} else {
-			self.owed.push((text, node, part, label));
+		if let Some(owed) = self.owed.unless(now || self.close_unclosed, Owed::new(text, node, part, label)) {
+			self.put(owed.text, owed.node, owed.part, owed.label);
 		}
 	}
 

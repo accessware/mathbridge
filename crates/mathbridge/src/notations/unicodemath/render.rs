@@ -11,7 +11,7 @@ use crate::{
 	diag::{DiagnosticCode, quote},
 	map::Part,
 	modified::{bars, is_accent, only_sign},
-	sink::Writer,
+	sink::{Debts, Owed, Writer},
 	symbols::{
 		self as sym, FUNCTION_NAMES, OperatorClass, is_degree, is_function_name, is_large_operator, leading_primes,
 		operator_class, prime_count, single_char, takes_limits,
@@ -29,7 +29,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		text_spaces: (false, false),
 		one_text: (false, false),
 		close_unclosed: options.unicodemath.unclosed == Unclosed::Close,
-		owed: Vec::new(),
+		owed: Debts::default(),
 		max_height: options.limits.max_tree_height(),
 		last: match &tree.kind {
 			NodeKind::Row(items) => items.last().map_or(tree.id, |item| item.id),
@@ -57,8 +57,8 @@ struct Renderer {
 	/// Whether the item that comes next is in one text with the one before it, and with the one after it.
 	one_text: (bool, bool),
 	close_unclosed: bool,
-	/// The right brackets left out so far, because the tree says that what they close is open. If anything is written after all, they are written before it.
-	owed: Vec<(NodeId, Part)>,
+	/// The right brackets left out so far.
+	owed: Debts,
 	max_height: usize,
 }
 
@@ -291,8 +291,8 @@ impl Renderer {
 
 	/// Writes what is owed, since something is about to follow it.
 	fn settle(&mut self) {
-		for (node, part) in std::mem::take(&mut self.owed) {
-			self.w.push(")", node, part, "right bracket");
+		for Owed { text, node, part, label } in self.owed.take() {
+			self.w.push(text, node, part, label);
 			self.reach = false;
 		}
 	}
@@ -559,10 +559,8 @@ impl Renderer {
 	}
 
 	fn close_bracket(&mut self, closed: bool, id: NodeId, part: Part) {
-		if closed || self.close_unclosed {
-			self.put(")", id, part, "right bracket");
-		} else {
-			self.owed.push((id, part));
+		if let Some(owed) = self.owed.unless(closed || self.close_unclosed, Owed::new(")", id, part, "right bracket")) {
+			self.put(owed.text, owed.node, owed.part, owed.label);
 		}
 	}
 

@@ -445,6 +445,61 @@ pub(crate) fn not_built_render(tree: &Node, notation: Notation) -> Rendered {
 	writer.finish(notation)
 }
 
+/// A delimiter that a writer of text leaves out, because the tree says that what it closes is open. A right delimiter closes the innermost left one, so it can be left out only at the very end: if anything is written after all, what is owed is written before it.
+#[derive(Clone, Copy)]
+pub(crate) struct Owed {
+	pub text: &'static str,
+	pub node: NodeId,
+	pub part: Part,
+	pub label: &'static str,
+}
+
+impl Owed {
+	pub(crate) const fn new(text: &'static str, node: NodeId, part: Part, label: &'static str) -> Self {
+		Self { text, node, part, label }
+	}
+}
+
+/// The delimiters a writer of text owes so far, oldest first.
+#[derive(Default)]
+pub(crate) struct Debts(Vec<Owed>);
+
+impl Debts {
+	/// `owed`, back to be written straight away if `now`; otherwise it is noted as owed.
+	pub(crate) fn unless(&mut self, now: bool, owed: Owed) -> Option<Owed> {
+		if now {
+			Some(owed)
+		} else {
+			self.0.push(owed);
+			None
+		}
+	}
+
+	/// Notes that `owed` is owed.
+	pub(crate) fn owe(&mut self, owed: Owed) {
+		self.0.push(owed);
+	}
+
+	/// What is owed, to be written now, since something follows it.
+	pub(crate) fn take(&mut self) -> Vec<Owed> {
+		std::mem::take(&mut self.0)
+	}
+
+	pub(crate) fn is_empty(&self) -> bool {
+		self.0.is_empty()
+	}
+
+	/// Forgets the last two, if they are `open` and `close`.
+	pub(crate) fn forgive_pair(&mut self, open: &str, close: &str) {
+		if let [.., first, second] = self.0.as_slice()
+			&& first.text == open
+			&& second.text == close
+		{
+			self.0.truncate(self.0.len() - 2);
+		}
+	}
+}
+
 /// Collects what a renderer produces.
 pub(crate) struct Writer {
 	pub(crate) text: String,

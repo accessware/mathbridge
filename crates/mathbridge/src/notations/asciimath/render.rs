@@ -20,7 +20,7 @@ use crate::{
 	faces,
 	map::Part,
 	modified::{bars, is_accent, is_mark, is_modified_numeral, only_sign},
-	sink::Writer,
+	sink::{Debts, Owed, Writer},
 	symbols::{self as sym, OperatorClass, is_function_name, leading_primes, operator_class, prime_count, single_char},
 	tree::{Node, NodeId, NodeKind, Slot},
 	words::{in_one_text, printed_spaces},
@@ -45,7 +45,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		spelled_out: HashSet::new(),
 		place: Place::default(),
 		close_unclosed: options.asciimath.unclosed == Unclosed::Close,
-		owed: Vec::new(),
+		owed: Debts::default(),
 		max_height: options.limits.max_tree_height(),
 	};
 	r.node(tree, 1);
@@ -107,8 +107,8 @@ struct Renderer {
 	/// Where the node written next stands, as far as vertical bars care.
 	place: Place,
 	close_unclosed: bool,
-	/// The brackets left out so far, because the tree says that what they close is open. A right bracket closes the innermost left one, so they can be left out only at the very end: if anything is written after all, they are written before it.
-	owed: Vec<(&'static str, NodeId, Part, &'static str)>,
+	/// The brackets left out so far.
+	owed: Debts,
 	max_height: usize,
 }
 
@@ -223,7 +223,7 @@ fn reach(item: &Node, before: Reach) -> Reach {
 impl Renderer {
 	/// Writes what is owed, since something is about to follow it.
 	fn settle(&mut self) {
-		for (text, node, part, label) in std::mem::take(&mut self.owed) {
+		for Owed { text, node, part, label } in self.owed.take() {
 			if text == "(" { self.open(text, node, part, label) } else { self.close(text, node, part, label) }
 		}
 	}
@@ -311,9 +311,7 @@ impl Renderer {
 
 	fn close(&mut self, text: &str, node: NodeId, part: Part, label: &'static str) {
 		// With nothing but a right bracket after it, what an empty argument is owed is not needed.
-		if let [.., ("(", ..), (")", ..)] = self.owed.as_slice() {
-			self.owed.truncate(self.owed.len() - 2);
-		}
+		self.owed.forgive_pair("(", ")");
 		self.settle();
 		self.gap = Gap::None;
 		self.put(text, node, part, label);
@@ -322,10 +320,8 @@ impl Renderer {
 
 	/// Writes a right bracket, or notes that it is owed.
 	fn close_if(&mut self, now: bool, text: &'static str, node: NodeId, part: Part, label: &'static str) {
-		if now || self.close_unclosed {
-			self.close(text, node, part, label);
-		} else {
-			self.owed.push((text, node, part, label));
+		if let Some(owed) = self.owed.unless(now || self.close_unclosed, Owed::new(text, node, part, label)) {
+			self.close(owed.text, owed.node, owed.part, owed.label);
 		}
 	}
 
@@ -492,7 +488,7 @@ impl Renderer {
 				if self.close_unclosed || (now && !nothing) {
 					self.open("(", node.id, Part::Before(Slot::Radicand), "left bracket");
 				} else {
-					self.owed.push(("(", node.id, Part::Before(Slot::Radicand), "left bracket"));
+					self.owed.owe(Owed::new("(", node.id, Part::Before(Slot::Radicand), "left bracket"));
 				}
 				self.inside(radicand, ")", height + 1);
 				self.close_if(*closed, ")", node.id, Part::Close, "right bracket");
@@ -682,7 +678,7 @@ impl Renderer {
 			self.inside(body, ")", height + 1);
 			match close {
 				Some(_) => self.close(")", node.id, Part::Close, "right bracket"),
-				None => self.owed.push((":}", node.id, Part::Extra, "invisible bracket")),
+				None => self.owed.owe(Owed::new(":}", node.id, Part::Extra, "invisible bracket")),
 			}
 			return;
 		}
@@ -724,7 +720,7 @@ impl Renderer {
 				format!("the delimiter {close} is not supported and was left out", close = quote(close)),
 			),
 			// With nothing after it, this is all. Otherwise something has to say where it ends, and `:}` prints nothing.
-			None => self.owed.push((":}", node.id, Part::Extra, "invisible bracket")),
+			None => self.owed.owe(Owed::new(":}", node.id, Part::Extra, "invisible bracket")),
 		}
 	}
 
@@ -738,15 +734,15 @@ impl Renderer {
 			// There is no fraction line yet, and only `frac` can say so.
 			self.put("frac", id, Part::Open, "fraction symbol");
 			if numerator.is_empty_row() {
-				self.owed.push(("(", id, Part::Before(Slot::Numerator), "left bracket"));
-				self.owed.push((")", id, Part::After(Slot::Numerator), "right bracket"));
+				self.owed.owe(Owed::new("(", id, Part::Before(Slot::Numerator), "left bracket"));
+				self.owed.owe(Owed::new(")", id, Part::After(Slot::Numerator), "right bracket"));
 			} else {
 				self.open("(", id, Part::Before(Slot::Numerator), "left bracket");
 				self.inside(numerator, ")", height + 1);
 				self.close_if(!numerator.ends_open(), ")", id, Part::After(Slot::Numerator), "right bracket");
 			}
-			self.owed.push(("(", id, Part::Before(Slot::Denominator), "left bracket"));
-			self.owed.push((")", id, Part::Close, "right bracket"));
+			self.owed.owe(Owed::new("(", id, Part::Before(Slot::Denominator), "left bracket"));
+			self.owed.owe(Owed::new(")", id, Part::Close, "right bracket"));
 			return;
 		}
 		if numerator.row_items().is_some_and(is_plain_part) {
@@ -760,8 +756,8 @@ impl Renderer {
 		match denominator {
 			Some(row) if closed && row.row_items().is_some_and(is_plain_part) => self.items(row, height + 1),
 			Some(row) if !closed && !self.close_unclosed && row.is_empty_row() => {
-				self.owed.push(("(", id, Part::Before(Slot::Denominator), "left bracket"));
-				self.owed.push((")", id, Part::Close, "right bracket"));
+				self.owed.owe(Owed::new("(", id, Part::Before(Slot::Denominator), "left bracket"));
+				self.owed.owe(Owed::new(")", id, Part::Close, "right bracket"));
 			}
 			Some(row) => {
 				self.open("(", id, Part::Before(Slot::Denominator), "left bracket");
@@ -911,8 +907,8 @@ impl Renderer {
 			}
 			self.close_if(open != Some(slot), ")", node.id, Part::After(slot), "right bracket");
 			if open == Some(slot) && base.is_empty_row() {
-				self.owed.push(("(", node.id, Part::Before(Slot::Base), "left bracket"));
-				self.owed.push((")", node.id, Part::Close, "right bracket"));
+				self.owed.owe(Owed::new("(", node.id, Part::Before(Slot::Base), "left bracket"));
+				self.owed.owe(Owed::new(")", node.id, Part::Close, "right bracket"));
 				continue;
 			}
 			self.open("(", node.id, Part::Before(Slot::Base), "left bracket");
