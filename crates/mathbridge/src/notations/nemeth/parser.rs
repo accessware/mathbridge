@@ -698,7 +698,7 @@ impl<'a> Parser<'a> {
 
 	/// The longest sign of `table` spelled by the cells at `i`.
 	fn sign_at(&self, i: usize, table: &'static [Sign]) -> Option<&'static Sign> {
-		table.iter().filter(|s| self.at(i, s.braille)).max_by_key(|s| s.braille.len())
+		crate::braille::longest_sign_at(table, |j| self.cell(j), i)
 	}
 
 	fn close_sign_at(&self, i: usize) -> bool {

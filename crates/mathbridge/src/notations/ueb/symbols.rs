@@ -88,20 +88,8 @@ pub(crate) fn is_prefix(cell: Cell) -> bool {
 	matches!(cell.to_ascii(), '"' | '.' | '_' | '@' | '^' | ',' | '#')
 }
 
-/// A printed character and the cells that stand for it.
-#[derive(PartialEq, Eq, Debug)]
-pub(crate) struct Sign {
-	/// The character, as the tree stores it.
-	pub(crate) print: &'static str,
-	/// The cells, in ASCII braille.
-	pub(crate) braille: &'static str,
-	/// What the sign is called in messages and segment labels.
-	pub(crate) name: &'static str,
-}
-
-const fn sign(print: &'static str, braille: &'static str, name: &'static str) -> Sign {
-	Sign { print, braille: Cell::checked(braille), name }
-}
+use crate::braille::sign;
+pub(crate) use crate::braille::{Sign, sign_for};
 
 /// Signs of operation and comparison, and signs that come before what they apply to: GTM 3 (2018), symbol lists, where no other section is named. The slash is GTM 6.3. Where one sign begins another, the longer comes first.
 pub(crate) static SIGNS: &[Sign] = &[
@@ -594,11 +582,6 @@ pub(crate) const TYPEFORM_END: &str = Cell::checked("'");
 /// The cells of a string of ASCII braille from the tables above.
 pub(crate) fn cells(braille: &str) -> Vec<Cell> {
 	Cell::of_table(braille)
-}
-
-/// Looks up a sign by its printed character.
-pub(crate) fn sign_for(table: &'static [Sign], print: &str) -> Option<&'static Sign> {
-	table.iter().find(|s| s.print == print)
 }
 
 /// The cell for an ASCII digit, in numeric mode.

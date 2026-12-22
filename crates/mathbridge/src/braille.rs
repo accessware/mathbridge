@@ -27,6 +27,38 @@ const FROM_ASCII: [Option<Cell>; 128] = {
 	cells
 };
 
+/// A sign of a braille code: a printed character and the cells that stand for it. Nemeth and UEB keep their tables of them in their own `symbols`.
+#[derive(PartialEq, Eq, Debug)]
+pub(crate) struct Sign {
+	/// The character, as the tree stores it.
+	pub(crate) print: &'static str,
+	/// The cells, in ASCII braille.
+	pub(crate) braille: &'static str,
+	/// What the sign is called in messages and segment labels.
+	pub(crate) name: &'static str,
+}
+
+/// A sign for a table. Braille that is not ASCII braille does not compile.
+pub(crate) const fn sign(print: &'static str, braille: &'static str, name: &'static str) -> Sign {
+	Sign { print, braille: Cell::checked(braille), name }
+}
+
+/// The sign of `table` for a printed character.
+pub(crate) fn sign_for(table: &'static [Sign], print: &str) -> Option<&'static Sign> {
+	table.iter().find(|s| s.print == print)
+}
+
+/// The longest sign of `table` whose cells are those at `i`, where `cell` gives the cell at each place; of two as long, the first. So which sign is read does not hang on the order of the table.
+pub(crate) fn longest_sign_at(
+	table: &'static [Sign],
+	cell: impl Fn(usize) -> Option<Cell>,
+	i: usize,
+) -> Option<&'static Sign> {
+	let spells = |sign: &&Sign| sign.braille.bytes().enumerate().all(|(k, b)| cell(i + k) == Some(Cell::ascii(b)));
+	// `max_by_key` gives the last of equals, which is the first of the table read backwards.
+	table.iter().rev().filter(spells).max_by_key(|sign| sign.braille.len())
+}
+
 /// A six-dot braille cell.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Cell(u8);
@@ -230,6 +262,19 @@ pub(crate) fn cells(input: &str, encoding: Option<BrailleEncoding>) -> (Vec<(Opt
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// The longest sign is read whatever the order of the table, and of two alike the first.
+	#[test]
+	fn the_longest_sign_is_read_in_either_order() {
+		static SHORT_FIRST: [Sign; 3] = [sign("a", "44", "short"), sign("b", "444", "long"), sign("c", "444", "alike")];
+		static LONG_FIRST: [Sign; 2] = [sign("b", "444", "long"), sign("a", "44", "short")];
+		let cells: Vec<Cell> = Cell::of_table("4444");
+		let at = |i: usize| cells.get(i).copied();
+		assert_eq!(longest_sign_at(&SHORT_FIRST, at, 0).map(|s| s.name), Some("long"));
+		assert_eq!(longest_sign_at(&LONG_FIRST, at, 0).map(|s| s.name), Some("long"));
+		assert_eq!(longest_sign_at(&SHORT_FIRST, at, 2).map(|s| s.name), Some("short"));
+		assert_eq!(longest_sign_at(&SHORT_FIRST, at, 4), None);
+	}
 
 	#[test]
 	fn table_is_a_bijection() {

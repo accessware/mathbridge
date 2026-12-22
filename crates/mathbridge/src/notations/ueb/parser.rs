@@ -199,8 +199,9 @@ impl Parser<'_> {
 		braille.chars().enumerate().all(|(k, c)| self.cell(i + k).is_some_and(|cell| Some(cell) == Cell::from_ascii(c)))
 	}
 
+	/// The longest sign of `table` spelled by the cells at `i`. The order of the table does not matter.
 	fn sign_at(&self, i: usize, table: &'static [Sign]) -> Option<&'static Sign> {
-		table.iter().find(|sign| self.matches(i, sign.braille))
+		crate::braille::longest_sign_at(table, |j| self.cell(j), i)
 	}
 
 	/// The end of the run of letter cells that begins at `i`.

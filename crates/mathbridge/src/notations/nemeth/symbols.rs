@@ -71,19 +71,8 @@ pub(crate) fn typeform_label(face: crate::faces::Face) -> &'static str {
 	}
 }
 
-/// A printed character and the cells that stand for it.
-pub(crate) struct Sign {
-	/// The character, as the tree stores it.
-	pub(crate) print: &'static str,
-	/// The cells, in ASCII braille.
-	pub(crate) braille: &'static str,
-	/// What the sign is called in messages and segment labels.
-	pub(crate) name: &'static str,
-}
-
-const fn sign(print: &'static str, braille: &'static str, name: &'static str) -> Sign {
-	Sign { print, braille: Cell::checked(braille), name }
-}
+use crate::braille::sign;
+pub(crate) use crate::braille::{Sign, sign_for};
 
 /// Signs of operation: Rule 20, symbol list. They are unspaced (20.1.2).
 pub(crate) static OPERATION_SIGNS: &[Sign] = &[
@@ -488,11 +477,6 @@ pub(crate) fn digit_cell(digit: u8) -> Cell {
 pub(crate) fn cell_digit(cell: Cell) -> Option<char> {
 	let c = cell.to_ascii();
 	c.is_ascii_digit().then_some(c)
-}
-
-/// Looks up a sign by its printed character.
-pub(crate) fn sign_for(table: &'static [Sign], print: &str) -> Option<&'static Sign> {
-	table.iter().find(|s| s.print == print)
 }
 
 #[cfg(test)]
