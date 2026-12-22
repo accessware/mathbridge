@@ -250,6 +250,16 @@ pub(crate) fn point_is_decimal(after: &str) -> bool {
 	!after.trim().is_empty()
 }
 
+/// Whether a comma, which is `text[start..end]`, stands where a comma that groups the digits of a numeral would: one to three digits directly before it, not after a decimal point, and exactly three directly after. LaTeX and AsciiMath read it so.
+pub(crate) fn comma_may_group_digits(text: &str, start: usize, end: usize) -> bool {
+	let bytes = text.as_bytes();
+	// Four is enough to tell three from more.
+	let before = bytes[..start].iter().rev().take(4).take_while(|b| b.is_ascii_digit()).count();
+	let led_by_point = start > before && bytes[start - before - 1] == b'.';
+	let after = bytes[end..].iter().take(4).take_while(|b| b.is_ascii_digit()).count();
+	(1..=3).contains(&before) && !led_by_point && after == 3
+}
+
 /// What is said where a point at the very end, after a numeral, is read as a full stop.
 pub(crate) const FULL_STOP_AFTER_NUMERAL: &str = "read as a full stop after a numeral";
 /// `?` QUESTION MARK, as a mark of punctuation.
@@ -840,6 +850,20 @@ pub(crate) fn single_char(text: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_comma_groups_digits_between_one_to_three_and_three() {
+		let at = |text: &str| {
+			let i = text.find(',').unwrap_or_default();
+			comma_may_group_digits(text, i, i + 1)
+		};
+		for text in ["1,000", "12,345", "x+999,000", "7,250,000"] {
+			assert!(at(text), "{text}");
+		}
+		for text in ["1000,000", "1,00", "1,0000", ",000", "0.5,000", "a,000", "1,"] {
+			assert!(!at(text), "{text}");
+		}
+	}
 
 	#[test]
 	fn classes() {

@@ -645,7 +645,7 @@ impl<'a> Parser<'a> {
 					}
 					'+' | '-' | '=' | '<' | '>' | '/' | '!' | ',' | ';' | ':' | '*' | '.' | '?' => {
 						let op = canonical_operator(&self.text[span.start..span.end]).to_string();
-						let groups_digits = c == ',' && self.comma_may_group_digits(span);
+						let groups_digits = c == ',' && sym::comma_may_group_digits(self.text, span.start, span.end);
 						let node = self.leaf(NodeKind::Operator(op), span, "operator");
 						if groups_digits {
 							// TeX sets `1,000` as two numbers with a comma and a space between them, and that is how it is read. Whoever typed it may have meant one numeral.
@@ -825,15 +825,6 @@ impl<'a> Parser<'a> {
 	/// A `$` or `$$` around the whole input is accepted and ignored.
 	fn is_outer_math_shift(&self, span: Span) -> bool {
 		span.start <= self.outer.0 || span.end >= self.outer.1
-	}
-
-	/// True if the comma at `span` stands where a comma that groups the digits of a numeral would: one to three digits directly before it and exactly three directly after.
-	fn comma_may_group_digits(&self, span: Span) -> bool {
-		let bytes = self.text.as_bytes();
-		let before = bytes[..span.start].iter().rev().take_while(|b| b.is_ascii_digit()).count();
-		let led_by_point = span.start > before && bytes[span.start - before - 1] == b'.';
-		let after = bytes[span.end..].iter().take_while(|b| b.is_ascii_digit()).count();
-		(1..=3).contains(&before) && !led_by_point && after == 3
 	}
 
 	/// True if a numeral with something over or under it is at `pos`, as in `\bar{3}` and `\overline{29}`: what comes before it can be the beginning of the same numeral.
