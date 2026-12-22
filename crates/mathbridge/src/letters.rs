@@ -47,6 +47,43 @@ pub(crate) fn cell_letter(cell: Cell) -> Option<char> {
 	c.is_ascii_uppercase().then(|| c.to_ascii_lowercase())
 }
 
+/// Letters side by side in braille, each with the capital sign it has, or all of them after two capital signs.
+pub(crate) struct Run {
+	/// The letters, in capitals where they are.
+	pub letters: String,
+	/// The cells of each letter, with its capital signs.
+	pub cells: Vec<(usize, usize)>,
+	/// Where the cells end.
+	pub end: usize,
+	/// Two capital signs before it apply to all of it.
+	pub all_capital: bool,
+}
+
+/// How a braille code writes capitals: its capital sign, which is dot 6 in Nemeth and UEB alike, and the fewest letters that two of them may stand before. That is two in Nemeth (Rule 5.3.2), where dot 6 is also the comma, so that `⠠⠠⠁` is a comma and a capital A; and one in UEB.
+#[derive(Clone, Copy)]
+pub(crate) struct Capitals {
+	pub sign: Cell,
+	pub fewest_after_two: usize,
+}
+
+/// The letters that begin at `i`, where `cell` gives the cell at each place, if any do.
+pub(crate) fn run_at(cell: impl Fn(usize) -> Option<Cell>, i: usize, capitals: Capitals) -> Option<Run> {
+	let all_capital = cell(i) == Some(capitals.sign) && cell(i + 1) == Some(capitals.sign);
+	let mut run =
+		Run { letters: String::new(), cells: Vec::new(), end: if all_capital { i + 2 } else { i }, all_capital };
+	loop {
+		let capital = !all_capital && cell(run.end) == Some(capitals.sign);
+		let at = run.end + usize::from(capital);
+		let Some(c) = cell(at).and_then(cell_letter) else { break };
+		let from = if run.cells.is_empty() { i } else { run.end };
+		run.letters.push(if capital || all_capital { c.to_ascii_uppercase() } else { c });
+		run.cells.push((from, at + 1));
+		run.end = at + 1;
+	}
+	let enough = if all_capital { capitals.fewest_after_two } else { 1 };
+	(run.letters.len() >= enough).then_some(run)
+}
+
 /// The Greek letter a cell stands for after the Greek-letter indicator.
 pub(crate) fn cell_greek(cell: Cell, capital: bool) -> Option<char> {
 	GREEK.iter().find(|(_, _, b)| Cell::ascii(*b) == cell).map(|&(lower, upper, _)| if capital { upper } else { lower })

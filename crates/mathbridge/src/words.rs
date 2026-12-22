@@ -377,6 +377,16 @@ pub(crate) fn reads_as_word(letters: &str) -> bool {
 	}
 }
 
+/// Whether the letters after an apostrophe go on with the word before it, in braille: `'s`, `'t`, `'re`, `'ll`, and `'ve`, as in "it's" and "don't".
+pub(crate) fn goes_on_after_apostrophe(letters: &str) -> bool {
+	matches!(letters, "s" | "t" | "re" | "ll" | "ve")
+}
+
+/// Whether the letters after a hyphen, in braille, are a word, so that the hyphen joins two words: they spell one, or read as one.
+pub(crate) fn is_word_after_hyphen(letters: &str) -> bool {
+	spells(letters) == Spells::Known || reads_as_word(letters)
+}
+
 /// True if `letters` look like function names with letters beside them and the space between left out, as in `sinab`, and not like a word that begins or ends as a name does, as in `single`. What is left without the names tells: of a word, it is still like a word.
 pub(crate) fn is_name_beside_letters(letters: &str) -> bool {
 	// Longer than any word, and too long to look at again for each name in it.

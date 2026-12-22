@@ -8,7 +8,7 @@ use super::{Capitals, Open, Parser, is_quantity};
 use crate::{
 	braille::Cell,
 	diag::{Diagnostic, DiagnosticCode},
-	letters::cell_letter,
+	letters::{self, Run, cell_letter},
 	map::Part,
 	notations::ueb::contractions::{self, Place},
 	symbols::{self as sym, FUNCTION_NAMES},
@@ -16,18 +16,13 @@ use crate::{
 	tree::{Node, NodeKind},
 	ueb::symbols::{self as ueb, PUNCTUATION, SIGNS},
 	words::{
-		Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_ordinal_ending, is_plainly_a_word,
-		reads_as_word, spells,
+		Spells, ends_in_text, goes_on_after_apostrophe, is_abbreviation, is_name_beside_letters, is_ordinal_ending,
+		is_plainly_a_word, is_word_after_hyphen, reads_as_word, spells,
 	},
 };
 
-/// Letters side by side, with their capitals indicators.
-struct Run {
-	letters: String,
-	/// The cells of each letter.
-	cells: Vec<(usize, usize)>,
-	end: usize,
-}
+/// Two capitals indicators make a word of capitals, however short.
+const CAPITALS: letters::Capitals = letters::Capitals { sign: ueb::CAPITAL, fewest_after_two: 1 };
 
 /// Cells that have been found to be a word or an abbreviation.
 pub(super) struct Word {
@@ -49,22 +44,7 @@ const VARIABLE: &str = "a letter that stands for a quantity";
 
 impl Parser<'_> {
 	fn run_at(&self, i: usize) -> Option<Run> {
-		let letter = |j: usize| self.cell(j).and_then(cell_letter);
-		let mut run = Run { letters: String::new(), cells: Vec::new(), end: i };
-		let all_capital = self.at(i, ueb::CAPITAL) && self.at(i + 1, ueb::CAPITAL);
-		if all_capital {
-			run.end = i + 2;
-		}
-		loop {
-			let capital = !all_capital && self.at(run.end, ueb::CAPITAL);
-			let at = run.end + usize::from(capital);
-			let Some(c) = letter(at) else { break };
-			let from = if run.cells.is_empty() { i } else { run.end };
-			run.letters.push(if capital || all_capital { c.to_ascii_uppercase() } else { c });
-			run.cells.push((from, at + 1));
-			run.end = at + 1;
-		}
-		(!run.letters.is_empty()).then_some(run)
+		letters::run_at(|j| self.cell(j), i, CAPITALS)
 	}
 
 	fn is_mark(&self, i: usize) -> bool {
@@ -99,12 +79,11 @@ impl Parser<'_> {
 			'-' if count > 1 && self.at(at + 1, ueb::NUMERIC) => Some(('-', None)),
 			'-' if count > 1 => {
 				let next = self.run_at(at + 1)?;
-				let is_word = spells(&next.letters) == Spells::Known || reads_as_word(&next.letters);
-				is_word.then_some(('-', Some(next)))
+				is_word_after_hyphen(&next.letters).then_some(('-', Some(next)))
 			}
 			'\'' if count > 1 => {
 				let next = self.run_at(at + 1)?;
-				matches!(next.letters.as_str(), "s" | "t" | "re" | "ll" | "ve").then_some(('\'', Some(next)))
+				goes_on_after_apostrophe(&next.letters).then_some(('\'', Some(next)))
 			}
 			_ => None,
 		}

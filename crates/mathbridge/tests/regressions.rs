@@ -4205,3 +4205,11 @@ fn primes_and_degrees_are_read_alike_in_mathml_and_office_math() {
 		}
 	}
 }
+
+/// Two capital signs before letters make them a word in capitals in Nemeth and UEB alike, which read them by one function. Before one letter, Nemeth reads a comma and a capital, as its comma is the capital sign (Rule 5.3.2); UEB, whose comma is another cell, reads the capital.
+#[test]
+fn two_capital_signs_in_nemeth_and_ueb() {
+	assert_eq!(translate(",,ab+c", Nemeth, Latex, &ascii()).text(), r"\text{AB}+c");
+	assert!(translate(",,a+b", Nemeth, Latex, &ascii()).text().starts_with(",A"));
+	assert_eq!(translate(",,a\"6b", Ueb, Latex, &ascii()).text(), "A+b");
+}

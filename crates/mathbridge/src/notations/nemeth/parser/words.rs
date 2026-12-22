@@ -9,27 +9,20 @@ use crate::{
 	bars::is_function_base,
 	braille::Cell,
 	diag::{Diagnostic, DiagnosticCode},
-	letters,
+	letters::{self, Capitals, Run},
 	map::Part,
 	nemeth::symbols::{self as nem, OPERATION_SIGNS, PUNCTUATION},
 	symbols::{self as sym, FUNCTION_NAMES},
 	text::Span,
 	tree::{Node, NodeKind},
 	words::{
-		Spells, ends_in_text, is_abbreviation, is_name_beside_letters, is_ordinal_ending, is_plainly_a_word, is_text,
-		reads_as_word, spells,
+		Spells, ends_in_text, goes_on_after_apostrophe, is_abbreviation, is_name_beside_letters, is_ordinal_ending,
+		is_plainly_a_word, is_text, is_word_after_hyphen, reads_as_word, spells,
 	},
 };
 
-/// Letters side by side, each with the capitalization indicators it has.
-struct Run {
-	letters: String,
-	/// The cells of each letter.
-	cells: Vec<(usize, usize)>,
-	end: usize,
-	/// Two capitalization indicators apply to all of it (Rule 5.3.2).
-	all_capital: bool,
-}
+/// Rule 5.3.2: two capitalization indicators are for a word of two letters or more, and before one letter they are a comma and a capitalization indicator.
+const CAPITALS: Capitals = Capitals { sign: nem::DOT6, fewest_after_two: 2 };
 
 /// The longest word that is looked for, in characters. It keeps the work for each letter of `a4b4c4...` from growing with the input.
 const LONGEST: usize = 64;
@@ -54,29 +47,7 @@ const VARIABLE: &str = "a letter that stands for a quantity";
 
 impl Parser<'_> {
 	fn run_at(&self, i: usize) -> Option<Run> {
-		let letter = |j: usize| self.cell(j).and_then(letters::cell_letter);
-		let mut run = Run { letters: String::new(), cells: Vec::new(), end: i, all_capital: false };
-		if self.cell(i) == Some(nem::DOT6) && self.cell(i + 1) == Some(nem::DOT6) {
-			run.all_capital = true;
-			let mut j = i + 2;
-			while let Some(c) = letter(j) {
-				run.cells.push((if run.cells.is_empty() { i } else { j }, j + 1));
-				run.letters.push(c.to_ascii_uppercase());
-				j += 1;
-			}
-			run.end = j;
-			return (run.letters.len() >= 2).then_some(run);
-		}
-		loop {
-			let j = run.end;
-			let capital = self.cell(j) == Some(nem::DOT6);
-			let at = j + usize::from(capital);
-			let Some(c) = letter(at) else { break };
-			run.letters.push(if capital { c.to_ascii_uppercase() } else { c });
-			run.cells.push((j, at + 1));
-			run.end = at + 1;
-		}
-		(!run.letters.is_empty()).then_some(run)
+		letters::run_at(|j| self.cell(j), i, CAPITALS)
 	}
 
 	/// How many literary marks of punctuation are at `i`, if what follows them shows that they are not digits.
@@ -383,12 +354,11 @@ impl Parser<'_> {
 			'-' if count > 1 && self.cell(at + 1) == Some(nem::NUMERIC) && self.numeral_at(at + 2) => Some(('-', None)),
 			'-' => {
 				let next = self.run_at(at + 1)?;
-				let is_word = spells(&next.letters) == Spells::Known || reads_as_word(&next.letters);
-				(count > 1 && is_word).then_some(('-', Some(next)))
+				(count > 1 && is_word_after_hyphen(&next.letters)).then_some(('-', Some(next)))
 			}
 			'\'' if count > 1 => {
 				let next = self.run_at(at + 1)?;
-				matches!(next.letters.as_str(), "s" | "t" | "re" | "ll" | "ve").then_some(('\'', Some(next)))
+				goes_on_after_apostrophe(&next.letters).then_some(('\'', Some(next)))
 			}
 			_ => None,
 		}
