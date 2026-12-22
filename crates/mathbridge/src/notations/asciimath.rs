@@ -403,6 +403,11 @@ fn quoted(text: &str) -> Quoted {
 	}
 }
 
+/// True for a function name that AsciiMath puts scripts under and over: one that its table of symbols has as such.
+fn is_limit_name(text: &str) -> bool {
+	SYMBOLS.iter().any(|(_, symbol)| matches!(symbol, LimitName(name) if *name == text))
+}
+
 /// The symbol for a function name.
 fn name_for_function(text: &str) -> Option<&'static str> {
 	SYMBOLS
@@ -447,6 +452,17 @@ fn are_rows(items: &[Node], close: &str, is_matrix: &dyn Fn(&Node) -> bool) -> b
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// AsciiMath puts scripts under and over `lim`, `min`, and `max` alone of its function names; `det` is a function as `sin` is, and `sup` is the superset sign.
+	#[test]
+	fn names_with_limits_are_those_of_the_table() {
+		for name in ["lim", "min", "max"] {
+			assert!(is_limit_name(name), "{name}");
+		}
+		for name in ["det", "inf", "sup", "sin"] {
+			assert!(!is_limit_name(name), "{name}");
+		}
+	}
 
 	#[test]
 	fn names_are_unique() {

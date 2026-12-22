@@ -14,7 +14,10 @@ mod parser;
 mod render;
 
 pub use super::options::UnicodeMathOptions;
-use crate::{Options, Parsed, Rendered, symbols as sym, tree::Node};
+use crate::{
+	Options, Parsed, Rendered, symbols as sym,
+	tree::{Node, NodeKind},
+};
 
 pub(crate) fn parse(input: &str, options: &Options) -> Parsed {
 	parser::parse(input, options)
@@ -114,6 +117,18 @@ const UNSUPPORTED: &[(char, &str)] = &[
 ];
 
 /// What `c` begins that the tree has nothing for, if anything.
+/// True if scripts on `node` go under and over it: a sum and its like, a function name such as `lim`, and a brace over or under something, whose scripts are its labels. They are read so, and so are written `_` and `^`.
+fn has_limits(node: &Node) -> bool {
+	match &node.kind {
+		NodeKind::Modified { under, over, open: None, .. } => over
+			.as_deref()
+			.or(under.as_deref())
+			.and_then(crate::modified::only_sign)
+			.is_some_and(|op| BRACKETS_OVER_UNDER.iter().any(|(_, sign, _)| *sign == op)),
+		_ => crate::modified::has_limits(node, sym::takes_limits),
+	}
+}
+
 fn unsupported(c: char) -> Option<&'static str> {
 	UNSUPPORTED.iter().find(|(other, _)| *other == c).map(|&(_, name)| name)
 }

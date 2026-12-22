@@ -4,7 +4,7 @@
 //!
 //! Two things take care. An operand runs on until a sign or a space, so a space is written after a script, a root, or a fraction that something follows: `x^2 y` and not `x^2y`. And brackets that are all there is of the part of a fraction, a script, or a root are not printed, so the brackets that are printed there are written twice: `((a+b))/2`.
 
-use super::{BRACKETS_OVER_UNDER, OVER_MARKS, UNDER_MARKS, lexer};
+use super::{BRACKETS_OVER_UNDER, OVER_MARKS, UNDER_MARKS, has_limits, lexer};
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::lost_in_print,
@@ -14,7 +14,7 @@ use crate::{
 	sink::{Debts, Owed, Writer},
 	symbols::{
 		self as sym, FUNCTION_NAMES, OperatorClass, is_degree, is_function_name, is_large_operator, leading_primes,
-		operator_class, prime_count, single_char, takes_limits,
+		operator_class, prime_count, single_char,
 	},
 	tree::{Node, NodeId, NodeKind, Slot},
 	words::{in_one_text, printed_spaces},
@@ -79,20 +79,6 @@ fn is_function(node: &Node) -> bool {
 	match &node.kind {
 		NodeKind::Identifier(name) => is_function_name(name),
 		NodeKind::Scripts { base, .. } | NodeKind::Modified { base, .. } => is_function(base),
-		_ => false,
-	}
-}
-
-/// True if scripts on `base` are written `_` and `^` when they go under and over it, since that is how they are read.
-fn has_limits(base: &Node) -> bool {
-	match &base.kind {
-		NodeKind::Operator(op) => sym::has_limits(op),
-		NodeKind::Identifier(name) => takes_limits(name),
-		NodeKind::Modified { under, over, open: None, .. } => over
-			.as_deref()
-			.or(under.as_deref())
-			.and_then(only_sign)
-			.is_some_and(|op| BRACKETS_OVER_UNDER.iter().any(|(_, sign, _)| *sign == op)),
 		_ => false,
 	}
 }

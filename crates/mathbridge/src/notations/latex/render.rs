@@ -14,7 +14,7 @@ use crate::{
 	diag::{DiagnosticCode, quote},
 	faces,
 	map::Part,
-	modified::{self, bars, is_accent, is_modified_numeral, large_operator, only_sign},
+	modified::{self, bars, has_limits, is_accent, is_modified_numeral, large_operator, only_sign},
 	sink::{Debts, Owed, Writer},
 	symbols::{
 		self as sym, OperatorClass, is_function_name, is_grouped_number, is_primes, leading_primes, operator_class,
@@ -94,15 +94,6 @@ fn is_single_token(node: &Node) -> bool {
 	}
 }
 
-/// True for an operator or a function name that TeX puts scripts over and under in a displayed formula.
-fn has_limits(node: &Node) -> bool {
-	match &node.kind {
-		NodeKind::Operator(op) => sym::has_limits(op),
-		NodeKind::Identifier(name) => sym::takes_limits(name),
-		_ => false,
-	}
-}
-
 /// True if `node` is written as a command whose scripts TeX puts over and under what it makes: `\overbrace`, `\underbrace`, or `\varliminf`.
 fn ends_in_brace(node: &Node) -> bool {
 	let NodeKind::Modified { base, under, over, open: None } = &node.kind else { return false };
@@ -116,7 +107,7 @@ fn ends_in_brace(node: &Node) -> bool {
 /// True if TeX would put further scripts over and under `node`, or would join them to those it has.
 fn ends_in_limits(node: &Node) -> bool {
 	let NodeKind::Modified { base, .. } = &node.kind else { return false };
-	has_limits(base) || large_operator(base).is_some() || ends_in_brace(node) || ends_in_limits(base)
+	has_limits(base, sym::takes_limits) || large_operator(base).is_some() || ends_in_brace(node) || ends_in_limits(base)
 }
 
 /// How a sign that stands alone over or under something is written there, if not as it is written elsewhere.
@@ -470,7 +461,9 @@ impl Renderer {
 				}
 				if braces {
 					self.put("}", base.id, Part::Extra, "right brace");
-				} else if has_limits(base) && (sub.is_some() || !sup.as_deref().is_some_and(is_primes)) {
+				} else if has_limits(base, sym::takes_limits)
+					&& (sub.is_some() || !sup.as_deref().is_some_and(is_primes))
+				{
 					// TeX would put the scripts under and over it.
 					self.put("\\nolimits", node.id, Part::Extra, "limits command");
 				}
@@ -544,7 +537,8 @@ impl Renderer {
 		let plain =
 			rest[0].is_none_or(|row| plain(row, Slot::Under)) && rest[1].is_none_or(|row| plain(row, Slot::Over));
 		let integral = matches!(&base.kind, NodeKind::Operator(op) if sym::is_integral(op));
-		if (has_limits(base) || integral || ends_in_brace(base)) && open != Some(Slot::Base) && plain {
+		if (has_limits(base, sym::takes_limits) || integral || ends_in_brace(base)) && open != Some(Slot::Base) && plain
+		{
 			match named {
 				Some(command) => self.put(command, base.id, Part::Atom, "function name"),
 				None => self.node(base, height + 1),

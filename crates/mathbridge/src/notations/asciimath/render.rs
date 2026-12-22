@@ -19,7 +19,7 @@ use crate::{
 	diag::{Diagnostic, DiagnosticCode, quote},
 	faces,
 	map::Part,
-	modified::{bars, is_accent, is_mark, is_modified_numeral, only_sign},
+	modified::{bars, has_limits, is_accent, is_mark, is_modified_numeral, only_sign},
 	sink::{Debts, Owed, Writer},
 	symbols::{self as sym, OperatorClass, is_function_name, leading_primes, operator_class, prime_count, single_char},
 	tree::{Node, NodeId, NodeKind, Slot},
@@ -149,15 +149,6 @@ fn is_plain_part(items: &[Node]) -> bool {
 	}
 }
 
-/// True for a symbol that AsciiMath puts scripts over and under.
-fn has_limits(node: &Node) -> bool {
-	match &node.kind {
-		NodeKind::Operator(op) => sym::has_limits(op),
-		NodeKind::Identifier(name) => matches!(name.as_str(), "lim" | "min" | "max"),
-		_ => false,
-	}
-}
-
 /// True if `node` is written with `obrace` or `ubrace`, whose scripts go over and under what it makes.
 fn ends_in_brace(node: &Node) -> bool {
 	let NodeKind::Modified { base, under, over, open: None } = &node.kind else { return false };
@@ -172,7 +163,7 @@ fn ends_in_brace(node: &Node) -> bool {
 /// True if what is under and over `base` is written as scripts on it.
 fn is_written_with_limits(base: &Node, rows: [Option<&Node>; 2], open: Option<Slot>) -> bool {
 	let plain = |row: Option<&Node>, slot| row.is_none_or(|row| open == Some(slot) || !is_accent(row));
-	(has_limits(base) || ends_in_brace(base))
+	(has_limits(base, super::is_limit_name) || ends_in_brace(base))
 		&& open != Some(Slot::Base)
 		&& plain(rows[0], Slot::Under)
 		&& plain(rows[1], Slot::Over)
@@ -207,7 +198,9 @@ fn reach(item: &Node, before: Reach) -> Reach {
 			Reach::Anything => before,
 			_ => Reach::Brackets,
 		},
-		NodeKind::Identifier(text) if is_function_name(text) && !has_limits(item) && text != sym::MODULO => {
+		NodeKind::Identifier(text)
+			if is_function_name(text) && !has_limits(item, super::is_limit_name) && text != sym::MODULO =>
+		{
 			Reach::Anything
 		}
 		NodeKind::Unknown { .. } => Reach::Anything,
@@ -790,7 +783,7 @@ impl Renderer {
 			NodeKind::Row(_) | NodeKind::Scripts { .. } | NodeKind::Fraction { .. } | NodeKind::Stack { .. } => true,
 			NodeKind::Operator(op) if prime_count(op) > 0 => true,
 			NodeKind::Modified { .. } => is_limits(base) || ends_in_brace(base),
-			_ => has_limits(base) && (sub.is_some() || !primed),
+			_ => has_limits(base, super::is_limit_name) && (sub.is_some() || !primed),
 		};
 		if apart {
 			self.differential = false;

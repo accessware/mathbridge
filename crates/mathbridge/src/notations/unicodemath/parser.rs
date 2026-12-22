@@ -12,7 +12,7 @@ use std::{
 };
 
 use super::{
-	BRACKETS_OVER_UNDER, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, is_combining, keyword_begun_by,
+	BRACKETS_OVER_UNDER, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, has_limits, is_combining, keyword_begun_by,
 	lexer::{self, Kind, Token, is_space},
 	unsupported,
 };
@@ -25,10 +25,7 @@ use crate::{
 	modified::{Modifiers, mark, modify},
 	quotes::settle_quotes,
 	sink::Sink,
-	symbols::{
-		self as sym, OperatorClass, canonical_operator, is_function_name, is_large_operator, operator_class,
-		takes_limits,
-	},
+	symbols::{self as sym, OperatorClass, canonical_operator, is_function_name, is_large_operator, operator_class},
 	text::Span,
 	tree::{Node, NodeId, NodeKind, Slot},
 	words,
@@ -149,20 +146,6 @@ fn prime_count(c: char) -> usize {
 		'\u{2034}' => 3,
 		'\u{2057}' => 4,
 		_ => 0,
-	}
-}
-
-/// True if scripts on `node` go under and over it: a sum and its like, a function name such as `lim`, and a brace over or under something, whose scripts are its labels.
-fn has_limits(node: &Node) -> bool {
-	match &node.kind {
-		NodeKind::Operator(op) => sym::has_limits(op),
-		NodeKind::Identifier(name) => takes_limits(name),
-		NodeKind::Modified { under, over, open: None, .. } => over
-			.as_deref()
-			.or(under.as_deref())
-			.and_then(crate::modified::only_sign)
-			.is_some_and(|op| BRACKETS_OVER_UNDER.iter().any(|(_, sign, _)| *sign == op)),
-		_ => false,
 	}
 }
 

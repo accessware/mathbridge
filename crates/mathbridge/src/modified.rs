@@ -9,6 +9,15 @@ use crate::{
 	tree::{Node, NodeId, NodeKind, Slot},
 };
 
+/// True if scripts on `node` go under and over it in a notation whose function names that take them `names` tells: a sum and its like, but not an integral, or such a name. The notations differ in the names alone: TeX and UnicodeMath have `det`, `inf`, `lim`, `max`, `min`, and `sup`, and AsciiMath `lim`, `min`, and `max`.
+pub(crate) fn has_limits(node: &Node, names: fn(&str) -> bool) -> bool {
+	match &node.kind {
+		NodeKind::Operator(op) => sym::has_limits(op),
+		NodeKind::Identifier(name) => names(name),
+		_ => false,
+	}
+}
+
 /// Other characters for what may stand alone over or under something, each with the one the tree has there.
 const SPELLINGS: &[(&str, &str)] = &[
 	("\u{203E}", sym::MACRON),
