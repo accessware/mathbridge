@@ -30,7 +30,7 @@ use crate::{
 	text::Span,
 	tree::{Node, NodeId, NodeKind},
 	words::{Spells, spells},
-	xml::{self, Token},
+	xml::{self, End, Token},
 };
 
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
@@ -68,17 +68,6 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 
 fn prefix_of(name: &str) -> &str {
 	name.rsplit_once(':').map_or("", |(prefix, _)| prefix)
-}
-
-/// How an element ended.
-#[derive(Clone, Copy)]
-enum End {
-	/// With its own end tag.
-	Tag(Span),
-	/// With the end of the input.
-	Input,
-	/// With the end tag of an enclosing element.
-	Implied,
 }
 
 /// How a run is set.
@@ -229,7 +218,7 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
 	fn offset(&self) -> usize {
-		self.tokens.get(self.pos).map_or(self.text.len(), |t| t.1.start)
+		xml::offset(&self.tokens, self.pos, self.text)
 	}
 
 	fn max_depth(&self) -> usize {
@@ -366,24 +355,9 @@ impl<'a> Parser<'a> {
 		items
 	}
 
-	/// Records how an element ended and returns whether it counts as closed. `report` is false for elements whose tree node has its own way of saying it was left open.
+	/// Records how an element ended and returns whether it counts as closed.
 	fn end(&mut self, end: End, id: NodeId, part: Part, start: Span, name: &str, report: bool) -> bool {
-		match end {
-			End::Tag(span) => {
-				self.sink.seg(span, id, part, "end tag");
-				true
-			}
-			End::Input => {
-				if report {
-					self.sink.diag(DiagnosticCode::UnclosedDelimiter, start, format!("<{name}> is not closed"));
-				}
-				false
-			}
-			End::Implied => {
-				self.sink.diag(DiagnosticCode::Syntax, start, format!("<{name}> has no end tag of its own"));
-				true
-			}
-		}
+		end.record(&mut self.sink, id, part, start, name, report)
 	}
 
 	/// Reads the element whose start tag is the current token, and adds what it contributes to `items`.
@@ -1473,23 +1447,7 @@ impl<'a> Parser<'a> {
 	/// Passes over the element whose start tag is the current token and returns the text it covers.
 	fn skip_span(&mut self) -> Span {
 		let start = self.offset();
-		// By name, so that an element left open inside does not take the end tag of one outside, and with it the rest of the input: an end tag closes its own element and what is still open in it, and one for an element outside ends this one, and is left for that.
-		let mut open: Vec<&str> = Vec::new();
-		while let Some(&(token, _)) = self.tokens.get(self.pos) {
-			match token {
-				Token::Start { name, self_closing: false, .. } => open.push(name),
-				Token::End { name } => match open.iter().rposition(|n| *n == name) {
-					Some(at) => open.truncate(at),
-					None if !open.is_empty() => break,
-					None => {}
-				},
-				_ => {}
-			}
-			self.pos += 1;
-			if open.is_empty() {
-				break;
-			}
-		}
+		self.pos = xml::past_element(&self.tokens, self.pos);
 		Span::new(start, self.offset())
 	}
 

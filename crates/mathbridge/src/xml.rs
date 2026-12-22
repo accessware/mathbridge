@@ -6,7 +6,7 @@
 //!
 //! All the delimiters it looks for are ASCII, so slicing at the positions it finds is always on a character boundary.
 
-use crate::text::Span;
+use crate::{diag::DiagnosticCode, map::Part, sink::Sink, text::Span, tree::NodeId};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Token<'a> {
@@ -38,6 +38,67 @@ fn is_name_start(b: u8) -> bool {
 
 fn is_name_byte(b: u8) -> bool {
 	is_name_start(b) || b.is_ascii_digit() || b == b'-' || b == b'.'
+}
+
+/// How the children of an element ended, as the MathML and Office Math readers find it.
+#[derive(Clone, Copy)]
+pub(crate) enum End {
+	/// With the element's own end tag.
+	Tag(Span),
+	/// With the end of the input.
+	Input,
+	/// With the end tag of an enclosing element.
+	Implied,
+}
+
+impl End {
+	/// Records how the element `name`, whose start tag is at `start`, ended, and returns whether it counts as closed. `report` is false for elements whose tree node has its own way of saying it was left open.
+	pub(crate) fn record(self, sink: &mut Sink, id: NodeId, part: Part, start: Span, name: &str, report: bool) -> bool {
+		match self {
+			End::Tag(span) => {
+				sink.seg(span, id, part, "end tag");
+				true
+			}
+			End::Input => {
+				if report {
+					sink.diag(DiagnosticCode::UnclosedDelimiter, start, format!("<{name}> is not closed"));
+				}
+				false
+			}
+			End::Implied => {
+				sink.diag(DiagnosticCode::Syntax, start, format!("<{name}> has no end tag of its own"));
+				true
+			}
+		}
+	}
+}
+
+/// Where the token at `pos` begins, or the end of the text if there is none.
+pub(crate) fn offset(tokens: &[(Token<'_>, Span)], pos: usize, text: &str) -> usize {
+	tokens.get(pos).map_or(text.len(), |t| t.1.start)
+}
+
+/// The position just past the element whose start tag is at `pos`.
+///
+/// It goes by name, so that an element left open inside does not take the end tag of one outside, and with it the rest of the input: an end tag closes its own element and what is still open in it, and one for an element outside ends this one, and is left for that.
+pub(crate) fn past_element(tokens: &[(Token<'_>, Span)], mut pos: usize) -> usize {
+	let mut open: Vec<&str> = Vec::new();
+	while let Some(&(token, _)) = tokens.get(pos) {
+		match token {
+			Token::Start { name, self_closing: false, .. } => open.push(name),
+			Token::End { name } => match open.iter().rposition(|n| *n == name) {
+				Some(at) => open.truncate(at),
+				None if !open.is_empty() => break,
+				None => {}
+			},
+			_ => {}
+		}
+		pos += 1;
+		if open.is_empty() {
+			break;
+		}
+	}
+	pos
 }
 
 pub(crate) fn tokenize(text: &str) -> Vec<(Token<'_>, Span)> {
