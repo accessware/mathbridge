@@ -20,7 +20,7 @@ use crate::{
 	quotes::settle_quotes,
 	sink::Sink,
 	symbols::{self as sym, OperatorClass, canonical_operator, operator_class},
-	text::Span,
+	text::{Outer, Span},
 	tree::{Node, NodeId, NodeKind, Slot},
 	words,
 };
@@ -28,9 +28,7 @@ use crate::{
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 	let mut sink = Sink::new(input, Notation::Latex, &options.limits);
 	let root_id = sink.fresh();
-	// How far the input begins and ends with nothing but the outer delimiters and spaces.
-	let outer = |c: char| c == '$' || c.is_whitespace();
-	let outer = (input.len() - input.trim_start_matches(outer).len(), input.trim_end_matches(outer).len());
+	let outer = Outer::of(input, |c| c == '$' || c.is_whitespace());
 	let mut parser = Parser {
 		text: input,
 		outer,
@@ -154,8 +152,7 @@ fn core_name(node: &Node) -> Option<&str> {
 
 struct Parser<'a> {
 	text: &'a str,
-	/// The input before the first offset, and after the second, is outer delimiters and spaces.
-	outer: (usize, usize),
+	outer: Outer,
 	pos: usize,
 	sink: Sink<'a>,
 	/// The delimiter at this position comes after `\left` or `\right`.
@@ -824,7 +821,7 @@ impl<'a> Parser<'a> {
 
 	/// A `$` or `$$` around the whole input is accepted and ignored.
 	fn is_outer_math_shift(&self, span: Span) -> bool {
-		span.start <= self.outer.0 || span.end >= self.outer.1
+		self.outer.holds(span)
 	}
 
 	/// True if a numeral with something over or under it is at `pos`, as in `\bar{3}` and `\overline{29}`: what comes before it can be the beginning of the same numeral.

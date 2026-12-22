@@ -153,9 +153,39 @@ pub fn floor_char_boundary(text: &str, offset: usize) -> usize {
 	i
 }
 
+/// How far an input begins and ends with nothing but delimiters around the whole of it and spaces, as LaTeX's `$` and AsciiMath's `` ` ``, which are accepted and ignored there.
+#[derive(Clone, Copy)]
+pub(crate) struct Outer {
+	/// Where what is inside them begins.
+	start: usize,
+	/// Where what is inside them ends.
+	end: usize,
+}
+
+impl Outer {
+	/// The outer delimiters of `input`, where `outer` is true of a delimiter or a space.
+	pub(crate) fn of(input: &str, outer: impl Fn(char) -> bool + Copy) -> Self {
+		Self { start: input.len() - input.trim_start_matches(outer).len(), end: input.trim_end_matches(outer).len() }
+	}
+
+	/// True if `span` is among the outer delimiters: none of it is inside them.
+	pub(crate) fn holds(self, span: Span) -> bool {
+		span.start < self.start || span.end > self.end
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn outer_delimiters_are_those_at_either_end() {
+		let text = " $$x$y$ ";
+		let outer = Outer::of(text, |c| c == '$' || c.is_whitespace());
+		let at = |i: usize| outer.holds(Span::new(i, i + 1));
+		assert!(at(1) && at(2) && at(6) && at(7));
+		assert!(!at(3) && !at(4) && !at(5));
+	}
 
 	#[test]
 	fn span_basics() {

@@ -31,7 +31,7 @@ use crate::{
 	quotes::settle_quotes,
 	sink::Sink,
 	symbols::{self as sym, OperatorClass, canonical_operator, operator_class},
-	text::Span,
+	text::{Outer, Span},
 	tree::{Node, NodeId, NodeKind, Slot},
 	words,
 };
@@ -41,9 +41,7 @@ const TOO_DEEP: &str = "this is nested too deeply to be read";
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 	let mut sink = Sink::new(input, Notation::AsciiMath, &options.limits);
 	let root_id = sink.fresh();
-	// How far the input begins and ends with nothing but the outer delimiters and spaces.
-	let outer = |c: char| c == '`' || is_blank(c);
-	let outer = (input.len() - input.trim_start_matches(outer).len(), input.trim_end_matches(outer).len());
+	let outer = Outer::of(input, |c| c == '`' || is_blank(c));
 	let mut parser = Parser {
 		text: input,
 		outer,
@@ -117,8 +115,7 @@ struct Found {
 
 struct Parser<'a> {
 	text: &'a str,
-	/// The input before the first offset, and after the second, is outer delimiters and spaces.
-	outer: (usize, usize),
+	outer: Outer,
 	pos: usize,
 	sink: Sink<'a>,
 	/// The vertical bar at this position is not one of a pair.
@@ -747,7 +744,7 @@ impl<'a> Parser<'a> {
 
 	/// A `` ` `` around the whole input, as in a web page, is accepted and ignored.
 	fn is_outer_delimiter(&self, span: Span) -> bool {
-		span.start <= self.outer.0 || span.end >= self.outer.1
+		self.outer.holds(span)
 	}
 
 	/// True if a numeral with something over or under it is at `pos`, as in `bar(3)`: a decimal point before it is the beginning of the same numeral.
