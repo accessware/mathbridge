@@ -87,6 +87,18 @@ test("bad sides and ranges throw, and change nothing", () => {
 	assert.throws(() => new Editor("latex", "klingon"), RangeError);
 });
 
+test("a side changes its notation", () => {
+	const editor = new Editor("nemeth", "latex");
+	editor.setText("latex", "\\dfrac{1}{2}");
+	assert.equal(editor.setNotation("nemeth", "ueb"), undefined);
+	assert.equal(editor.notation("first"), "ueb");
+	assert.equal(editor.text("ueb"), "⠼⠁⠌⠃");
+	assert.equal(editor.text("latex"), "\\dfrac{1}{2}");
+	assert.throws(() => editor.text("nemeth"), RangeError);
+	assert.throws(() => editor.setNotation("first", "klingon"), RangeError);
+	assert.equal(editor.notation("first"), "ueb");
+});
+
 test("restore", () => {
 	const editor = new Editor("latex", "nemeth");
 	assert.equal(editor.restore("\\frac{1}{2}", "⠹⠂⠌⠆⠼"), "none");

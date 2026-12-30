@@ -45,4 +45,9 @@ do {
 	check(false, "a backward range was taken")
 } catch is MathBridgeError {}
 
+editor.setNotation(side: .first, notation: .ueb)
+check(editor.notation(side: .first) == .ueb, "notation after a change")
+check(editor.text(side: .first) == "⠼⠉⠌⠃", editor.text(side: .first))
+check(editor.text(side: .second) == "\\frac{3}{2}", editor.text(side: .second))
+
 print("All Swift checks passed.")

@@ -23,6 +23,22 @@ class Translate(unittest.TestCase):
 		with self.assertRaises(mathbridge.MathBridgeError):
 			t.to_target(len(t.source) + 1)
 
+	def test_an_offset_that_is_no_count_is_outside_the_text(self):
+		t = mathbridge.translate("x", "latex", "nemeth")
+		editor = mathbridge.Editor("nemeth", "latex")
+		for offset in (-1, 2**64, -(2**64)):
+			for call in (
+				lambda: t.to_target(offset),
+				lambda: t.to_source(offset),
+				lambda: editor.locate("latex", offset),
+				lambda: editor.replace("latex", offset, 0, "x"),
+				lambda: editor.replace("latex", 0, offset, "x"),
+			):
+				with self.assertRaisesRegex(mathbridge.MathBridgeError, str(offset)):
+					call()
+		with self.assertRaises(TypeError):
+			t.to_target("1")
+
 	def test_unfinished_braille_reports_what_is_missing(self):
 		t = mathbridge.translate("⠹⠂⠌", "nemeth", "latex")
 		self.assertEqual(t.text, r"\frac{1}{}")
@@ -101,6 +117,19 @@ class EditorTests(unittest.TestCase):
 		with self.assertRaises(mathbridge.MathBridgeError):
 			editor.replace("first", 0, 1, "")
 		self.assertEqual(editor.text("second"), "")
+
+	def test_a_side_changes_its_notation(self):
+		editor = mathbridge.Editor("nemeth", "latex")
+		editor.set_text("latex", r"\dfrac{1}{2}")
+		self.assertIsNone(editor.set_notation("nemeth", mathbridge.Notation.UEB))
+		self.assertEqual(editor.notations, ("ueb", "latex"))
+		self.assertEqual(editor.text("ueb"), "⠼⠁⠌⠃")
+		self.assertEqual(editor.text("latex"), r"\dfrac{1}{2}")
+		with self.assertRaises(mathbridge.MathBridgeError):
+			editor.text("nemeth")
+		with self.assertRaises(mathbridge.MathBridgeError):
+			editor.set_notation("first", "klingon")
+		self.assertEqual(editor.notations, ("ueb", "latex"))
 
 	def test_restore(self):
 		editor = mathbridge.Editor("latex", "nemeth")

@@ -67,6 +67,10 @@ class MathBridgeTest {
 			assertFailsWith<MathBridgeException.BadOffset> { editor.replace(Side.FIRST, -1, 1, "") }
 			assertFailsWith<MathBridgeException.BadOffset> { editor.locate(Side.FIRST, 99) }
 			assertEquals("\\frac{3}{2}", editor.text(Side.SECOND))
+			editor.setNotation(Side.FIRST, Notation.UEB)
+			assertEquals(Notation.UEB, editor.notation(Side.FIRST))
+			assertEquals("⠼⠉⠌⠃", editor.text(Side.FIRST))
+			assertEquals("\\frac{3}{2}", editor.text(Side.SECOND))
 		}
 	}
 }

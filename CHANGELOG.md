@@ -6,7 +6,7 @@ Before 1.0, a new minor version (0.2, 0.3) can break code that uses the library.
 
 ## Unreleased, to be 0.2.0
 
-The first version with breaking changes. They were collected so that there is one such release and not several. The Python and npm packages, at 0.1.0, have none of what is below yet. Their interfaces do not change, but what they write and report does, as the library's does.
+The first version with breaking changes. They were collected so that there is one such release and not several. The Python and npm packages, at 0.1.0, have none of what is below yet. Code that uses them goes on working, but what they write and report changes as the library's does.
 
 ### Breaking: the library's interface
 
@@ -36,7 +36,7 @@ The first version with breaking changes. They were collected so that there is on
 - `\mathit`, `\mathtt`, and AsciiMath's `mathit` and `tt` are read as plain letters or as a word. `\mathtt` and `tt` are reported.
 - `mathvariant="bold-fraktur"`, `bold-script`, and `bold-sans-serif` are read as the typeface without the bold, and reported. They were plain letters.
 - Primes and degree signs go on the same thing in MathML and Office Math.
-- A LaTeX environment, such as `pmatrix`, is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells went into the braille.
+- A LaTeX environment, such as `pmatrix`, is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells went into the braille. `equation`, `equation*`, `displaymath`, and `math` are passed over around the whole input, as `$` is.
 
 ### Breaking: what is written
 
@@ -55,6 +55,7 @@ The first version with breaking changes. They were collected so that there is on
 - `mathbridge::options`, which has the options of every notation, whichever features are on.
 - `Linked::translation`.
 - The command-line tool has `--strict`, to exit with 1 when anything is reported.
+- In the bindings, an `Editor` can change the notation of one side and keep the text of the other: `set_notation` in Python, `setNotation` in JavaScript, Swift, and Kotlin.
 
 ### Fixed
 
@@ -64,6 +65,7 @@ The first version with breaking changes. They were collected so that there is on
 - Words that begin or end with a function name, such as "cousin" and "limit", are read as words in braille.
 - Runs of commas before a letter in Nemeth, and the tool's `inspect`, take time in proportion to the input.
 - Output that will be read as something else is reported in unfinished expressions too, and in Nemeth where something else was left out, and the report says what will be read.
+- In Python, an offset below zero, or too large to count with, raises `MathBridgeError`, as the documentation says. It raised `OverflowError`.
 - The command-line tool stops quietly when its output is closed, and its editor puts the cursor after what was typed.
 
 ## 0.1.1, 2026-12-18

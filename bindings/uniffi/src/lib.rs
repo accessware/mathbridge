@@ -321,6 +321,11 @@ impl Editor {
 			.unwrap_or_else(|| unreachable!("the editor was made with two notations from here"))
 	}
 
+	/// Changes the notation of a side, and writes its text anew in it, from the other. The other text stays as it is.
+	pub fn set_notation(&self, side: Side, notation: Notation) {
+		self.with(|e| e.set_notation(side.into(), notation.into()));
+	}
+
 	/// The text of a side.
 	pub fn text(&self, side: Side) -> String {
 		self.with(|e| e.text(side.into()).to_string())

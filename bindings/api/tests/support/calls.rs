@@ -82,4 +82,14 @@ pub fn check_calls(call: &Call) {
 	if editor.restore(&kept.0, &kept.1) == Change::None {
 		assert_eq!((editor.text(Side::First), editor.text(Side::Second)), (kept.0.as_str(), kept.1.as_str()));
 	}
+	for (side, other) in [(Side::First, Side::Second), (Side::Second, Side::First)] {
+		let kept = editor.text(other).to_string();
+		for notation in Notation::ALL {
+			let changes = editor.notation(side) != notation;
+			editor.set_notation(side, notation);
+			assert_eq!((editor.notation(side), editor.text(other)), (notation, kept.as_str()), "{call:?}");
+			// Where the other has nothing in it, there is nothing to write, not even an empty `<math>`.
+			assert!(!changes || editor.follows(side) || editor.text(side).is_empty(), "{call:?}");
+		}
+	}
 }

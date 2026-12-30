@@ -26,6 +26,7 @@ editor = mathbridge.Editor("nemeth", "latex")
 editor.set_text("latex", r"\frac{1}{2}")
 editor.replace("nemeth", 1, 2, "⠒")   # the numerator
 editor.text("latex")                  # '\\frac{3}{2}'
+editor.set_notation("nemeth", "ueb")  # the braille, written anew in UEB
 ```
 
 `Notation`, `ProblemKind`, and `Change` are `StrEnum`s (before Python 3.11, enums of `str` that work the same), so a plain string such as `"latex"` does as well as `Notation.LATEX`. Offsets are counted as Python counts the characters of a `str`. Bad math is never an exception: it is reported in `problems`. `MathBridgeError`, a `ValueError`, is raised only for an unknown notation or side, or an offset outside the text.

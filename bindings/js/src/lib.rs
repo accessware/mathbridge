@@ -39,7 +39,7 @@ export interface Problem {
 	/** Where it is, in UTF-16 code units, if it is anywhere in particular. */
 	start?: number;
 	end?: number;
-	/** The texts that the input could have meant, for an ambiguity. */
+	/** For an ambiguous reading, the readings that were not chosen, each described for people. */
 	alternatives: string[];
 }
 "#;
@@ -186,6 +186,18 @@ impl Editor {
 	#[wasm_bindgen(unchecked_return_type = "Notation")]
 	pub fn notation(&self, #[wasm_bindgen(unchecked_param_type = "SideName")] side: &str) -> Result<String, JsValue> {
 		Ok(self.0.notation(self.side(side)?).name().to_string())
+	}
+
+	/// Changes the notation of a side, and writes its text anew in it, from the other. The other text stays as it is. A side that was named by its notation has the name of the new one.
+	#[wasm_bindgen(js_name = setNotation)]
+	pub fn set_notation(
+		&mut self,
+		#[wasm_bindgen(unchecked_param_type = "SideName")] side: &str,
+		#[wasm_bindgen(unchecked_param_type = "Notation")] to: &str,
+	) -> Result<(), JsValue> {
+		let side = self.side(side)?;
+		self.0.set_notation(side, notation(to)?);
+		Ok(())
 	}
 
 	/// The text of a side.

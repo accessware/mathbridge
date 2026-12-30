@@ -5,7 +5,7 @@
 use mathbridge_api::{self as api, OffsetUnit, Settings, Side};
 use pyo3::{
 	create_exception,
-	exceptions::PyValueError,
+	exceptions::{PyOverflowError, PyValueError},
 	prelude::*,
 	sync::PyOnceLock,
 	types::{PyDict, PyString, PyTuple},
@@ -26,6 +26,23 @@ fn error(e: api::Error) -> PyErr {
 /// The notation called `name`, or the error that none is.
 fn notation(name: &str) -> PyResult<api::Notation> {
 	api::notation(name).map_err(error)
+}
+
+/// An offset that was given. Any other `int`, one below zero or too large to count with, is no place in a text, and is the error that such an offset is, not an OverflowError.
+struct Offset(usize);
+
+impl<'py> FromPyObject<'_, 'py> for Offset {
+	type Error = PyErr;
+
+	fn extract(given: Borrowed<'_, 'py, PyAny>) -> PyResult<Offset> {
+		given.extract::<usize>().map(Offset).map_err(|e| {
+			if e.is_instance_of::<PyOverflowError>(given.py()) {
+				MathBridgeError::new_err(format!("offset {} is outside the text", given.as_any()))
+			} else {
+				e
+			}
+		})
+	}
 }
 
 /// Python counts characters.
@@ -151,14 +168,14 @@ impl Translation {
 
 	/// Where a position in the source is in the text that was written. With after=True, a position between two things goes with the one after it.
 	#[pyo3(signature = (offset, after = false))]
-	fn to_target(&self, offset: usize, after: bool) -> PyResult<usize> {
-		self.inner.to_target(offset, after).map_err(error)
+	fn to_target(&self, offset: Offset, after: bool) -> PyResult<usize> {
+		self.inner.to_target(offset.0, after).map_err(error)
 	}
 
 	/// Where a position in the text that was written is in the source.
 	#[pyo3(signature = (offset, after = false))]
-	fn to_source(&self, offset: usize, after: bool) -> PyResult<usize> {
-		self.inner.to_source(offset, after).map_err(error)
+	fn to_source(&self, offset: Offset, after: bool) -> PyResult<usize> {
+		self.inner.to_source(offset.0, after).map_err(error)
 	}
 
 	fn __str__(&self) -> &str {
@@ -228,6 +245,13 @@ impl Editor {
 		PyTuple::new(py, [first, second])
 	}
 
+	/// Changes the notation of a side, and writes its text anew in it, from the other. The other text stays as it is. A side that was named by its notation has the name of the new one.
+	fn set_notation(&mut self, side: &str, notation: &str) -> PyResult<()> {
+		let side = self.side(side)?;
+		self.inner.set_notation(side, self::notation(notation)?);
+		Ok(())
+	}
+
 	/// The text of a side.
 	fn text(&self, side: &str) -> PyResult<String> {
 		Ok(self.inner.text(self.side(side)?).to_string())
@@ -240,9 +264,9 @@ impl Editor {
 	}
 
 	/// Replaces text[start:end] of a side, and carries that to the other. Returns what happened to the other, as set_text() does. On error nothing changes.
-	fn replace(&mut self, py: Python<'_>, side: &str, start: usize, end: usize, text: &str) -> PyResult<Py<PyAny>> {
+	fn replace(&mut self, py: Python<'_>, side: &str, start: Offset, end: Offset, text: &str) -> PyResult<Py<PyAny>> {
 		let side = self.side(side)?;
-		let change = self.inner.replace(side, start, end, text).map_err(error)?;
+		let change = self.inner.replace(side, start.0, end.0, text).map_err(error)?;
 		member(py, &CHANGE, change.name())
 	}
 
@@ -257,8 +281,8 @@ impl Editor {
 	}
 
 	/// Where a cursor at offset in the text of a side belongs in the other, so that typing there does what typing here would.
-	fn locate(&self, side: &str, offset: usize) -> PyResult<usize> {
-		self.inner.locate(self.side(side)?, offset).map_err(error)
+	fn locate(&self, side: &str, offset: Offset) -> PyResult<usize> {
+		self.inner.locate(self.side(side)?, offset.0).map_err(error)
 	}
 
 	/// The text of a side in another notation, such as "mathml" for a screen reader to speak.

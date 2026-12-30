@@ -38,6 +38,7 @@ button.addEventListener("click", async () => {
 `new Editor(first, second, settings?)` keeps two texts of one expression in step, as on [the web page](https://accessware.org/mathbridge/): an edit to either is carried to the other, which keeps its own spelling where it can. A side is named `"first"`, `"second"`, or by its notation.
 
 - `text(side)`, `notation(side)`
+- `setNotation(side, notation)`, which writes that text anew from the other, as when someone changes from Nemeth to UEB.
 - `setText(side, text)` and `replace(side, start, end, text)`, which say what happened to the other text: `"none"`, `"merged"`, or `"rewritten"`.
 - `restore(first, second)`, as when a document is opened again.
 - `problems(side)`, `locate(side, offset)`, `render(side, notation)`.
