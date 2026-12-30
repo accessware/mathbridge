@@ -4213,3 +4213,47 @@ fn two_capital_signs_in_nemeth_and_ueb() {
 	assert!(translate(",,a+b", Nemeth, Latex, &ascii()).text().starts_with(",A"));
 	assert_eq!(translate(",,a\"6b", Ueb, Latex, &ascii()).text(), "A+b");
 }
+
+/// An environment is not read, and is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells were read as letters of the expression: a matrix came out in braille as `pmatrixabcdpmatrix`.
+#[test]
+fn an_environment_is_kept_as_one_thing() {
+	use DiagnosticCode::{PartialToken, UnclosedDelimiter, UnexpectedToken, UnmatchedClose, UnsupportedConstruct};
+	let cases: &[(&str, &str, &[DiagnosticCode])] = &[
+		(r"\begin{pmatrix}a&b\\c&d\end{pmatrix}", "", &[UnsupportedConstruct]),
+		(r"x+\begin{array}{cc}a&b\end{array}", "x+", &[UnsupportedConstruct]),
+		(r"\begin {align*}x&=1\end {align*}", "", &[UnsupportedConstruct]),
+		// One in another, of the same name or not, and an `\end` of another.
+		(r"\begin{cases}\begin{cases}a\end{cases}b\end{cases}+x", "+x", &[UnsupportedConstruct]),
+		(r"\begin{cases}\begin{matrix}a\end{cases}+x", "+x", &[UnsupportedConstruct]),
+		// Braces, and characters that are escaped, are the environment's.
+		(r"\begin{cases}\frac{a}{b}\}\\{c}\end{cases}+x", "+x", &[UnsupportedConstruct]),
+		(r"\sqrt{\begin{matrix}a\end{matrix}}", ">]", &[UnsupportedConstruct]),
+		(r"\left(\begin{matrix}a\end{matrix}\right)", "()", &[UnsupportedConstruct]),
+		// Not ended yet: to the end of the braces it is in, of the input, or of the math.
+		(r"\begin{pmatrix}a&b", "", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"\sqrt{\begin{matrix}a}+x", ">]+x", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"$\begin{matrix}a$", "", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"$\begin{matrix}a\end{matrix}+x$", "+x", &[UnsupportedConstruct]),
+		// The name is not there yet, or not at all.
+		(r"\begi", "", &[PartialToken]),
+		(r"\begin", "", &[PartialToken]),
+		(r"\begin{pma", "", &[PartialToken]),
+		(r"\end{pma", "", &[PartialToken]),
+		(r"\begin x", "x", &[UnexpectedToken]),
+		(r"\end{cases}+x", "+x", &[UnmatchedClose]),
+	];
+	for &(latex, nemeth, codes) in cases {
+		check_everything(latex, Latex, &Options::default());
+		let t = translate(latex, Latex, Nemeth, &ascii());
+		assert_eq!(t.text(), nemeth, "{latex}");
+		let mut found: Vec<DiagnosticCode> = t.parsed().diagnostics.iter().map(|d| d.code).collect();
+		found.retain(|code| *code != DiagnosticCode::MissingOperand);
+		found.sort_by_key(|code| code.name());
+		assert_eq!(found, codes, "{latex}: {:?}", t.parsed().diagnostics);
+		// Written in LaTeX, it is as it was, but for what the writer leaves out.
+		let bare = |text: &str| {
+			[" ", "$", r"\left", r"\right"].iter().fold(text.to_string(), |text, gone| text.replace(gone, ""))
+		};
+		assert_eq!(bare(translate(latex, Latex, Latex, &ascii()).text()), bare(latex), "{latex}");
+	}
+}

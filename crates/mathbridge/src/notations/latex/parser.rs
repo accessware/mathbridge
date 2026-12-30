@@ -746,6 +746,8 @@ impl<'a> Parser<'a> {
 							self.sized = Some((self.pos, side));
 						}
 					}
+					Some(CommandKind::Begin) => return Piece::One(self.environment(span)),
+					Some(CommandKind::End) => return Piece::One(self.stray_end(span)),
 					Some(CommandKind::Face(face)) => return self.face(span, Some(face), owner, stop, depth),
 					Some(kind @ (CommandKind::Plain | CommandKind::Monospace)) => {
 						if kind == CommandKind::Monospace {
@@ -1062,6 +1064,91 @@ impl<'a> Parser<'a> {
 			}
 		}
 		None
+	}
+
+	/// The name in braces after a `\begin` or an `\end` that ends at `pos`, and where its right brace ends. Without a right brace there is no name, and the offset is where what there is of it ends.
+	fn environment_name(&self, pos: usize) -> (Option<&'a str>, usize) {
+		let rest = &self.text[pos..];
+		let open = pos + (rest.len() - rest.trim_start().len());
+		let Some(inside) = self.text[open..].strip_prefix('{') else { return (None, pos) };
+		let len = inside.find(['{', '}', '\\', '$']).unwrap_or(inside.len());
+		let end = open + 1 + len;
+		if inside[len..].starts_with('}') { (Some(&inside[..len]), end + 1) } else { (None, end) }
+	}
+
+	/// A `\begin` or an `\end` with no name after it, or with one that is not closed.
+	fn unnamed(&mut self, command: Span, end: usize) -> Node {
+		let written = &self.text[command.start..command.end];
+		let (code, message) = if self.text[end..].trim_start().is_empty() {
+			(DiagnosticCode::PartialToken, format!("{written} has no name of an environment after it yet"))
+		} else {
+			(
+				DiagnosticCode::UnexpectedToken,
+				format!("{written} has to have the name of an environment in braces after it"),
+			)
+		};
+		self.unknown(Span::new(command.start, end), code, message)
+	}
+
+	/// `\begin{...}`, and everything up to the `\end` with the same name, as one thing that is not understood: its `&` and `\\` say how its parts are laid out, and without them the parts would run together. An environment that is not ended goes on to the end of the braces it is in, or of the input.
+	fn environment(&mut self, command: Span) -> Node {
+		let (name, begun) = self.environment_name(command.end);
+		let Some(name) = name else { return self.unnamed(command, begun) };
+		// The environments of the same name, and the braces, that are open.
+		let mut environments = 1usize;
+		let mut braces = 0usize;
+		let mut at = begun;
+		while environments > 0 && at < self.text.len() {
+			let rest = &self.text[at..];
+			let Some(found) = rest.find(['\\', '{', '}', '$']) else {
+				at = self.text.len();
+				break;
+			};
+			at += found;
+			let rest = &rest[found..];
+			match rest.as_bytes()[0] {
+				b'{' => braces += 1,
+				b'}' if braces == 0 => break,
+				b'}' => braces -= 1,
+				b'$' if self.is_outer_math_shift(Span::new(at, at + 1)) => break,
+				b'\\' => {
+					let letters = rest[1..].bytes().take_while(u8::is_ascii_alphabetic).count();
+					let after = at + 1 + letters;
+					match &rest[1..=letters] {
+						// The character after the backslash is itself, and not a brace that opens or closes.
+						"" => at = after + rest[1..].chars().next().map_or(0, char::len_utf8),
+						word @ ("begin" | "end") if let (Some(other), end) = self.environment_name(after) => {
+							if other == name {
+								environments = if word == "begin" { environments + 1 } else { environments - 1 };
+							}
+							at = end;
+						}
+						_ => at = after,
+					}
+					continue;
+				}
+				_ => {}
+			}
+			at += 1;
+		}
+		let message = format!("the environment {name} is not supported", name = quote(name));
+		let node = self.unknown(Span::new(command.start, at), DiagnosticCode::UnsupportedConstruct, message);
+		if environments > 0 {
+			let message = format!("this has no \\end{{{name}}} yet");
+			let span = Span::new(command.start, begun);
+			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnclosedDelimiter, span, message).with_node(node.id));
+		}
+		node
+	}
+
+	/// An `\end` with no `\begin` before it, with its name, which is not letters of the expression.
+	fn stray_end(&mut self, command: Span) -> Node {
+		let (name, end) = self.environment_name(command.end);
+		if name.is_none() {
+			return self.unnamed(command, end);
+		}
+		let message = "this ends an environment that did not begin".to_string();
+		self.unknown(Span::new(command.start, end), DiagnosticCode::UnmatchedClose, message)
 	}
 
 	/// A left delimiter, what it encloses, and the right delimiter if there is one.

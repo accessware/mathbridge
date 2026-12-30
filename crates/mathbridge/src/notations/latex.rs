@@ -72,6 +72,10 @@ pub(crate) enum CommandKind {
 	Not,
 	/// `\left` and `\right`, which size the delimiter after them, and say which way it faces if it is a bar.
 	Sizing(Side),
+	/// `\begin`, whose argument names an environment, which goes on to the `\end` with the same name. No environment is read; each is kept as it is written.
+	Begin,
+	/// `\end`.
+	End,
 	/// Explicit spacing, which is not notation.
 	Spacing,
 	/// `\mathbf` and its like, which put the letters of their one argument in a typeface.
@@ -388,6 +392,8 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("mbox", CommandKind::Text),
 	("left", CommandKind::Sizing(Side::Left)),
 	("right", CommandKind::Sizing(Side::Right)),
+	("begin", CommandKind::Begin),
+	("end", CommandKind::End),
 	("vert", CommandKind::Bar(crate::symbols::BAR, Side::Either)),
 	("|", CommandKind::Bar(crate::symbols::DOUBLE_BAR, Side::Either)),
 	("Vert", CommandKind::Bar(crate::symbols::DOUBLE_BAR, Side::Either)),
