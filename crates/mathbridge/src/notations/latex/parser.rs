@@ -766,6 +766,28 @@ impl<'a> Parser<'a> {
 							self.sized = Some((self.pos, side));
 						}
 					}
+					Some(CommandKind::NoNumber) => {
+						self.sink.seg(span, owner, Part::Extra, "numbering command");
+						self.pos = end;
+					}
+					Some(CommandKind::Label) => match self.annotation(span) {
+						Ok(end) => {
+							self.sink.seg(Span::new(span.start, end), owner, Part::Extra, "label");
+							self.pos = end;
+						}
+						Err(node) => return Piece::One(node),
+					},
+					Some(CommandKind::Tag) => {
+						// It is printed, but it is not of the formula, and side by side they would run together.
+						return Piece::One(match self.annotation(span) {
+							Ok(end) => {
+								let message = "the tag of a formula is not supported".to_string();
+								let span = Span::new(span.start, end);
+								self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)
+							}
+							Err(node) => node,
+						});
+					}
 					Some(CommandKind::Begin) => return Piece::One(self.environment(span)),
 					Some(CommandKind::End) => return Piece::One(self.stray_end(span)),
 					Some(CommandKind::Face(face)) => return self.face(span, Some(face), owner, stop, depth),
@@ -899,7 +921,7 @@ impl<'a> Parser<'a> {
 					}
 					// A point is part of the numeral if a digit follows it, or comes before it and something follows it (`3.` is written as such, and `3.{}` at the end).
 					b'.' if !point
-						&& ((end > start && sym::point_is_decimal(&self.text[end + 1..]))
+						&& ((end > start && sym::point_is_decimal(self.after_annotations(end + 1)))
 							|| bytes.get(end + 1).is_some_and(u8::is_ascii_digit)
 							|| self.modified_digit_at(end + 1)) =>
 					{
@@ -928,7 +950,11 @@ impl<'a> Parser<'a> {
 			self.sink.seg(span, node.id, Part::Char(i as u32), label);
 		}
 		self.pos = end;
-		if !single && end > start && bytes.get(end) == Some(&b'.') && !sym::point_is_decimal(&self.text[end + 1..]) {
+		if !single
+			&& end > start
+			&& bytes.get(end) == Some(&b'.')
+			&& !sym::point_is_decimal(self.after_annotations(end + 1))
+		{
 			let diagnostic =
 				Diagnostic::new(DiagnosticCode::AmbiguousSymbol, Span::new(end, end + 1), sym::FULL_STOP_AFTER_NUMERAL)
 					.with_alternatives(&["a decimal point, which can be written with {} after it to say so"])
@@ -1084,6 +1110,50 @@ impl<'a> Parser<'a> {
 			}
 		}
 		None
+	}
+
+	/// Where the braces after a `\label` or a `\tag` end, or a node for the command if there are none, or if they are not closed.
+	fn annotation(&mut self, command: Span) -> Result<usize, Node> {
+		let written = &self.text[command.start..command.end];
+		match self.annotation_end(command) {
+			Some(end) => Ok(end),
+			None => {
+				let rest = self.text[command.end..].trim_start_matches('*').trim_start();
+				let (end, code, message) = if rest.is_empty() || rest.starts_with('{') {
+					// What is in the braces so far are not letters of the formula.
+					(self.text.len(), DiagnosticCode::PartialToken, "is not finished yet")
+				} else {
+					(command.end, DiagnosticCode::UnexpectedToken, "has to have braces after it")
+				};
+				Err(self.unknown(Span::new(command.start, end), code, format!("{written} {message}")))
+			}
+		}
+	}
+
+	/// Where the braces after a `\label`, a `\tag`, or a `\tag*` end.
+	fn annotation_end(&self, command: Span) -> Option<usize> {
+		let rest = &self.text[command.end..];
+		let rest = rest.strip_prefix('*').filter(|_| self.text[command.start..command.end] == *"\\tag").unwrap_or(rest);
+		let rest = rest.trim_start();
+		rest.starts_with('{').then(|| self.matching_brace(self.text.len() - rest.len())).flatten()
+	}
+
+	/// What there is from `pos` on, but for labels, tags, and spaces, which are not of the formula: one that ends before them ends there.
+	fn after_annotations(&self, pos: usize) -> &'a str {
+		let mut rest = self.text[pos..].trim_start();
+		while let Some(after) = rest.strip_prefix('\\') {
+			let letters = after.bytes().take_while(u8::is_ascii_alphabetic).count();
+			let start = self.text.len() - rest.len();
+			let command = Span::new(start, start + 1 + letters);
+			let end = match super::command(&after[..letters]) {
+				Some(CommandKind::NoNumber) => Some(command.end),
+				Some(CommandKind::Label | CommandKind::Tag) => self.annotation_end(command),
+				_ => None,
+			};
+			let Some(end) = end else { break };
+			rest = self.text[end..].trim_start();
+		}
+		rest
 	}
 
 	/// The name in braces after a `\begin` or an `\end` that ends at `pos`, and where its right brace ends. Without a right brace there is no name, and the offset is where what there is of it ends.

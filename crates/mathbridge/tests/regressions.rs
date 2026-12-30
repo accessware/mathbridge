@@ -4302,3 +4302,41 @@ fn a_formula_can_be_set_off_by_an_environment() {
 	assert_eq!(linked.set_text(mathbridge::Side::First, "x .k #1+y"), mathbridge::Change::Merged);
 	assert_eq!(linked.text(mathbridge::Side::Second), "\\begin{equation}\n  x=1+y\n\\end{equation}");
 }
+
+/// The label of a formula prints nothing, and is passed over. Its tag is printed beside the formula, and is one thing that was not understood. The letters of both were read as letters of the formula: `x=1\tag{2a}` was "x = 12a".
+#[test]
+fn labels_and_tags_are_not_of_the_formula() {
+	use DiagnosticCode::{AmbiguousSymbol, PartialToken, UnexpectedToken, UnsupportedConstruct};
+	let cases: &[(&str, &str, &[DiagnosticCode])] = &[
+		(r"\begin{equation}\label{eq:a_1}x=1\end{equation}", "x .k #1", &[]),
+		(r"x=1\label{$a}", "x .k #1", &[]),
+		(r"x=1 \label {a{b}c} \nonumber", "x .k #1", &[]),
+		(r"\frac{1\label{a}}{2}\notag", "?1/2#", &[]),
+		(r"x=1\tag{2a}", "x .k #1", &[UnsupportedConstruct]),
+		(r"x=1\tag*{$2$}", "x .k #1", &[UnsupportedConstruct]),
+		// A point before them is at the end of the formula, and one before anything else is not.
+		("x=5.", "x .k #5_4", &[AmbiguousSymbol]),
+		(r"x=5.\label{a}", "x .k #5_4", &[AmbiguousSymbol]),
+		(r"x=5. \notag \label{a}\tag{2}", "x .k #5_4", &[AmbiguousSymbol, UnsupportedConstruct]),
+		(r"5.\label{a}+x", "#5.\"+x", &[]),
+		// Not finished, or with nothing that could be a label.
+		(r"x=1\lab", "x .k #1", &[PartialToken]),
+		(r"x=1\label", "x .k #1", &[PartialToken]),
+		(r"x=1\label{eq:a", "x .k #1", &[PartialToken]),
+		(r"x=1\tag*{2a", "x .k #1", &[PartialToken]),
+		(r"\label x", "x", &[UnexpectedToken]),
+	];
+	for &(latex, nemeth, codes) in cases {
+		check_everything(latex, Latex, &Options::default());
+		let t = translate(latex, Latex, Nemeth, &ascii());
+		assert_eq!(t.text(), nemeth, "{latex}");
+		let mut found: Vec<DiagnosticCode> = t.parsed().diagnostics.iter().map(|d| d.code).collect();
+		found.sort_by_key(|code| code.name());
+		assert_eq!(found, codes, "{latex}: {:?}", t.parsed().diagnostics);
+	}
+	// The author's label stays when the braille is edited.
+	let mut linked = mathbridge::Linked::new(Nemeth, Latex, ascii());
+	linked.set_text(mathbridge::Side::Second, r"\begin{equation}\label{eq:a}x=1\end{equation}");
+	assert_eq!(linked.set_text(mathbridge::Side::First, "x .k #1+y"), mathbridge::Change::Merged);
+	assert_eq!(linked.text(mathbridge::Side::Second), r"\begin{equation}\label{eq:a}x=1+y\end{equation}");
+}

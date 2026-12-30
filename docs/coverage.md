@@ -101,6 +101,8 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | Spaces, `\,` `\:` `\;` `\!` `\ ` `\quad` `\qquad` | Passed over. |
 | `$ ... $`, `$$ ... $$` around the whole input | Passed over. |
 | `\begin{equation} ... \end{equation}` around the whole input, and the same with `equation*`, `displaymath`, and `math` | Passed over. Without the `\end`, reported as `incomplete`. |
+| `\label{}`, `\nonumber`, `\notag` | Passed over, with the name in the braces. |
+| `\tag{}`, `\tag*{}` | One thing that was not understood, with what is in the braces, reported as `unsupported`. |
 | `\begin{} ... \end{}` otherwise | No environment is read. The whole, with what is in it, is one thing that was not understood, reported as `unsupported`; without its `\end`, it goes on to the end of the braces it is in or of the input, and is `incomplete` as well. An `\end` with nothing to end is `malformed`. |
 
 Print does not show which kind a single vertical bar is. The first one directly inside braces, after an operand, is read as "such that", so is one straight after what `∃` introduces (`∃x∣`, `∃x∈A∣`), and every other as the unspaced bar ("divides", "given"). The reading is reported as `ambiguous` if it is in doubt: in braces, if no condition seems to follow; elsewhere, if a sign of comparison does. A bar whose partner could still come is reported as `ambiguous` too. MathML is read the same way.

@@ -37,6 +37,7 @@ The first version with breaking changes. They were collected so that there is on
 - `mathvariant="bold-fraktur"`, `bold-script`, and `bold-sans-serif` are read as the typeface without the bold, and reported. They were plain letters.
 - Primes and degree signs go on the same thing in MathML and Office Math.
 - A LaTeX environment, such as `pmatrix`, is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells went into the braille. `equation`, `equation*`, `displaymath`, and `math` are passed over around the whole input, as `$` is.
+- In LaTeX, `\label` is passed over with its name, as are `\nonumber` and `\notag`, and `\tag` is one thing that was not understood, with what is in its braces. The letters of a label or a tag went into the braille.
 
 ### Breaking: what is written
 

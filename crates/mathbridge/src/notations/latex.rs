@@ -72,6 +72,12 @@ pub(crate) enum CommandKind {
 	Not,
 	/// `\left` and `\right`, which size the delimiter after them, and say which way it faces if it is a bar.
 	Sizing(Side),
+	/// `\label`, whose argument is a name for the formula to be referred to by. It prints nothing.
+	Label,
+	/// `\tag`, whose argument is printed beside the formula in place of its number.
+	Tag,
+	/// `\nonumber` and `\notag`, which leave the number of a formula out, and print nothing.
+	NoNumber,
 	/// `\begin`, whose argument names an environment, which goes on to the `\end` with the same name. No environment is read; each is kept as it is written.
 	Begin,
 	/// `\end`.
@@ -392,6 +398,10 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("mbox", CommandKind::Text),
 	("left", CommandKind::Sizing(Side::Left)),
 	("right", CommandKind::Sizing(Side::Right)),
+	("label", CommandKind::Label),
+	("tag", CommandKind::Tag),
+	("nonumber", CommandKind::NoNumber),
+	("notag", CommandKind::NoNumber),
 	("begin", CommandKind::Begin),
 	("end", CommandKind::End),
 	("vert", CommandKind::Bar(crate::symbols::BAR, Side::Either)),
