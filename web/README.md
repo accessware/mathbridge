@@ -2,7 +2,7 @@
 
 An editor with two boxes, the braille and the print of one expression. The braille is Nemeth or UEB, and the print is LaTeX, AsciiMath, UnicodeMath, MathML, or Office Math. Either can be edited, and the other follows. It is a static page: the library runs in the browser, as WebAssembly, and nothing that is typed is sent anywhere.
 
-- `src/lib.rs` is what the page uses of the library.
+- `src/lib.rs` is what the page uses of the library, through the editor that the bindings share, `bindings/api`.
 - `site/` is the page. `site/app.js` connects it to the library, and `site/input.js` is braille input: ASCII braille, and the keys S D F J K L.
 - `site/pkg/` is made by the build, and is not in the repository.
 

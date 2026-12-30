@@ -1,13 +1,12 @@
 //! What the web page needs of `mathbridge`, in terms that JavaScript has.
 //!
 //! The page has two texts of one expression: the braille, in Nemeth or UEB, and the print, in LaTeX, AsciiMath, UnicodeMath, MathML, or Office Math. Positions in them are counted as JavaScript counts them, in UTF-16 units.
+//!
+//! The two texts are kept by the editor that the bindings share, `mathbridge_api::Editor`. What is here is the page's own: which notations go in which box, what can be undone, and what to say about a problem.
 
 use std::collections::VecDeque;
 
-use mathbridge::{
-	Change, DiagnosticClass, Linked, Notation, OffsetUnit, Options, Side, parse,
-	text::{convert_offset, floor_char_boundary},
-};
+use mathbridge_api::{DiagnosticClass, Notation, OffsetUnit, Settings, Side, notation, translate};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// How many edits can be undone.
@@ -16,9 +15,9 @@ const MAX_HISTORY: usize = 500;
 /// The two texts, and what they were before.
 #[wasm_bindgen]
 pub struct Editor {
-	linked: Linked,
-	past: VecDeque<Linked>,
-	future: Vec<Linked>,
+	texts: mathbridge_api::Editor,
+	past: VecDeque<mathbridge_api::Editor>,
+	future: Vec<mathbridge_api::Editor>,
 }
 
 /// Something to tell the person who is typing.
@@ -29,10 +28,10 @@ pub struct Problem {
 	pub class: String,
 	/// A sentence.
 	pub message: String,
-	/// Where it is in the text.
-	pub start: usize,
+	/// Where it is in the text, if that is known.
+	pub start: Option<usize>,
 	/// Where it ends.
-	pub end: usize,
+	pub end: Option<usize>,
 }
 
 fn side(braille: bool) -> Side {
@@ -41,16 +40,16 @@ fn side(braille: bool) -> Side {
 
 /// The braille code called `code`, `nemeth` or `ueb`. Anything else is an error, which JavaScript gets as a thrown string.
 fn code_notation(code: &str) -> Result<Notation, String> {
-	match Notation::from_name(code) {
-		Some(notation @ (Notation::Nemeth | Notation::Ueb)) => Ok(notation),
+	match notation(code) {
+		Ok(notation @ (Notation::Nemeth | Notation::Ueb)) => Ok(notation),
 		_ => Err(format!("no braille code is called {code:?}; the codes are nemeth and ueb")),
 	}
 }
 
 /// The print notation called `print`: `latex`, `asciimath`, `unicodemath`, `mathml`, or `omml`. Anything else is an error, which JavaScript gets as a thrown string.
 fn print_notation(print: &str) -> Result<Notation, String> {
-	match Notation::from_name(print) {
-		Some(
+	match notation(print) {
+		Ok(
 			notation @ (Notation::Latex
 			| Notation::AsciiMath
 			| Notation::UnicodeMath
@@ -63,17 +62,9 @@ fn print_notation(print: &str) -> Result<Notation, String> {
 	}
 }
 
-fn linked(code: &str, print: &str) -> Result<Linked, String> {
-	Ok(Linked::new(code_notation(code)?, print_notation(print)?, Options::default()))
-}
-
-fn name(change: Change) -> String {
-	match change {
-		Change::None => "none",
-		Change::Merged => "merged",
-		Change::Rewritten => "rewritten",
-	}
-	.to_string()
+fn texts(code: &str, print: &str) -> Result<mathbridge_api::Editor, String> {
+	let (code, print) = (code_notation(code)?, print_notation(print)?);
+	Ok(mathbridge_api::Editor::new(code, print, &Settings::default(), OffsetUnit::Utf16))
 }
 
 #[wasm_bindgen]
@@ -81,123 +72,111 @@ impl Editor {
 	/// Two empty texts. `code` is `nemeth` or `ueb`, and `print` is `latex`, `asciimath`, `unicodemath`, `mathml`, or `omml`.
 	#[wasm_bindgen(constructor)]
 	pub fn new(code: &str, print: &str) -> Result<Editor, String> {
-		Ok(Editor { linked: linked(code, print)?, past: VecDeque::new(), future: Vec::new() })
+		Ok(Editor { texts: texts(code, print)?, past: VecDeque::new(), future: Vec::new() })
 	}
 
 	fn remember(&mut self) {
 		self.future.clear();
-		self.past.push_back(self.linked.clone());
+		self.past.push_back(self.texts.clone());
 		if self.past.len() > MAX_HISTORY {
 			self.past.pop_front();
 		}
 	}
 
+	fn set_notation(&mut self, side: Side, notation: Notation) {
+		if notation != self.texts.notation(side) {
+			self.remember();
+			self.texts.set_notation(side, notation);
+		}
+	}
+
 	/// The braille code, `nemeth` or `ueb`.
 	pub fn code(&self) -> String {
-		self.linked.parsed(Side::First).notation.name().to_string()
+		self.texts.notation(Side::First).name().to_string()
 	}
 
 	/// The print notation, `latex`, `asciimath`, `unicodemath`, `mathml`, or `omml`.
 	pub fn print(&self) -> String {
-		self.linked.parsed(Side::Second).notation.name().to_string()
+		self.texts.notation(Side::Second).name().to_string()
 	}
 
-	/// Changes to another braille code, and writes the braille anew in it.
+	/// Changes to another braille code, and writes the braille anew in it. The print stays as it is.
 	pub fn set_code(&mut self, code: &str) -> Result<(), String> {
-		let code = code_notation(code)?;
-		if code == self.linked.parsed(Side::First).notation {
-			return Ok(());
-		}
-		self.remember();
-		let print = self.linked.text(Side::Second).to_string();
-		self.linked = Linked::new(code, self.linked.parsed(Side::Second).notation, Options::default());
-		self.linked.set_text(Side::Second, &print);
+		self.set_notation(Side::First, code_notation(code)?);
 		Ok(())
 	}
 
 	/// Changes to another print notation, and writes the print anew in it. The braille stays as it is.
 	pub fn set_print(&mut self, print: &str) -> Result<(), String> {
-		let print = print_notation(print)?;
-		if print == self.linked.parsed(Side::Second).notation {
-			return Ok(());
-		}
-		self.remember();
-		let braille = self.linked.text(Side::First).to_string();
-		self.linked = Linked::new(self.linked.parsed(Side::First).notation, print, Options::default());
-		self.linked.set_text(Side::First, &braille);
+		self.set_notation(Side::Second, print_notation(print)?);
 		Ok(())
 	}
 
 	/// Puts an expression given in LaTeX, such as an example, in the print, in the print notation.
 	pub fn set_latex(&mut self, latex: &str) -> String {
-		let print = parse(latex, Notation::Latex, self.linked.options())
-			.render(self.linked.parsed(Side::Second).notation, self.linked.options())
-			.into_text();
-		self.set_text(false, &print)
+		// What is unfinished is left so, as it is when it is typed.
+		let settings = Settings { close_unfinished: Some(false), ..Settings::default() };
+		let print = self.texts.notation(Side::Second);
+		let print = translate(latex, Notation::Latex, print, &settings, OffsetUnit::Utf16);
+		self.set_text(false, print.text())
 	}
 
 	/// The braille, or the print.
 	pub fn text(&self, braille: bool) -> String {
-		self.linked.text(side(braille)).to_string()
+		self.texts.text(side(braille)).to_string()
 	}
 
 	/// Replaces one of the texts, and carries the change to the other. Says what became of that: `none`, `merged`, or `rewritten`.
 	pub fn set_text(&mut self, braille: bool, text: &str) -> String {
-		if self.linked.text(side(braille)) == text {
-			return name(Change::None);
+		if self.texts.text(side(braille)) == text {
+			return mathbridge_api::Change::None.name().to_string();
 		}
 		self.remember();
-		name(self.linked.set_text(side(braille), text))
+		self.texts.set_text(side(braille), text).name().to_string()
 	}
 
 	/// Puts back both texts, as a link to the page has them.
 	pub fn restore(&mut self, code: &str, print_notation: &str, braille: &str, print: &str) -> Result<String, String> {
-		let restored = linked(code, print_notation)?;
+		let restored = texts(code, print_notation)?;
 		self.remember();
-		self.linked = restored;
-		Ok(name(self.linked.restore(braille, print)))
+		self.texts = restored;
+		Ok(self.texts.restore(braille, print).name().to_string())
 	}
 
 	/// Takes back the last change. False if there is none.
 	pub fn undo(&mut self) -> bool {
 		let Some(before) = self.past.pop_back() else { return false };
-		self.future.push(std::mem::replace(&mut self.linked, before));
+		self.future.push(std::mem::replace(&mut self.texts, before));
 		true
 	}
 
 	/// Makes the last change that was taken back again. False if there is none.
 	pub fn redo(&mut self) -> bool {
 		let Some(after) = self.future.pop() else { return false };
-		self.past.push_back(std::mem::replace(&mut self.linked, after));
+		self.past.push_back(std::mem::replace(&mut self.texts, after));
 		true
 	}
 
-	/// Where a cursor in one text belongs in the other.
+	/// Where a cursor in one text belongs in the other. For a place that is not in the text, that is the end: a cursor has to go somewhere, and an error would stop the page.
 	pub fn locate(&self, braille: bool, offset: usize) -> usize {
-		let (this, that) = (self.linked.text(side(braille)), self.linked.text(side(!braille)));
-		let offset = convert_offset(this, offset, OffsetUnit::Utf16, OffsetUnit::Utf8).unwrap_or(this.len());
-		let there = self.linked.locate(side(braille), offset).map_or(that.len(), |mapped| mapped.offset);
-		to_utf16(that, there)
+		let end = || self.texts.text(side(!braille)).encode_utf16().count();
+		self.texts.locate(side(braille), offset).unwrap_or_else(|_| end())
 	}
 
-	/// What there is to say about one of the texts, and about carrying it to the other.
+	/// What there is to say about one of the texts, and about carrying it to the other. Each place is spoken of once for each kind of problem.
 	pub fn problems(&self, braille: bool) -> Vec<Problem> {
-		let text = self.linked.text(side(braille));
 		let mut problems: Vec<Problem> = Vec::new();
-		for diagnostic in self.linked.diagnostics(side(braille)) {
-			let span = diagnostic.span.unwrap_or_default();
-			let mut message = diagnostic.message.clone();
-			if diagnostic.class() == DiagnosticClass::Ambiguous && !diagnostic.alternatives.is_empty() {
-				message += &format!(" (or: {})", diagnostic.alternatives.join("; "));
+		for found in self.texts.problems(side(braille)) {
+			let mut message = found.message;
+			if found.class == DiagnosticClass::Ambiguous && !found.alternatives.is_empty() {
+				message += &format!(" (or: {})", found.alternatives.join("; "));
 			}
-			let problem = Problem {
-				class: diagnostic.class().name().to_string(),
-				message,
-				start: to_utf16(text, span.start),
-				end: to_utf16(text, span.end),
+			let problem =
+				Problem { class: found.class.name().to_string(), message, start: found.start, end: found.end };
+			// What was not understood is also reported as left out of the other text. Two problems with no place are not known to be one.
+			let same = |p: &Problem| {
+				p.start.is_some() && (&p.class, p.start, p.end) == (&problem.class, problem.start, problem.end)
 			};
-			// What was not understood is also reported as left out of the other text.
-			let same = |p: &Problem| (&p.class, p.start, p.end) == (&problem.class, problem.start, problem.end);
 			if !problems.iter().any(same) {
 				problems.push(problem);
 			}
@@ -207,18 +186,13 @@ impl Editor {
 
 	/// True if the braille is just what the print translates to, so that a link needs only the print.
 	pub fn braille_follows(&self) -> bool {
-		self.linked.translation(Side::Second).text() == self.text(true)
+		self.texts.follows(Side::First)
 	}
 
 	/// The expression in MathML, as one of the texts has it.
 	pub fn mathml(&self, braille: bool) -> String {
-		self.linked.parsed(side(braille)).render(Notation::MathMl, self.linked.options()).into_text()
+		self.texts.render(side(braille), Notation::MathMl)
 	}
-}
-
-fn to_utf16(text: &str, offset: usize) -> usize {
-	let offset = floor_char_boundary(text, offset);
-	convert_offset(text, offset, OffsetUnit::Utf8, OffsetUnit::Utf16).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -264,7 +238,7 @@ mod tests {
 		assert_eq!(editor.locate(false, 999), 5);
 		editor.set_text(true, "⠹⠂⠌");
 		let problems = editor.problems(true);
-		assert!(problems.iter().all(|p| p.class == "incomplete" && p.end <= 3), "{problems:?}");
+		assert!(problems.iter().all(|p| p.class == "incomplete" && p.end.is_some_and(|end| end <= 3)), "{problems:?}");
 	}
 
 	#[test]

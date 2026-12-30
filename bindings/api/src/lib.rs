@@ -338,6 +338,26 @@ impl Editor {
 		Ok(out(self.text(other), mapped.offset, self.unit))
 	}
 
+	/// Changes the notation of `side`, and writes its text anew in it. The other text stays as it is.
+	pub fn set_notation(&mut self, side: Side, notation: Notation) {
+		if notation == self.notation(side) {
+			return;
+		}
+		let kept = side_other(side);
+		let (first, second) = match side {
+			Side::First => (notation, self.notation(kept)),
+			Side::Second => (self.notation(kept), notation),
+		};
+		let text = self.text(kept).to_string();
+		self.linked = Linked::new(first, second, self.linked.options().clone());
+		self.set_text(kept, &text);
+	}
+
+	/// True if the text of `side` is just what the other translates to, so that the other is enough to have both again.
+	pub fn follows(&self, side: Side) -> bool {
+		self.linked.translation(side_other(side).into()).text() == self.text(side)
+	}
+
 	/// The text of `side` in another notation, such as MathML for a screen reader to speak.
 	pub fn render(&self, side: Side, to: Notation) -> String {
 		self.linked.parsed(side.into()).render(to, self.linked.options()).into_text()
@@ -398,6 +418,22 @@ mod tests {
 		let error = notation("klingon").unwrap_err();
 		assert_eq!(error, Error::UnknownNotation("klingon".into()));
 		assert!(error.to_string().contains("nemeth"));
+	}
+
+	#[test]
+	fn a_side_changes_its_notation() {
+		let mut editor = Editor::new(Notation::Nemeth, Notation::Latex, &Settings::default(), OffsetUnit::Utf16);
+		editor.set_text(Side::Second, r"\dfrac{1}{2}");
+		assert!(editor.follows(Side::First));
+		assert!(!editor.follows(Side::Second), "the braille does not say \\dfrac");
+		// The print is as it was typed, and the braille is written anew.
+		editor.set_notation(Side::First, Notation::Ueb);
+		assert_eq!((editor.notation(Side::First), editor.text(Side::First)), (Notation::Ueb, "⠼⠁⠌⠃"));
+		assert_eq!(editor.text(Side::Second), r"\dfrac{1}{2}");
+		editor.set_notation(Side::Second, Notation::Latex);
+		assert_eq!(editor.text(Side::Second), r"\dfrac{1}{2}", "it was in that notation already");
+		editor.set_notation(Side::Second, Notation::AsciiMath);
+		assert_eq!(editor.text(Side::Second), "1/2");
 	}
 
 	#[test]

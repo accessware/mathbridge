@@ -19,10 +19,17 @@ name = "mathbridge"
 version = "0.1.1"
 
 [[package]]
+name = "mathbridge-api"
+version = "0.1.0"
+dependencies = [
+ "mathbridge",
+]
+
+[[package]]
 name = "mathbridge-web"
 version = "0.0.0"
 dependencies = [
- "mathbridge",
+ "mathbridge-api",
  "wasm-bindgen",
 ]
 

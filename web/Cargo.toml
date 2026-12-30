@@ -16,7 +16,8 @@ unsafe_code = "deny"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-mathbridge = { path = "../crates/mathbridge", default-features = false, features = ["latex", "mathml", "nemeth", "ueb", "asciimath", "omml", "unicodemath"] }
+# The editor that the bindings share, with every notation.
+mathbridge-api = { path = "../bindings/api" }
 # The wasm-bindgen program that is run on the result has to be the same version.
 wasm-bindgen = "=0.2.130"
 

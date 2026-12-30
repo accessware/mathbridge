@@ -94,6 +94,11 @@ function showNotes() {
 	const problems = editor.problems(side === "braille").map(({ class: kind, message, start, end }) => ({ kind, message, start, end }));
 	const items = problems.map(({ message, start, end }) => {
 		const item = document.createElement("li");
+		if (start === undefined) {
+			// It is not known where it is, so there is nowhere to go.
+			item.append(sentence(message));
+			return item;
+		}
 		const button = document.createElement("button");
 		button.type = "button";
 		button.textContent = `Go to character ${start + 1} of the ${nameOf(side)}`;
