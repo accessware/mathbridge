@@ -66,7 +66,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "mathbridge"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "roxmltree",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "mathbridge-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "mathbridge",
 ]
@@ -149,7 +149,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "review-packet"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "mathbridge",
 ]

@@ -1,6 +1,6 @@
 {
 	"name": "mathbridge",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Translation between Nemeth braille, UEB, LaTeX, AsciiMath, UnicodeMath, MathML, and Office Math, that keeps working on unfinished input.",
 	"license": "MIT",
 	"repository": {

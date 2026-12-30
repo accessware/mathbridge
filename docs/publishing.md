@@ -4,12 +4,13 @@ The first release is done: crates.io (`mathbridge` and `mathbridge-cli` 0.1.1), 
 
 ## Before any of them
 
-- One version everywhere. The version is in four places, and they should agree:
+- One version everywhere, from 0.2.0 on: the library, the tool, and the Python and npm packages are released together with the same number, so that a package's version says which library is in it. (Before, the packages at 0.1.0 had the library at 0.1.1 in them.) The version is in five places, and they have to agree:
   - `version` under `[workspace.package]` in `Cargo.toml` (the library and the CLI)
+  - the CLI's dependency on the library, in `crates/mathbridge-cli/Cargo.toml`
   - the same in `bindings/Cargo.toml` (the Python module and the UniFFI library; maturin takes the Python version from there)
   - `version` in `bindings/js/package.json`
   - the git tag, which is the bare version, `0.1.0` and not `v0.1.0`, since Swift Package Manager expects that
-- `CHANGELOG.md` says what changed. What is under "Unreleased" gets the version and the date, and has every breaking change in it.
+- `CHANGELOG.md` says what changed. The newest version is "not released yet" until the day it is, and then has the date. Every breaking change is in it.
 - The version is permanent. None of these registries lets a version be published twice, even after it is withdrawn. A mistake costs a version number. Use the trial run each section names first.
 - What can be published. In the main workspace, the library and the CLI can; the tools say `publish = false` each. The `bindings` workspace stays off crates.io, since its crates are only the means to the other packages.
 - The descriptions are current. Every manifest lists the notations: `Cargo.toml` of the library, `pyproject.toml`, and `package.json`. Check that they name all seven, UnicodeMath included.
@@ -56,7 +57,7 @@ npm allows an unpublish only within 72 hours, and never reuses the version.
 
 ## PyPI (Python)
 
-What goes up: wheels of `bindings/python` for each platform, and a source distribution. The package's version is the `bindings` workspace's, which need not be the library's. 0.1.0 went up on 2026-12-18, built from 7145032, with the library at 0.1.1.
+What goes up: wheels of `bindings/python` for each platform, and a source distribution. The package's version is the `bindings` workspace's. 0.1.0 went up on 2026-12-18, built from 7145032, with the library at 0.1.1.
 
 `.github/workflows/release-python.yml` does all of it. Start it from the Actions tab ("Release (Python)", "Run workflow"). With "publish" off it builds and tests everything and uploads nothing, which is the way to try a release; with it on, it uploads too, once every wheel has passed.
 

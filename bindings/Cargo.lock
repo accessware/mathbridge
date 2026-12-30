@@ -371,11 +371,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mathbridge"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "mathbridge-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mathbridge",
  "proptest",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "mathbridge-js"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "mathbridge-api",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "mathbridge-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mathbridge-api",
  "pyo3",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "mathbridge-uniffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mathbridge",
  "mathbridge-api",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "uniffi",
 ]

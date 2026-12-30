@@ -1,12 +1,12 @@
 # Changelog
 
-What changed from one version to the next, for those who use the library, the command-line tool, or the bindings. The versions are those of the library and the tool on crates.io. The Python and npm packages have versions of their own, and each entry says which go with it.
+What changed from one version to the next, for those who use the library, the command-line tool, or the bindings. From 0.2.0 on, all of them have the same version: the library and the tool on crates.io, `mathbridge-py` on PyPI, and `mathbridge` on npm.
 
 Before 1.0, a new minor version (0.2, 0.3) can break code that uses the library.
 
-## Unreleased, to be 0.2.0
+## 0.2.0, not released yet
 
-The first version with breaking changes. They were collected so that there is one such release and not several. The Python and npm packages, at 0.1.0, have none of what is below yet. Code that uses them goes on working, but what they write and report changes as the library's does.
+The first version with breaking changes. They were collected so that there is one such release and not several. Code that uses the Python or the npm package goes on working, but what they write and report changes as the library's does.
 
 ### Breaking: the library's interface
 

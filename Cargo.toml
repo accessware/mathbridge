@@ -5,7 +5,7 @@ members = ["crates/mathbridge", "crates/mathbridge-cli", "tools/review-packet"]
 exclude = ["tools/mathcat-diff", "tools/openstax-check", "fuzz", "web", "bindings"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 # The oldest Rust that builds the library and the CLI; CI checks it.
 rust-version = "1.95"
