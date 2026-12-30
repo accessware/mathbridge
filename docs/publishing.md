@@ -9,6 +9,7 @@ The first release is done: crates.io (`mathbridge` and `mathbridge-cli` 0.1.1), 
   - the same in `bindings/Cargo.toml` (the Python module and the UniFFI library; maturin takes the Python version from there)
   - `version` in `bindings/js/package.json`
   - the git tag, which is the bare version, `0.1.0` and not `v0.1.0`, since Swift Package Manager expects that
+- `CHANGELOG.md` says what changed. What is under "Unreleased" gets the version and the date, and has every breaking change in it.
 - The version is permanent. None of these registries lets a version be published twice, even after it is withdrawn. A mistake costs a version number. Use the trial run each section names first.
 - What can be published. In the main workspace, the library and the CLI can; the tools say `publish = false` each. The `bindings` workspace stays off crates.io, since its crates are only the means to the other packages.
 - The descriptions are current. Every manifest lists the notations: `Cargo.toml` of the library, `pyproject.toml`, and `package.json`. Check that they name all seven, UnicodeMath included.

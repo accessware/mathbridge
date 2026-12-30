@@ -24,7 +24,7 @@ Numbers, letters (English and Greek), the signs `+ − ± ∓ × ⋅ ÷ /` and `
 < > ≤ ≥`, the signs of set notation `∪ ∩ ∖ ∈ ∋ ⊂ ⊃ ⊆ ⊇` with their
 negations and `∅`, the quantifiers `∀ ∃ ∃!`, the signs of logic `∧ ∨ ∼ ¬` (`¬` has no symbol in Nemeth), `≡ ≈ ≅ ≃ ∝ ∥ ⟂ ≪ ≫ ∴ ∵` and most of their negations, arrows such as `→`, `⇔`, `↗`, and `⇌`, the vertical bars that mean "such that", "divides", "given", and "evaluated at", primes, the factorial sign, the marks of punctuation `, : ; . ?`, quotation marks `“ ” ‘ ’ « »`, the dashes `– —`, ratio and proportion `∶ ∷`, the ellipsis, twenty-three function names such as `sin` and `lim`, words and abbreviations such as units, parentheses, brackets, braces, absolute values, double vertical bars, blanks and question marks that stand for something left out (`3+?=7`), fractions, binomial coefficients, radicals with and without an index, superscripts and subscripts on either side, bars, hats, dots, arrows, braces, and anything else directly over or under an expression, limits, sums, products, integrals, `∞ ∂ ∇`, percent signs, angles, shapes such as `△` and `□`, whether they name something (`△ABC`) or stand for something left out (`2+□=5`), any nesting of these, and unfinished forms of all of them.
 
-Letters can be in bold, double-struck, script, Fraktur, or sans-serif type, Greek letters in bold, and numerals in bold, double-struck, or sans-serif type. That is all. There are no matrices yet, and no words in a typeface. UEB covers a little less than Nemeth: it spells words out and does not read contracted ones, and it reports and leaves out the few marks it has no sign for, such as a horizontal brace or a star. [`docs/coverage.md`](https://github.com/accessware/mathbridge/blob/main/docs/coverage.md) is the exact statement of the subset, and [`docs/limitations.md`](https://github.com/accessware/mathbridge/blob/main/docs/limitations.md) lists what is missing or uncertain.
+Letters can be in bold, double-struck, script, Fraktur, or sans-serif type, Greek letters in bold, and numerals in bold, double-struck, or sans-serif type. That is all. There are no matrices yet, and no words in a typeface. UEB covers a little less than Nemeth: it contracts 160 words, spells the others out, and does not read others that are contracted, and it reports and leaves out the few marks it has no sign for, such as a horizontal brace or a star. [`docs/coverage.md`](https://github.com/accessware/mathbridge/blob/main/docs/coverage.md) is the exact statement of the subset, and [`docs/limitations.md`](https://github.com/accessware/mathbridge/blob/main/docs/limitations.md) lists what is missing or uncertain.
 
 ## Examples
 
@@ -173,6 +173,7 @@ Formatting uses nightly rustfmt (`cargo +nightly fmt --all`), and `cargo clippy 
 - [`docs/limitations.md`](https://github.com/accessware/mathbridge/blob/main/docs/limitations.md): what is missing, and where the library's behaviour is a judgement.
 - [`docs/research.md`](https://github.com/accessware/mathbridge/blob/main/docs/research.md): the specifications, the existing systems, the libraries considered, and their licences.
 - [`docs/roadmap.md`](https://github.com/accessware/mathbridge/blob/main/docs/roadmap.md): what might come next.
+- [`CHANGELOG.md`](https://github.com/accessware/mathbridge/blob/main/CHANGELOG.md): what changed from one version to the next.
 
 ## Licence
 
