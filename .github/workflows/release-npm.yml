@@ -84,13 +84,14 @@ jobs:
       # For trusted publishing and provenance.
       id-token: write
     steps:
+      # Without `registry-url`, which would put in a placeholder for a token. npm uses that if the exchange for trusted publishing fails, and then says 404 and not why.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@latest
       - uses: actions/download-artifact@v4
         with:
           name: npm-package
-      - run: npm publish ./mathbridge-*.tgz --access public --provenance
+      # Only the verbose log says how the exchange went.
+      - run: npm publish ./mathbridge-*.tgz --access public --provenance --loglevel verbose
