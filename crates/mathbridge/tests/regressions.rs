@@ -4257,3 +4257,48 @@ fn an_environment_is_kept_as_one_thing() {
 		assert_eq!(bare(translate(latex, Latex, Latex, &ascii()).text()), bare(latex), "{latex}");
 	}
 }
+
+/// An environment that only sets off a formula is passed over around the whole input, as `$` is. What is in it is read as it would be alone.
+#[test]
+fn a_formula_can_be_set_off_by_an_environment() {
+	for name in ["equation", "equation*", "displaymath", "math"] {
+		for inside in
+			["x=1", r"\frac{1}{2}", "x=5.", "(x", r"\sqrt{x", r"\alph", "", r"\begin{cases}a\end{cases}", "a|"]
+		{
+			let spaced = format!("\n{inside}\n");
+			let cases = [
+				(format!("\\begin{{{name}}}{inside}\\end{{{name}}}"), inside),
+				(format!(" \\begin {{{name}}}{spaced}\\end{{{name}}} "), &spaced),
+			];
+			for (latex, inside) in &cases {
+				check_everything(latex, Latex, &Options::default());
+				let (whole, alone) = (parse(latex, Latex, &ascii()), parse(inside, Latex, &ascii()));
+				assert_eq!(whole.tree().to_string(), alone.tree().to_string(), "{latex}");
+				let codes = |p: &mathbridge::Parsed| p.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>();
+				assert_eq!(codes(&whole), codes(&alone), "{latex}");
+			}
+		}
+	}
+	// Its end is still to come.
+	for latex in [r"\begin{equation}x=1", r"\begin{equation}x=1\en", r"\begin{equation}x=1\end{equ"] {
+		check_everything(latex, Latex, &Options::default());
+		let t = translate(latex, Latex, Nemeth, &ascii());
+		assert_eq!(t.text(), "x .k #1", "{latex}");
+		assert!(t.parsed().diagnostics.iter().any(|d| d.code == DiagnosticCode::UnclosedDelimiter), "{latex}");
+		assert!(t.parsed().has(DiagnosticClass::Incomplete) && !t.parsed().has(DiagnosticClass::Malformed), "{latex}");
+	}
+	// Two formulas would run together, and so would one and what is around it.
+	for latex in
+		[r"\begin{math}a\end{math}\begin{math}b\end{math}", r"\begin{math}a\end{math}"].map(|m| format!("{m}+x"))
+	{
+		let t = translate(&latex, Latex, Nemeth, &ascii());
+		assert_eq!(t.text(), "+x", "{latex}");
+		assert!(t.parsed().has(DiagnosticClass::Unsupported), "{latex}");
+	}
+	// The author's environment stays when the braille is edited.
+	let mut linked = mathbridge::Linked::new(Nemeth, Latex, ascii());
+	linked.set_text(mathbridge::Side::Second, "\\begin{equation}\n  x=1\n\\end{equation}");
+	assert_eq!(linked.text(mathbridge::Side::First), "x .k #1");
+	assert_eq!(linked.set_text(mathbridge::Side::First, "x .k #1+y"), mathbridge::Change::Merged);
+	assert_eq!(linked.text(mathbridge::Side::Second), "\\begin{equation}\n  x=1+y\n\\end{equation}");
+}

@@ -201,7 +201,7 @@ These are the places where the library does something the book does not spell ou
 
 ## LaTeX
 
-- The reader handles the mathematics inside math mode and nothing else. It does not expand macros, and does not process `%` comments. It reads no environments: one is kept whole, from its `\begin` to its `\end`, and reported. That goes for those that only set off a formula too, such as `equation`.
+- The reader handles the mathematics inside math mode and nothing else. It does not expand macros, and does not process `%` comments. It reads no environments: one is kept whole, from its `\begin` to its `\end`, and reported. Those that only set off a formula, such as `equation`, are passed over, but only around the whole input: two formulas would run together. A `\label` or a `\tag` in one is reported, and its letters are read as letters.
 - Unicode characters are accepted for the letters, signs, scripts, and fractions in the subset (`α`, `×`, `≤`, `²`, `½`). Other characters are reported.
 - A capital Greek letter that has no LaTeX command because it looks like a Latin letter (capital alpha, for instance) is written as the character itself and reported.
 - A letter in a typeface is written with one command to a letter (`\mathbf{A}\mathbf{B}`), and `\mathcal` for script, which standard LaTeX defines for capitals only. `\mathbf{AB}` is read, and kept when the other text of `Linked` is edited. `\boldsymbol{v}`, bold italic in print, is read as bold.

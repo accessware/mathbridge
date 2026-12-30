@@ -40,7 +40,24 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 		colons: HashSet::new(),
 		takes_limits: None,
 	};
+	let display = parser.display();
+	if let Some((begin, end)) = display {
+		parser.skip_space(root_id);
+		parser.sink.seg(begin, root_id, Part::Extra, "environment");
+		parser.pos = begin.end;
+		// What is inside is the whole of the expression, so it is read as if the input ended there.
+		parser.text = &input[..end.map_or(input.len(), |end| end.start)];
+		parser.outer = Outer::of(parser.text, |_| false);
+	}
 	let items = parser.row(root_id, Stop::NOTHING, 0);
+	match display {
+		Some((_, Some(end))) => {
+			parser.sink.seg(end, root_id, Part::Extra, "environment");
+			parser.sink.seg(Span::new(end.end, input.len()), root_id, Part::Extra, "space");
+		}
+		Some((begin, None)) => parser.not_ended(begin, root_id),
+		None => {}
+	}
 	let mut root = parser.sink.node_with(root_id, NodeKind::Row(items), Span::new(0, input.len()));
 	let mut doubtful = Vec::new();
 	settle(&mut root, false, &mut doubtful, &|id| parser.sink.span(id));
@@ -58,6 +75,9 @@ enum Tok<'a> {
 	Command(&'a str),
 	Char(char),
 }
+
+/// The environments that only set off a formula, as `$` and `$$` do.
+const DISPLAYS: &[&str] = &["equation", "equation*", "displaymath", "math"];
 
 /// The degree sign, as a character or as the `gensymb` command.
 fn is_degree(tok: Tok) -> bool {
@@ -1090,27 +1110,22 @@ impl<'a> Parser<'a> {
 		self.unknown(Span::new(command.start, end), code, message)
 	}
 
-	/// `\begin{...}`, and everything up to the `\end` with the same name, as one thing that is not understood: its `&` and `\\` say how its parts are laid out, and without them the parts would run together. An environment that is not ended goes on to the end of the braces it is in, or of the input.
-	fn environment(&mut self, command: Span) -> Node {
-		let (name, begun) = self.environment_name(command.end);
-		let Some(name) = name else { return self.unnamed(command, begun) };
+	/// The environment called `name`, whose `\begin` ends at `begun`: where it ends, and where its `\end` begins, if it has one. One that has none goes on to the end of the braces it is in, or of the input.
+	fn environment_end(&self, name: &str, begun: usize) -> (usize, Option<usize>) {
 		// The environments of the same name, and the braces, that are open.
 		let mut environments = 1usize;
 		let mut braces = 0usize;
 		let mut at = begun;
-		while environments > 0 && at < self.text.len() {
+		loop {
 			let rest = &self.text[at..];
-			let Some(found) = rest.find(['\\', '{', '}', '$']) else {
-				at = self.text.len();
-				break;
-			};
+			let Some(found) = rest.find(['\\', '{', '}', '$']) else { return (self.text.len(), None) };
 			at += found;
 			let rest = &rest[found..];
 			match rest.as_bytes()[0] {
 				b'{' => braces += 1,
-				b'}' if braces == 0 => break,
+				b'}' if braces == 0 => return (at, None),
 				b'}' => braces -= 1,
-				b'$' if self.is_outer_math_shift(Span::new(at, at + 1)) => break,
+				b'$' if self.is_outer_math_shift(Span::new(at, at + 1)) => return (at, None),
 				b'\\' => {
 					let letters = rest[1..].bytes().take_while(u8::is_ascii_alphabetic).count();
 					let after = at + 1 + letters;
@@ -1120,6 +1135,9 @@ impl<'a> Parser<'a> {
 						word @ ("begin" | "end") if let (Some(other), end) = self.environment_name(after) => {
 							if other == name {
 								environments = if word == "begin" { environments + 1 } else { environments - 1 };
+							}
+							if environments == 0 {
+								return (end, Some(at));
 							}
 							at = end;
 						}
@@ -1131,14 +1149,37 @@ impl<'a> Parser<'a> {
 			}
 			at += 1;
 		}
+	}
+
+	/// Reports that the environment that `begin` begins has no `\end`.
+	fn not_ended(&mut self, begin: Span, node: NodeId) {
+		let message = "this environment has no \\end yet".to_string();
+		self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnclosedDelimiter, begin, message).with_node(node));
+	}
+
+	/// `\begin{...}`, and everything up to the `\end` with the same name, as one thing that is not understood: its `&` and `\\` say how its parts are laid out, and without them the parts would run together.
+	fn environment(&mut self, command: Span) -> Node {
+		let (name, begun) = self.environment_name(command.end);
+		let Some(name) = name else { return self.unnamed(command, begun) };
+		let (end, ending) = self.environment_end(name, begun);
 		let message = format!("the environment {name} is not supported", name = quote(name));
-		let node = self.unknown(Span::new(command.start, at), DiagnosticCode::UnsupportedConstruct, message);
-		if environments > 0 {
-			let message = format!("this has no \\end{{{name}}} yet");
-			let span = Span::new(command.start, begun);
-			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnclosedDelimiter, span, message).with_node(node.id));
+		let node = self.unknown(Span::new(command.start, end), DiagnosticCode::UnsupportedConstruct, message);
+		if ending.is_none() {
+			self.not_ended(Span::new(command.start, begun), node.id);
 		}
 		node
+	}
+
+	/// The `\begin{equation}` and the `\end{equation}` around the whole input, or those of another of the [`DISPLAYS`]. They are passed over, as `$` is there. The second is missing while it is still to be typed. Where there is something else before or after, there are two formulas, which would run together.
+	fn display(&self) -> Option<(Span, Option<Span>)> {
+		let start = self.text.len() - self.text.trim_start().len();
+		let command = "\\begin";
+		self.text[start..].strip_prefix(command)?.starts_with(|c: char| c == '{' || c.is_whitespace()).then_some(())?;
+		let (name, begun) = self.environment_name(start + command.len());
+		let name = name.filter(|name| DISPLAYS.contains(name))?;
+		let (end, ending) = self.environment_end(name, begun);
+		let whole = self.text[end..].trim_start().is_empty();
+		whole.then(|| (Span::new(start, begun), ending.map(|ending| Span::new(ending, end))))
 	}
 
 	/// An `\end` with no `\begin` before it, with its name, which is not letters of the expression.

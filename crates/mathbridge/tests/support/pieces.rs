@@ -28,6 +28,8 @@ pub const LATEX_PIECES: &[&str] = &[
 	"\\right",
 	"\\begin{cases}",
 	"\\end{cases}",
+	"\\begin{math}",
+	"\\end{math}",
 	"\\begin{a",
 	"\\end",
 	"\\\\",
