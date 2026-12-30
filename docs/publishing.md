@@ -1,6 +1,6 @@
 # Publishing to the package registries
 
-The first release is done: crates.io (`mathbridge` and `mathbridge-cli` 0.1.1), PyPI (`mathbridge-py` 0.1.0), and npm (`mathbridge` 0.1.0), all on 2026-12-18 and 19. Maven Central and Swift are still to come. This is what to check, registry by registry, before each release. The first section applies to all of them.
+What is out: on crates.io, `mathbridge` and `mathbridge-cli` 0.2.0, and on PyPI, `mathbridge-py` 0.2.0, both on 2026-12-30; on npm, `mathbridge` 0.1.0, on 2026-12-19, with 0.2.0 still to go up. Maven Central and Swift are still to come. This is what to check, registry by registry, before each release. The first section applies to all of them.
 
 ## Before any of them
 
@@ -50,7 +50,7 @@ What goes up: `bindings/js`, built. The package is the one file `dist/mathbridge
 2. It packs the package and checks that it holds exactly `dist/mathbridge.js`, `dist/mathbridge.d.ts`, `README.md`, `LICENSE`, and `package.json`.
 3. It installs the packed file in an empty project and translates with it in Node.
 4. `bindings/js/LICENSE` is a copy of the root one, which CI checks. Links in `bindings/js/README.md` have to be full URLs, since npmjs.com does not resolve relative ones against the repository.
-5. The upload uses npm's trusted publishing: on npmjs.com, the package's settings trust the workflow `release-npm.yml` of `accessware/mathbridge`, with "Allow npm publish" ticked (and "Allow npm dist-tag" left off), so CI publishes directly rather than only staging. No token is stored, and npm records provenance, which lets anyone see that the package was built from this repository. npm lets a package trust a workflow only once it exists, and new accounts can no longer set up an authenticator-app second factor, only a passkey or security key, which CI cannot do; so 0.1.0 was uploaded by hand, logged in as the owner, from the `npm-package` artifact of a run with "publish" off: `npm publish mathbridge-0.1.0.tgz --access public`. From 0.1.1 on, the workflow with "publish" on does it.
+5. The upload uses npm's trusted publishing: on npmjs.com, the package's settings trust the workflow `release-npm.yml` of `accessware/mathbridge`, with "Allow npm publish" ticked (and "Allow npm dist-tag" left off), so CI publishes directly rather than only staging. No token is stored, and npm records provenance, which lets anyone see that the package was built from this repository. npm lets a package trust a workflow only once it exists, and new accounts can no longer set up an authenticator-app second factor, only a passkey or security key, which CI cannot do; so 0.1.0 was uploaded by hand, logged in as the owner, from the `npm-package` artifact of a run with "publish" off: `npm publish mathbridge-0.1.0.tgz --access public`. After that, the workflow with "publish" on does it. If the upload ends with `ENEEDAUTH`, look for `oidc` in its log: "package not found" there came on 2026-12-30, from a package that exists, so npm had no trusted publisher that matches this workflow.
 6. Afterwards, `npm install mathbridge` in a clean folder, and run one translation in Node and in a browser.
 
 npm allows an unpublish only within 72 hours, and never reuses the version.
