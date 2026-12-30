@@ -4,7 +4,7 @@ What changed from one version to the next, for those who use the library, the co
 
 Before 1.0, a new minor version (0.2, 0.3) can break code that uses the library.
 
-## 0.2.0, not released yet
+## 0.2.0, 2026-12-30
 
 The first version with breaking changes. They were collected so that there is one such release and not several. Code that uses the Python or the npm package goes on working, but what they write and report changes as the library's does.
 

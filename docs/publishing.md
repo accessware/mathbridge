@@ -7,7 +7,7 @@ The first release is done: crates.io (`mathbridge` and `mathbridge-cli` 0.1.1), 
 - One version everywhere, from 0.2.0 on: the library, the tool, and the Python and npm packages are released together with the same number, so that a package's version says which library is in it. (Before, the packages at 0.1.0 had the library at 0.1.1 in them.) The version is in five places, and they have to agree:
   - `version` under `[workspace.package]` in `Cargo.toml` (the library and the CLI)
   - the CLI's dependency on the library, in `crates/mathbridge-cli/Cargo.toml`
-  - the same in `bindings/Cargo.toml` (the Python module and the UniFFI library; maturin takes the Python version from there)
+  - `version` under `[workspace.package]` in `bindings/Cargo.toml` (the Python module and the UniFFI library; maturin takes the Python version from there)
   - `version` in `bindings/js/package.json`
   - the git tag, which is the bare version, `0.1.0` and not `v0.1.0`, since Swift Package Manager expects that
 - `CHANGELOG.md` says what changed. The newest version is "not released yet" until the day it is, and then has the date. Every breaking change is in it.
