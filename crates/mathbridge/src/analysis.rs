@@ -63,7 +63,7 @@ pub(crate) fn check(root: &Node, spans: &[Span], out: &mut Vec<Diagnostic>) {
 				push(out, DiagnosticCode::MissingNumerator, span_of(upper), node, msg.into());
 			}
 			if lower.as_deref().is_none_or(Node::is_empty_row) {
-				let at = lower.as_deref().map_or(Span::empty(span_of(node).end), &span_of);
+				let at = lower.as_deref().map_or(Span::empty(span_of(node).end), span_of);
 				push(out, DiagnosticCode::MissingDenominator, at, node, "there is nothing in the lower part".into());
 			} else if !closed {
 				push(out, DiagnosticCode::UnclosedFraction, span_of(node), node, "the lower part is not closed".into());
