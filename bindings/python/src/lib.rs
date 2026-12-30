@@ -2,6 +2,8 @@
 //!
 //! Offsets are counted as Python counts the characters of a `str`.
 
+use std::ops::Range;
+
 use mathbridge_api::{self as api, OffsetUnit, Settings, Side};
 use pyo3::{
 	create_exception,
@@ -134,6 +136,10 @@ fn problems(found: Vec<api::Problem>) -> Vec<Problem> {
 		.collect()
 }
 
+fn pairs(ranges: Vec<Range<usize>>) -> Vec<(usize, usize)> {
+	ranges.into_iter().map(|range| (range.start, range.end)).collect()
+}
+
 /// A translation of one text, with the problems found and a map between positions in the two texts.
 #[pyclass(frozen, module = "mathbridge")]
 struct Translation {
@@ -176,6 +182,16 @@ impl Translation {
 	#[pyo3(signature = (offset, after = false))]
 	fn to_source(&self, offset: Offset, after: bool) -> PyResult<usize> {
 		self.inner.to_source(offset.0, after).map_err(error)
+	}
+
+	/// The parts of the text that was written that source[start:end] is, each as (start, end), as to show what is selected in one in the other. There can be several, or none. They are in order and apart.
+	fn target_ranges(&self, start: Offset, end: Offset) -> PyResult<Vec<(usize, usize)>> {
+		self.inner.target_ranges(start.0, end.0).map(pairs).map_err(error)
+	}
+
+	/// The parts of the source that text[start:end] is, each as (start, end).
+	fn source_ranges(&self, start: Offset, end: Offset) -> PyResult<Vec<(usize, usize)>> {
+		self.inner.source_ranges(start.0, end.0).map(pairs).map_err(error)
 	}
 
 	fn __str__(&self) -> &str {

@@ -14,7 +14,7 @@ mathbridge from other languages. This is a Cargo workspace of its own, so that p
 
 All of them offer the same things:
 
-- `translate`, from one notation to another, with the problems found and a map between positions in the two texts.
+- `translate`, from one notation to another, with the problems found and a map between positions, and between selections, in the two texts.
 - `Editor`, two texts of one expression kept in step, as on the web page: an edit to either is carried to the other, which changes only where it makes a difference.
 
 Bad math is never an error: it is reported in the problems. Errors are only for offsets outside the text, and, in Python and JavaScript, for unknown notations and sides.

@@ -57,6 +57,7 @@ The first version with breaking changes. They were collected so that there is on
 - `Linked::translation`.
 - The command-line tool has `--strict`, to exit with 1 when anything is reported.
 - In the bindings, an `Editor` can change the notation of one side and keep the text of the other: `set_notation` in Python, `setNotation` in JavaScript, Swift, and Kotlin.
+- In the bindings, a `Translation` can say what a selection in one text is in the other: `target_ranges` and `source_ranges` in Python, `targetRanges` and `sourceRanges` in the others. In Rust, that is `target_spans` and `source_spans` of its `map()`, as before.
 
 ### Fixed
 

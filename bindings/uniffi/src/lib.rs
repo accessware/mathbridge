@@ -201,6 +201,19 @@ fn problems(found: Vec<api::Problem>) -> Vec<Problem> {
 		.collect()
 }
 
+/// A stretch of a text, from `start` up to `end`.
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct TextRange {
+	/// Where it begins.
+	pub start: i32,
+	/// Where it ends.
+	pub end: i32,
+}
+
+fn ranges(found: Vec<std::ops::Range<usize>>) -> Vec<TextRange> {
+	found.into_iter().map(|range| TextRange { start: count(range.start), end: count(range.end) }).collect()
+}
+
 /// A translation of one text, with the problems found and a map between positions in the two texts.
 #[derive(uniffi::Object)]
 pub struct Translation {
@@ -241,6 +254,18 @@ impl Translation {
 	pub fn to_source(&self, offset: i32, after: bool) -> Result<i32, MathBridgeError> {
 		let at = crate::offset(offset, self.inner.text())?;
 		Ok(count(self.inner.to_source(at, after)?))
+	}
+
+	/// The parts of the text that was written that a stretch of the source is, as to show what is selected in one in the other. There can be several, or none. They are in order and apart.
+	pub fn target_ranges(&self, start: i32, end: i32) -> Result<Vec<TextRange>, MathBridgeError> {
+		let (start, end) = (offset(start, self.inner.source())?, offset(end, self.inner.source())?);
+		Ok(ranges(self.inner.target_ranges(start, end)?))
+	}
+
+	/// The parts of the source that a stretch of the text that was written is.
+	pub fn source_ranges(&self, start: i32, end: i32) -> Result<Vec<TextRange>, MathBridgeError> {
+		let (start, end) = (offset(start, self.inner.text())?, offset(end, self.inner.text())?);
+		Ok(ranges(self.inner.source_ranges(start, end)?))
 	}
 }
 

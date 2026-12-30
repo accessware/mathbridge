@@ -42,6 +42,12 @@ export interface Problem {
 	/** For an ambiguous reading, the readings that were not chosen, each described for people. */
 	alternatives: string[];
 }
+
+/** A stretch of a text, in UTF-16 code units: `text.slice(start, end)`. */
+export interface TextRange {
+	start: number;
+	end: number;
+}
 "#;
 
 fn thrown(error: api::Error) -> JsValue {
@@ -88,6 +94,17 @@ fn problems(found: Vec<api::Problem>) -> Result<Array, JsValue> {
 			set("end", end.into())?;
 		}
 		set("alternatives", problem.alternatives.into_iter().map(JsValue::from).collect::<Array>().into())?;
+		list.push(&object);
+	}
+	Ok(list)
+}
+
+fn ranges(found: Vec<std::ops::Range<usize>>) -> Result<Array, JsValue> {
+	let list = Array::new();
+	for range in found {
+		let object = Object::new();
+		Reflect::set(&object, &"start".into(), &range.start.into())?;
+		Reflect::set(&object, &"end".into(), &range.end.into())?;
 		list.push(&object);
 	}
 	Ok(list)
@@ -146,6 +163,18 @@ impl Translation {
 	#[wasm_bindgen(js_name = toSource)]
 	pub fn to_source(&self, offset: f64, after: Option<bool>) -> Result<usize, JsValue> {
 		self.0.to_source(self::offset(offset)?, after.unwrap_or(false)).map_err(thrown)
+	}
+
+	/// The parts of the text that was written that a stretch of the source is, as to show what is selected in one in the other. There can be several, or none. They are in order and apart.
+	#[wasm_bindgen(js_name = targetRanges, unchecked_return_type = "TextRange[]")]
+	pub fn target_ranges(&self, start: f64, end: f64) -> Result<Array, JsValue> {
+		ranges(self.0.target_ranges(offset(start)?, offset(end)?).map_err(thrown)?)
+	}
+
+	/// The parts of the source that a stretch of the text that was written is.
+	#[wasm_bindgen(js_name = sourceRanges, unchecked_return_type = "TextRange[]")]
+	pub fn source_ranges(&self, start: f64, end: f64) -> Result<Array, JsValue> {
+		ranges(self.0.source_ranges(offset(start)?, offset(end)?).map_err(thrown)?)
 	}
 }
 

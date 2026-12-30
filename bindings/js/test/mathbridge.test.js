@@ -25,6 +25,17 @@ test("offsets count UTF-16 code units, as string indices do", () => {
 	assert.throws(() => t.toTarget(1.5), RangeError);
 });
 
+test("a selection can be in several places", () => {
+	const t = translate("𝐱+𝐲", "latex", "mathml");
+	const written = (ranges) => ranges.map(({ start, end }) => t.text.slice(start, end));
+	assert.deepEqual(written(t.targetRanges(0, 5)), ["𝐱", "+", "𝐲"]);
+	assert.deepEqual(t.sourceRanges(0, t.text.length), [{ start: 0, end: 5 }]);
+	assert.deepEqual(t.targetRanges(2, 2), []);
+	assert.throws(() => t.targetRanges(3, 2), RangeError);
+	assert.throws(() => t.targetRanges(0, 1), RangeError, "the middle of 𝐱");
+	assert.throws(() => t.sourceRanges(0, t.text.length + 1), RangeError);
+});
+
 test("unfinished braille reports what is missing", () => {
 	const t = translate("⠹⠂⠌", "nemeth", "latex");
 	assert.equal(t.text, "\\frac{1}{}");

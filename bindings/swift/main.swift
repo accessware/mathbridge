@@ -32,6 +32,12 @@ do {
 	check(false, "an offset inside a character was taken")
 } catch is MathBridgeError {}
 
+// What is selected in one text can be in several places in the other.
+let tagged = translate(text: "𝐱+𝐲", from: .latex, to: .mathMl)
+check(try! tagged.targetRanges(start: 0, end: 5).count == 3, "three ranges")
+let whole = try! tagged.sourceRanges(start: 0, end: Int32(tagged.text().utf16.count))
+check(whole.count == 1 && whole[0].start == 0 && whole[0].end == 5, "\(whole)")
+
 let editor = Editor(first: .nemeth, second: .latex)
 check(editor.notation(side: .second) == .latex, "notation")
 _ = editor.setText(side: .second, text: "\\frac{1}{2}")

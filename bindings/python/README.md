@@ -16,6 +16,7 @@ from mathbridge import Notation
 t = mathbridge.translate(r"\frac{1}{2}", Notation.LATEX, Notation.NEMETH)
 t.text        # '⠹⠂⠌⠆⠼'
 t.is_clean    # True
+t.target_ranges(5, 8)   # [(1, 2)]: what is selected in the LaTeX, {1}, is the 1 in the braille
 
 t = mathbridge.translate("⠹⠂⠌", "nemeth", "latex")
 t.text        # '\\frac{1}{}'

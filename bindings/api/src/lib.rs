@@ -4,10 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::fmt;
+use std::{fmt, ops::Range};
 
 use mathbridge::{
-	Affinity, Diagnostic, Edit, Linked, Options, Unclosed, braille::BrailleEncoding, text::convert_offset,
+	Affinity, Diagnostic, Edit, Linked, Options, Span, Unclosed, braille::BrailleEncoding, text::convert_offset,
 };
 pub use mathbridge::{DiagnosticClass, Notation, text::OffsetUnit};
 
@@ -128,6 +128,17 @@ fn out(text: &str, offset: usize, unit: OffsetUnit) -> usize {
 	convert_offset(text, offset, OffsetUnit::Utf8, unit).unwrap_or_else(|| length(text, unit))
 }
 
+/// Counts spans of `text`, which are in order and apart, in `unit`. Each is counted from the one before, so that many take no longer than one.
+fn ranges(spans: &[Span], text: &str, unit: OffsetUnit) -> Vec<Range<usize>> {
+	let (mut at, mut counted) = (0, 0);
+	let mut count = |to: usize| {
+		counted += length(&text[at..to], unit);
+		at = to;
+		counted
+	};
+	spans.iter().map(|span| count(span.start)..count(span.end)).collect()
+}
+
 /// Counts an offset given in `unit` in UTF-8 bytes.
 fn into(text: &str, offset: usize, unit: OffsetUnit) -> Result<usize, Error> {
 	convert_offset(text, offset, unit, OffsetUnit::Utf8).ok_or(Error::BadOffset { offset, len: length(text, unit) })
@@ -195,6 +206,25 @@ impl Translation {
 		let at = into(self.text(), offset, self.unit)?;
 		let mapped = self.inner.to_source(at, affinity(after)).map_err(|_| self.bad(self.text(), offset))?;
 		Ok(out(self.source(), mapped.offset, self.unit))
+	}
+
+	/// The parts of the text that was written that a stretch of the source is, as to show what is selected in one of them in the other. There can be several, where the other notation writes those parts in another order or with something between them, and there are none for a stretch that has nothing of its own there, such as a brace, or for an empty one. They are in order and apart.
+	pub fn target_ranges(&self, start: usize, end: usize) -> Result<Vec<Range<usize>>, Error> {
+		let span = self.span(self.source(), start, end)?;
+		Ok(ranges(&self.inner.map().target_spans(span), self.text(), self.unit))
+	}
+
+	/// The parts of the source that a stretch of the text that was written is. See [`Translation::target_ranges`].
+	pub fn source_ranges(&self, start: usize, end: usize) -> Result<Vec<Range<usize>>, Error> {
+		let span = self.span(self.text(), start, end)?;
+		Ok(ranges(&self.inner.map().source_spans(span), self.source(), self.unit))
+	}
+
+	fn span(&self, text: &str, start: usize, end: usize) -> Result<Span, Error> {
+		if start > end {
+			return Err(Error::BadRange { start, end });
+		}
+		Ok(Span::new(into(text, start, self.unit)?, into(text, end, self.unit)?))
 	}
 
 	fn bad(&self, text: &str, offset: usize) -> Error {
@@ -386,6 +416,25 @@ mod tests {
 		assert_eq!(t.to_target(12, false), Err(Error::BadOffset { offset: 12, len: 11 }));
 		let utf8 = translate(r"\frac{1}{2}", Notation::Latex, Notation::Nemeth, &Settings::default(), OffsetUnit::Utf8);
 		assert_eq!(utf8.to_target(11, false), Ok(15));
+	}
+
+	#[test]
+	fn a_selection_can_be_in_several_places() {
+		// The letters are two UTF-16 units each in print, and one cell or two in braille.
+		let of = |unit| translate("𝐱+𝐲", Notation::Latex, Notation::MathMl, &Settings::default(), unit);
+		let t = of(OffsetUnit::Utf16);
+		let units: Vec<u16> = t.text().encode_utf16().collect();
+		let written = |ranges: Vec<Range<usize>>| {
+			ranges.into_iter().map(|r| String::from_utf16(&units[r]).unwrap()).collect::<Vec<_>>()
+		};
+		assert_eq!(written(t.target_ranges(0, 5).unwrap()), ["𝐱", "+", "𝐲"], "with tags between them");
+		assert_eq!(written(t.target_ranges(3, 5).unwrap()), ["𝐲"]);
+		assert_eq!(t.target_ranges(2, 2), Ok(vec![]), "nothing is selected");
+		let all = t.source_ranges(0, units.len()).unwrap();
+		assert_eq!(all, [Range { start: 0, end: 5 }], "touching parts are one");
+		assert_eq!(t.target_ranges(3, 2), Err(Error::BadRange { start: 3, end: 2 }));
+		assert_eq!(t.target_ranges(0, 1), Err(Error::BadOffset { offset: 1, len: 5 }), "inside a letter");
+		assert_eq!(of(OffsetUnit::Scalar).source_ranges(0, 0), Ok(vec![]));
 	}
 
 	#[test]

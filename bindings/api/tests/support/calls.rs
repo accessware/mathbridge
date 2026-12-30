@@ -55,6 +55,20 @@ pub fn check_calls(call: &Call) {
 		check_mapped(call, translated.to_source(call.offset, after), translated.text(), text);
 	}
 
+	for (answer, text, other) in [
+		(translated.target_ranges(call.start, call.end), text, translated.text()),
+		(translated.source_ranges(call.start, call.end), translated.text(), text),
+	] {
+		let taken = call.start <= call.end && [call.start, call.end].iter().all(|at| place(text, *at, unit).is_some());
+		assert_eq!(answer.is_ok(), taken, "{answer:?} for {call:?}");
+		let mut last = None;
+		for range in answer.into_iter().flatten() {
+			assert!(range.start < range.end && last < Some(range.start), "{range:?} after {last:?}: {call:?}");
+			assert!([range.start, range.end].iter().all(|at| place(other, *at, unit).is_some()), "{range:?}: {call:?}");
+			last = Some(range.end);
+		}
+	}
+
 	let mut editor = Editor::new(from, to, &call.settings, unit);
 	editor.set_text(Side::First, text);
 	let before = (editor.text(Side::First).to_string(), editor.text(Side::Second).to_string());

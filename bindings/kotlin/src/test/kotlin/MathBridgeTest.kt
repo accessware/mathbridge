@@ -5,6 +5,7 @@ import org.accessware.mathbridge.Notation
 import org.accessware.mathbridge.ProblemKind
 import org.accessware.mathbridge.Settings
 import org.accessware.mathbridge.Side
+import org.accessware.mathbridge.TextRange
 import org.accessware.mathbridge.translate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,6 +49,17 @@ class MathBridgeTest {
 			assertEquals(4, t.source().length)
 			assertEquals(t.text().length, t.toTarget(4))
 			assertFailsWith<MathBridgeException.BadOffset> { t.toTarget(1) }
+		}
+	}
+
+	@Test
+	fun aSelectionCanBeInSeveralPlaces() {
+		translate("𝐱+𝐲", Notation.LATEX, Notation.MATH_ML).use { t ->
+			assertEquals(listOf("𝐱", "+", "𝐲"), t.targetRanges(0, 5).map { t.text().substring(it.start, it.end) })
+			assertEquals(listOf(TextRange(0, 5)), t.sourceRanges(0, t.text().length))
+			assertTrue(t.targetRanges(2, 2).isEmpty())
+			assertFailsWith<MathBridgeException.BadRange> { t.targetRanges(3, 2) }
+			assertFailsWith<MathBridgeException.BadOffset> { t.targetRanges(0, 1) }
 		}
 	}
 

@@ -34,6 +34,7 @@ button.addEventListener("click", async () => {
 - `problems`: what was found, as `{ kind, code, message, start?, end?, alternatives }`. `kind` is `incomplete`, `ambiguous`, `unsupported`, or `malformed`. Match on `code`; the wording of `message` may change.
 - `isClean`: true if nothing was found.
 - `toTarget(offset, after?)` and `toSource(offset, after?)`: where a position in one text is in the other.
+- `targetRanges(start, end)` and `sourceRanges(start, end)`: what a selection in one text is in the other, as a list of `{ start, end }`. There can be several, as where MathML has tags between them, or none.
 
 `new Editor(first, second, settings?)` keeps two texts of one expression in step, as on [the web page](https://accessware.org/mathbridge/): an edit to either is carried to the other, which keeps its own spelling where it can. A side is named `"first"`, `"second"`, or by its notation.
 

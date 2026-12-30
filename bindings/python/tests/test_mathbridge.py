@@ -23,6 +23,17 @@ class Translate(unittest.TestCase):
 		with self.assertRaises(mathbridge.MathBridgeError):
 			t.to_target(len(t.source) + 1)
 
+	def test_a_selection_can_be_in_several_places(self):
+		t = mathbridge.translate("𝐱+𝐲", "latex", "mathml")
+		self.assertEqual([t.text[start:end] for start, end in t.target_ranges(0, 3)], ["𝐱", "+", "𝐲"])
+		self.assertEqual(t.source_ranges(0, len(t.text)), [(0, 3)])
+		self.assertEqual(t.target_ranges(1, 1), [])
+		for start, end in ((2, 1), (0, 4), (-1, 1)):
+			with self.assertRaises(mathbridge.MathBridgeError):
+				t.target_ranges(start, end)
+		t = mathbridge.translate(r"\frac{1}{2}", "latex", "nemeth")
+		self.assertEqual(t.target_ranges(5, 8), [(1, 2)])
+
 	def test_an_offset_that_is_no_count_is_outside_the_text(self):
 		t = mathbridge.translate("x", "latex", "nemeth")
 		editor = mathbridge.Editor("nemeth", "latex")
