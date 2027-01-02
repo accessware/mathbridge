@@ -1,13 +1,19 @@
 //! The first step: the tree as a list of tokens, with what depends on its structure decided.
 
+use std::collections::HashMap;
+
 use super::{
-	BRACKETS, BrailleEncoding, Cell, DiagnosticCode, Face, Kind, Node, NodeId, NodeIds, NodeKind, Notation,
+	BRACKETS, BrailleEncoding, Cell, DiagnosticCode, Face, Kind, Laid, Node, NodeId, NodeIds, NodeKind, Notation,
 	OperatorClass, PUNCTUATION, Part, SIGNS, Sign, Slot, Token, Unclosed, cells, ends_in_text, ends_operand, faces,
 	is_degree, is_function_name, is_grouped_number, is_joined, is_left_script, is_modified_numeral, is_numeral_start,
 	is_primes, leading_primes, letters, modified, modifiers, operator_class, prime_count, sign_for, single_char,
 	such_that_is_due, sym, ueb, words,
 };
-use crate::diag::quote;
+use crate::{
+	diag::quote,
+	spatial::{self, LeftOut, Plan},
+	tree::are_aligned_equations,
+};
 
 pub(super) struct Linearizer {
 	/// The encoding braille input is read in, if one was given.
@@ -36,6 +42,12 @@ pub(super) struct Linearizer {
 	pub(super) unclosed: Unclosed,
 	/// There are dashes of both lengths.
 	pub(super) two_dashes: bool,
+	/// The tables that there is a line for.
+	pub(super) on_the_line: HashMap<NodeId, bool>,
+	pub(super) plan: Plan,
+	/// A matrix with one row has been written with grouping signs of ordinary size.
+	pub(super) ordinary: bool,
+	pub(super) tables: Vec<Laid>,
 }
 
 impl Linearizer {
@@ -182,6 +194,93 @@ impl Linearizer {
 		}
 	}
 
+	/// The tokens of an entry of a table, which stands by itself.
+	fn entry(&mut self, cell: &Node, height: usize) -> Vec<Token> {
+		let outer = std::mem::take(&mut self.tokens);
+		let (tail, baseline) = (self.tail, self.baseline);
+		let after = (self.after_operand, self.after_word, self.after_unit, self.joined);
+		(self.tail, self.baseline) = (true, true);
+		(self.after_operand, self.after_word, self.after_unit, self.joined) = (false, None, false, false);
+		self.node(cell, height);
+		(self.tail, self.baseline) = (tail, baseline);
+		(self.after_operand, self.after_word, self.after_unit, self.joined) = after;
+		std::mem::replace(&mut self.tokens, outer)
+	}
+
+	/// A matrix, a definition by cases, or the like, in its delimiters (GTM 15).
+	fn table(&mut self, node: &Node, table: &Node, open: &str, close: Option<&str>, height: usize) {
+		if let Plan::LeaveOut(why) = &self.plan {
+			return self.unsupported(node, why.message());
+		}
+		let Some(&outermost) = self.on_the_line.get(&table.id) else {
+			return self.unsupported(node, LeftOut::NoLines.message());
+		};
+		let cases = operator_class(open) == OperatorClass::Open && close.is_some_and(str::is_empty);
+		let close_sign = match close {
+			_ if cases => Some(None),
+			Some(close) => ueb::enlarged(close).map(Some),
+			None => Some(ueb::enlarged(ueb::partner(open))),
+		};
+		let (Some(mut open_sign), Some(mut close_sign)) = (ueb::enlarged(open), close_sign) else {
+			return self.unsupported(node, LeftOut::Delimiters.message());
+		};
+		let aligned = matches!(&table.kind, NodeKind::Table { columns, .. } if are_aligned_equations(columns));
+		let table = spatial::run_together(table, cases);
+		let NodeKind::Table { rows, columns, .. } = &table.kind else { return };
+		if columns.iter().any(|column| column.rule) {
+			let message = "the rules of UEB do not say how the line between two columns of a matrix is written; it was \
+			               left out";
+			self.unsupported(node, message.to_string());
+		}
+		// GTM 15.1 has enlarged signs for what is enlarged in print, which a matrix with one row is not.
+		if let [only] = rows.as_slice()
+			&& outermost
+			&& matches!(self.plan, Plan::Lines)
+			&& spatial::stand_apart(&only.iter().filter_map(Node::row_items).collect::<Vec<_>>())
+			&& let (Some(open), Some(close)) =
+				(sign_for(BRACKETS, open), close.and_then(|close| sign_for(BRACKETS, close)))
+		{
+			(open_sign, close_sign) = ((cells(open.braille), open.name), Some((cells(close.braille), close.name)));
+			self.ordinary = true;
+		}
+		self.incomplete |= close.is_none();
+		let closed = cases || close.is_some() || self.unclosed == Unclosed::Close;
+		let statements = cases || (aligned && columns.len() == 1) || spatial::are_statements(&table);
+		let rows = rows
+			.iter()
+			.map(|cells| cells.iter().map(|cell| (cell.id, self.entry(cell, height + 3))).collect())
+			.collect();
+		let (opens, closes) = if [sym::BAR, sym::DOUBLE_BAR].contains(&open) {
+			(Kind::OpenBar, Kind::CloseBar)
+		} else {
+			(Kind::OpenBracket, Kind::CloseBracket)
+		};
+		self.push(opens, open_sign.0.clone(), node.id, Part::Open, open_sign.1);
+		let label = "";
+		let index = self.tables.len();
+		self.tokens.push(Token {
+			kind: Kind::Table(index),
+			cells: Vec::new(),
+			node: table.id,
+			part: Part::Extra,
+			label,
+			face: None,
+		});
+		if let Some((cells, name)) = close_sign.clone().filter(|_| closed) {
+			self.push(closes, cells, node.id, Part::Close, name);
+		}
+		self.tables.push(Laid {
+			group: node.id,
+			table: table.id,
+			open: open_sign,
+			close: close_sign,
+			closed,
+			rows,
+			columns: columns.len(),
+			statements,
+		});
+	}
+
 	pub(super) fn node(&mut self, node: &Node, height: usize) {
 		let after_number = std::mem::take(&mut self.after_number);
 		let digits_follow = std::mem::take(&mut self.digits_follow);
@@ -191,11 +290,10 @@ impl Linearizer {
 			return;
 		}
 		match &node.kind {
-			// With its brackets, which would be empty.
-			NodeKind::Group { body, .. } if body.only_table().is_some() => {
-				self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string());
+			NodeKind::Group { open, body, close } if let Some(table) = body.only_table() => {
+				self.table(node, table, open, close.as_deref(), height);
 			}
-			NodeKind::Table { .. } => self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string()),
+			NodeKind::Table { .. } => self.unsupported(node, LeftOut::Bare.message()),
 			NodeKind::Row(items) => self.items(items, height + 1),
 			NodeKind::Number(text) if let Some((face, plain)) = faces::split_number(text) => {
 				self.styled_number(node, face, &plain);

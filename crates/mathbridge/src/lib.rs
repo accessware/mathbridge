@@ -75,6 +75,8 @@ mod letters;
 mod modified;
 mod quotes;
 mod sink;
+#[cfg(any(feature = "nemeth", feature = "ueb"))]
+mod spatial;
 mod words;
 #[cfg(any(feature = "mathml", feature = "omml"))]
 mod xml;
@@ -193,6 +195,16 @@ pub enum Unclosed {
 	AsTyped,
 	/// Write the closing delimiter anyway, so that the output is well formed and other software can display it. The diagnostics still say that the source was unfinished.
 	Close,
+}
+
+/// What a braille renderer does with a matrix, a definition by cases, or anything else in rows and columns.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[non_exhaustive]
+pub enum Tables {
+	/// Lay it out as the codes do, with each row on a line of its own, so that the braille has line breaks in it. For it to be read, each line has to be shown from its first cell on, and under the one before it.
+	Lines,
+	/// Leave it out and report that, so that the braille is always one line.
+	LeaveOut,
 }
 
 /// Settings for parsing and rendering. `Options::default()` is a sensible starting point for every notation.

@@ -7,15 +7,56 @@ use mathbridge::{
 	tree::{Align, Column},
 };
 
-/// `tree` as `notation` can show its tables. Cells with nothing in them at the end of a row cannot be seen in any. AsciiMath and UnicodeMath do not say where in a column its cells are.
+/// `tree` as `notation` can show its tables. Cells with nothing in them at the end of a row cannot be seen in any. AsciiMath, UnicodeMath, and braille do not say where in a column its cells are.
 fn as_shown(tree: &Node, notation: Notation) -> Node {
 	let mut tree = tree.clone();
-	settle_tables(&mut tree, matches!(notation, Notation::AsciiMath | Notation::UnicodeMath));
+	settle_tables(
+		&mut tree,
+		matches!(notation, Notation::AsciiMath | Notation::UnicodeMath | Notation::Nemeth | Notation::Ueb),
+	);
 	tree
 }
 
-fn settle_tables(node: &mut Node, centered: bool) {
-	if let NodeKind::Table { rows, columns, .. } = &mut node.kind {
+/// True if `read`, which was read from `notation`, is `tree` as it can show it.
+fn same_as_shown(read: &Node, tree: &Node, notation: Notation) -> bool {
+	let (read, meant) = (as_shown(read, notation), as_shown(tree, notation));
+	// Braille writes the two sides of an equation in a column together, and what a definition by cases says with its condition.
+	read.same_structure(&meant)
+		|| (matches!(notation, Notation::Nemeth | Notation::Ueb)
+			&& (same_but_for_dashes(&read, &meant)
+				|| (has_lines(tree) && same_but_for_dashes(&as_lines(&read), &as_lines(&meant)))))
+}
+
+/// True if a table in `tree` is a definition by cases, or equations with their signs lined up.
+fn has_lines(tree: &Node) -> bool {
+	let mut found = false;
+	tree.walk(&mut |node| {
+		found |= match &node.kind {
+			NodeKind::Group { open, close, .. } => open == "{" && close.as_deref().is_none_or(str::is_empty),
+			NodeKind::Table { columns, .. } => {
+				columns.len() > 1 && columns[0].align == Align::Right && columns[1].align == Align::Left
+			}
+			_ => false,
+		};
+	});
+	found
+}
+
+/// `tree` with everything in a row of a table in one cell.
+fn as_lines(tree: &Node) -> Node {
+	let mut tree = tree.clone();
+	each_table(&mut tree, &|rows, columns| {
+		for cells in rows.iter_mut() {
+			let items = cells.iter().filter_map(Node::row_items).flatten().cloned().collect();
+			*cells = vec![Node::new(cells[0].id, NodeKind::Row(items))];
+		}
+		*columns = vec![Column::default()];
+	});
+	tree
+}
+
+fn settle_tables(tree: &mut Node, centered: bool) {
+	each_table(tree, &|rows, columns| {
 		for cells in rows.iter_mut() {
 			while cells.len() > 1 && cells.last().is_some_and(Node::is_empty_row) {
 				cells.pop();
@@ -25,9 +66,18 @@ fn settle_tables(node: &mut Node, centered: bool) {
 			columns.iter_mut().for_each(|column| column.align = Align::Center);
 		}
 		columns.truncate(rows.iter().map(Vec::len).max().unwrap_or(0));
-		columns.last_mut().into_iter().for_each(|column: &mut Column| column.rule = false);
+		columns.last_mut().into_iter().for_each(|column| column.rule = false);
+	});
+}
+
+/// Changes the rows and the columns of a table.
+type Change<'a> = &'a dyn Fn(&mut Vec<Vec<Node>>, &mut Vec<Column>);
+
+fn each_table(node: &mut Node, change: Change) {
+	if let NodeKind::Table { rows, columns, .. } = &mut node.kind {
+		change(rows, columns);
 	}
-	let each = |child: &mut Node| settle_tables(child, centered);
+	let each = |child: &mut Node| each_table(child, change);
 	match &mut node.kind {
 		NodeKind::Row(items) => items.iter_mut().for_each(each),
 		NodeKind::Group { body, .. } => each(body),
@@ -122,7 +172,7 @@ pub fn check_read_back(tree: &Node, options: &Options) {
 		}
 		let read = parse(written.text(), notation, options);
 		assert!(
-			as_shown(read.tree(), notation).same_structure(&as_shown(tree, notation))
+			same_as_shown(read.tree(), tree, notation)
 				|| (matches!(notation, Notation::Nemeth | Notation::Ueb) && same_but_for_dashes(read.tree(), tree)),
 			"{notation}: {:?}\n  was written from {tree}\n  and read back as {}",
 			written.text(),
@@ -185,8 +235,8 @@ pub fn check_through_others(tree: &Node, options: &Options) {
 			// What `b` does not show of a table comes back as `b` has it.
 			let table = printed.contains("(table ");
 			if table && !back.parsed().tree().same_structure(there.parsed().tree()) {
-				let (read, meant) = (as_shown(back.parsed().tree(), b), as_shown(there.parsed().tree(), b));
-				assert!(read.same_structure(&meant), "{a} through {b}, which was {:?}", there.text());
+				let (read, meant) = (back.parsed().tree(), there.parsed().tree());
+				assert!(same_as_shown(read, meant, b), "{a} through {b}, which was {:?}", there.text());
 				continue;
 			}
 			assert_eq!(back.text(), first.text(), "{a} through {b}, which was {:?}", there.text());

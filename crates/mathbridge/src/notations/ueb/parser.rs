@@ -19,9 +19,12 @@ mod modifiers;
 mod numbers;
 mod scripts;
 mod signs;
+mod table;
 mod words;
 
 use std::collections::HashSet;
+
+use table::Between;
 
 use super::symbols::{
 	self as ueb, BAR, BRACKETS, DASHES, EMPTY_SET, INFINITY, MARKS_OVER, MARKS_UNDER, Misreading, PUNCTUATION, QUOTES,
@@ -37,6 +40,7 @@ use crate::{
 	letters::{self, cell_greek, cell_letter},
 	map::Part,
 	sink::Sink,
+	spatial::{self, Area, Cells, Found, Gap, Spaces},
 	symbols::{
 		self as sym, FUNCTION_NAMES, OperatorClass, is_function_name, is_grouped_number, is_numeral_start, is_primes,
 		leading_primes, operator_class, single_char,
@@ -48,44 +52,35 @@ use crate::{
 
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 	let (cells, mixed) = braille::cells(input, options.ueb.input);
-	let mut sink = Sink::new(input, Notation::Ueb, &options.limits);
-	if let Some(span) = mixed {
-		let message =
-			"Unicode braille and ASCII braille are mixed here; each character was read as the braille it stands for";
-		sink.diag_full(Diagnostic::new(DiagnosticCode::MixedBraille, span, message).with_alternatives(&["print"]));
-	}
-	let root = sink.fresh();
-	let mut parser = Parser {
-		text: input,
-		cells,
-		sink,
-		pos: 0,
-		primes: None,
-		open: Vec::new(),
-		always_grade1: options.ueb.grade1,
-		passage: None,
-		word: false,
-		numeric: false,
-		symbol: false,
-		capitals: Capitals::Off,
-		only_brackets: true,
-		letter_end: None,
-		sealed: None,
-		placed: None,
-		seen_word: false,
-		scripts: 0,
-		alone_until: None,
-		ratios: Vec::new(),
-		angles: HashSet::new(),
+	let bars = table::plain_right_bars(input, &cells);
+	let found = spatial::find(input, &cells, &|i, open| {
+		ueb::enlarged_at(|j| cells.get(j).and_then(|c| c.0), i, open)
+			.or_else(|| table::plain_right_bar(open).filter(|_| bars.contains(&i)))
+	});
+	let mut parsed = match found {
+		Some(found) => found.restore(parse_line(&found.text, found.cells.clone(), Some(&found), options), input),
+		None => parse_line(input, cells, None, options),
 	};
-	parser.angles = parser.pair_angles();
+	if let Some(span) = mixed {
+		braille::report_mixed(&mut parsed, span);
+	}
+	parsed
+}
+
+/// Reads `text`, whose cells are `cells`, and in which the tables of `found` are each in one piece.
+fn parse_line(text: &str, cells: Cells, found: Option<&Found>, options: &Options) -> Parsed {
+	let sink = Sink::new(text, Notation::Ueb, &options.limits);
+	let mut parser = Parser::new(text, cells, sink, options.ueb.grade1);
+	parser.areas = found.map_or(&[], |found| &found.areas);
+	let root = parser.sink.fresh();
 	let items = parser.row(root, 0);
 	debug_assert!(parser.pos >= parser.cells.len(), "only the end of the input ends the outermost row");
 	if let Some(span) = parser.passage {
 		let message = "the grade 1 passage begun here has not been terminated";
 		parser.sink.diag(DiagnosticCode::UnclosedDelimiter, span, message);
 	}
-	let mut tree = parser.sink.node_with(root, NodeKind::Row(items), Span::new(0, input.len()));
+	parser.report_strays(found.map_or(&[], |found| &found.strays));
+	let mut tree = parser.sink.node_with(root, NodeKind::Row(items), Span::new(0, text.len()));
 	join(&mut tree, &mut parser.sink, 2);
 	parser.sink.finish(tree)
 }
@@ -128,8 +123,18 @@ enum Capitals {
 
 struct Parser<'a> {
 	text: &'a str,
-	cells: Vec<(Option<Cell>, Span)>,
+	cells: Cells,
 	sink: Sink<'a>,
+	/// The tables that have still to be read, in order.
+	areas: &'a [Area],
+	/// How many constructs the outermost row read here is in, which for an entry of a table are those around it.
+	base: usize,
+	/// What the spaces read so far are, for a row that is read to see where its columns are.
+	spaces: Option<Spaces>,
+	/// The row read next is in brackets with nothing around them, and could be a matrix with one row.
+	collects: bool,
+	/// The spaces in such a row that have no use but to keep entries apart.
+	gaps: Vec<Gap>,
 	pos: usize,
 	/// A row of primes that the primes after a base are being added to, and how many it has: so that what is in it need not be looked at again for each, which would take time quadratic in their number. A row with that id and another length may have more than primes.
 	primes: Option<(NodeId, usize)>,
@@ -165,7 +170,41 @@ struct Parser<'a> {
 	angles: HashSet<usize>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+	/// For `cells`, which are some of those of `text`. In a work that is all in grade 1, `always_grade1` is true.
+	fn new(text: &'a str, cells: Cells, sink: Sink<'a>, always_grade1: bool) -> Parser<'a> {
+		let mut parser = Parser {
+			text,
+			cells,
+			sink,
+			areas: &[],
+			base: 0,
+			spaces: None,
+			collects: false,
+			gaps: Vec::new(),
+			pos: 0,
+			primes: None,
+			open: Vec::new(),
+			always_grade1,
+			passage: None,
+			word: false,
+			numeric: false,
+			symbol: false,
+			capitals: Capitals::Off,
+			only_brackets: true,
+			letter_end: None,
+			sealed: None,
+			placed: None,
+			seen_word: false,
+			scripts: 0,
+			alone_until: None,
+			ratios: Vec::new(),
+			angles: HashSet::new(),
+		};
+		parser.angles = parser.pair_angles();
+		parser
+	}
+
 	fn cell(&self, i: usize) -> Option<Cell> {
 		self.cells.get(i).and_then(|c| c.0)
 	}
@@ -373,15 +412,25 @@ impl Parser<'_> {
 		let mut space: Option<Span> = None;
 		let mut after_space = false;
 		let ratios = self.ratios.len();
+		let collects = std::mem::take(&mut self.collects);
+		let mut gaps = Vec::new();
+		// Where the last space is, and its segment.
+		let mut blank: Option<(usize, usize)> = None;
 		self.sealed = None;
 		loop {
 			self.indicators(owner);
+			if let Some(area) = self.area_here() {
+				self.table(&mut items, area, depth);
+				(space, blank, after_space) = (None, None, false);
+				continue;
+			}
 			if self.pos >= self.cells.len() {
 				break;
 			}
 			self.settle_capitals();
 			if self.at(self.pos, Cell::BLANK) {
 				let count = (self.pos..self.cells.len()).take_while(|&i| self.at(i, Cell::BLANK)).count();
+				blank = Some((self.pos, self.sink.mark()));
 				let span = self.take(count, owner, Part::Extra, "space");
 				(self.word, self.numeric, self.only_brackets) = (false, false, true);
 				after_space = true;
@@ -432,6 +481,29 @@ impl Parser<'_> {
 			} else {
 				self.symbols(&mut items, owner, depth, false);
 			}
+			if let Some((at, segment)) = blank.take()
+				&& let Some(last) = before.checked_sub(1)
+			{
+				match self.space_between(items.get(last), items.get(before), spaced_word) {
+					Between::Nothing => {
+						if let Some(spaces) = self.spaces.as_mut().filter(|_| self.open.is_empty()) {
+							spaces.loose.push(at);
+						}
+						if collects {
+							gaps.push(Gap { items: before, segment });
+						}
+					}
+					between => {
+						if let Some(spaces) = self.spaces.as_mut().filter(|_| self.open.is_empty()) {
+							match between {
+								Between::Word => spaces.by_word.push(at),
+								Between::Either => spaces.doubtful.push(at),
+								_ => {}
+							}
+						}
+					}
+				}
+			}
 			// A line break where no space belongs is where a long expression was run over onto the next line.
 			if let Some(span) = space.take().filter(|span| !self.text[span.start..span.end].contains('\n'))
 				&& !spaced_word
@@ -448,6 +520,9 @@ impl Parser<'_> {
 			after_space = false;
 		}
 		self.sealed = None;
+		if collects {
+			self.gaps = gaps;
+		}
 		// In a proportion they can be nothing else.
 		let doubtful = self.ratios.split_off(ratios);
 		if !items.iter().any(|item| matches!(&item.kind, NodeKind::Operator(op) if op == sym::PROPORTION)) {

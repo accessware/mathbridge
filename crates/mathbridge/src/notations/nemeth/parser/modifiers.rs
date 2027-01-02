@@ -276,7 +276,7 @@ impl Parser<'_> {
 			return j;
 		}
 
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		// `(g;j"%a;j")` (Example 15-44): nothing but a return to the baseline, and nothing after that for anything to be under.
 		let ended = self.termination_first(i + 1);
 		let frame = self.top();
@@ -358,7 +358,7 @@ impl Parser<'_> {
 	fn binomial(&mut self, i: usize, index: usize) -> usize {
 		let span = self.span(i, i + 1);
 		self.unwind_to(index, span);
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		if !self.can_push() || !self.stack[index].items.iter().all(|item| self.sink.can_enclose(item, depth, false)) {
 			return self.too_deep(i, i + 1);
 		}
@@ -428,7 +428,7 @@ impl Parser<'_> {
 			base = modify(&mut self.sink, from, id, base, Modifiers { under, over: over_row, open }, span);
 		}
 		// Each order of modifier is one more level of the tree.
-		self.sink.item(base, self.stack.len().saturating_sub(1))
+		self.sink.item(base, self.depth())
 	}
 
 	// ----- signs that stand alone over or under something -----
@@ -482,7 +482,7 @@ impl Parser<'_> {
 		if goes_on && under && self.modifying_frame().is_some() {
 			return None;
 		}
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		let last = self.stack.last()?.items.last()?;
 		let fits = match &last.kind {
 			NodeKind::Identifier(text) => {
@@ -542,7 +542,7 @@ impl Parser<'_> {
 			let at = frame.markers.iter().rfind(|marker| marker.announces).map(|marker| marker.at);
 			index + 1 < self.stack.len() || at.is_some_and(|at| at < frame.items.len())
 		});
-		if waits || !self.sink.can_wrap_leaf(self.stack.len() - 1) {
+		if waits || !self.sink.can_wrap_leaf(self.depth()) {
 			return None;
 		}
 		let span = self.span(i, i + 1);

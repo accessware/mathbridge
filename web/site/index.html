@@ -12,7 +12,7 @@
 <body>
 <header>
 <h1>MathBridge</h1>
-<p><strong>This is an experiment.</strong> No certified transcriber has reviewed its braille, and much notation is missing, such as matrices. Please do not use it to make braille that someone will study or work from.</p>
+<p><strong>This is an experiment.</strong> No certified transcriber has reviewed its braille, and much notation is missing. Please do not use it to make braille that someone will study or work from.</p>
 </header>
 <main>
 <noscript><p>This page needs JavaScript.</p></noscript>
@@ -45,7 +45,7 @@
 <div class="boxes">
 <div>
 <label for="braille">Braille</label>
-<textarea id="braille" rows="3" disabled spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" translate="no"></textarea>
+<textarea id="braille" rows="4" disabled spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" translate="no"></textarea>
 </div>
 <div>
 <label for="print" id="print-label">LaTeX</label>
@@ -76,6 +76,7 @@
 <option value="\sum_{k=1}^n k=\frac{n(n+1)}{2}">A sum</option>
 <option value="\lim_{x\to0}\frac{\sin x}{x}=1">A limit</option>
 <option value="\int_0^1 x^2 dx=\frac{1}{3}">An integral</option>
+<option value="A=\begin{pmatrix}1&amp;-2\\30&amp;4\end{pmatrix}">A matrix</option>
 <option value="\frac{1}{\sqrt{x">A fraction that is not finished</option>
 </select>
 <button type="button" id="load" disabled>Load example</button>
@@ -91,6 +92,7 @@
 <ul>
 <li>The braille box shows Unicode braille. You can type into it from a braille display, in ASCII braille (<kbd>?1/2#</kbd> is one half in Nemeth), or with six keys, if you check the box above. F, D, and S are dots 1, 2, and 3, and J, K, and L are dots 4, 5, and 6.</li>
 <li>The print box can be LaTeX, AsciiMath, UnicodeMath (what is typed into Word's equation editor), MathML, or Office Math (the XML that Word keeps equations in). Changing it writes the print anew, and leaves the braille as it is.</li>
+<li>A matrix takes several lines of braille, and Enter begins a new one. The rows are under each other, with the signs around them on every line.</li>
 <li>An expression does not have to be finished. If a fraction is open in one box, it is open in the other.</li>
 <li>An edit changes only the matching part of the other box. What you wrote there yourself, such as extra spaces, stays. If that cannot be done, the other box is written anew, and the page says so.</li>
 <li>Notes say what is missing, what can be read in two ways, and what is not supported. Only what is wrong or not supported is spoken while you type.</li>

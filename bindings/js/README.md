@@ -52,6 +52,7 @@ The notations are `latex`, `mathml`, `nemeth`, `ueb`, `asciimath`, `omml`, and `
 | `closeUnfinished` | Whether to write the closing signs of what was left open. Left out, braille is written as typed, and LaTeX, AsciiMath, and UnicodeMath are closed. |
 | `uebGrade1` | Grade 1 mode is in effect around the UEB already. |
 | `omitNamespaces` | Leave the namespace off the MathML and Office Math that are written. |
+| `leaveOutTables` | Keep braille on one line by leaving out matrices and definitions by cases, which take several. What is left out is in the problems. |
 
 Offsets count UTF-16 code units, as string indices do. Bad math is never an error: it is in the problems. An unknown notation or side, or an offset outside the text, throws a `RangeError`.
 

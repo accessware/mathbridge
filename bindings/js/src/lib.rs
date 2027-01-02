@@ -27,6 +27,8 @@ export interface Settings {
 	uebGrade1?: boolean;
 	/** Leave the namespace declaration off the MathML and Office Math that are written. */
 	omitNamespaces?: boolean;
+	/** Keep braille on one line by leaving out matrices and definitions by cases, which take several. What is left out is in the problems. */
+	leaveOutTables?: boolean;
 }
 
 /** One problem that was found in reading or writing. */
@@ -76,6 +78,7 @@ fn settings(value: Option<Object>) -> Result<api::Settings, JsValue> {
 	settings.close_unfinished = flag("closeUnfinished")?;
 	settings.ueb_grade1 = flag("uebGrade1")?.unwrap_or(false);
 	settings.omit_namespaces = flag("omitNamespaces")?.unwrap_or(false);
+	settings.leave_out_tables = flag("leaveOutTables")?.unwrap_or(false);
 	Ok(settings)
 }
 

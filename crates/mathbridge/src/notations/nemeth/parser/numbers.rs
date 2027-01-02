@@ -155,7 +155,7 @@ impl<'a> Parser<'a> {
 		}
 
 		// Rule 14.6: a numeral directly after a letter on the baseline is that letter's subscript, written without the subscript indicator.
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		let base_fits =
 			self.stack.last().and_then(|frame| frame.items.last()).is_some_and(|base| self.sink.can_wrap(base, depth));
 		if after_letter

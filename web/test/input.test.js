@@ -7,7 +7,11 @@ test("ASCII braille becomes Unicode braille of the same length", () => {
 	assert.equal(toUnicode("?1/2#"), "⠹⠂⠌⠆⠼");
 	assert.equal(toUnicode("x X"), "⠭⠀⠭");
 	assert.equal(toUnicode("`{|}~"), toUnicode("@[\\]^"));
-	assert.equal(toUnicode("⠹1é\n"), "⠹⠂é⠀");
+	assert.equal(toUnicode("⠹1é\t"), "⠹⠂é⠀");
+});
+
+test("line breaks stay, for the rows of a matrix", () => {
+	assert.equal(toUnicode(",(1,)\n,(2,)"), "⠠⠷⠂⠠⠾\n⠠⠷⠆⠠⠾");
 });
 
 test("every cell has one ASCII character", () => {

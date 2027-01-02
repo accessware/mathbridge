@@ -9,7 +9,7 @@ use super::{
 impl<'a> Parser<'a> {
 	/// Primes on the item before them (Rule 23.16). In the tree they begin its superscript, which a superscript indicator may then continue (Rule 14.12.2).
 	pub(super) fn primes(&mut self, i: usize, j: usize) -> usize {
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		let fits =
 			self.stack.last().and_then(|frame| frame.items.last()).is_some_and(|base| self.sink.can_wrap(base, depth));
 		let base = if fits { self.top().items.pop() } else { None };
@@ -315,7 +315,7 @@ impl<'a> Parser<'a> {
 		if !self.can_push() {
 			return false;
 		}
-		let depth = self.stack.len() - 1;
+		let depth = self.depth();
 		let last_is_scripts = matches!(self.top().items.last(), Some(Node { kind: NodeKind::Scripts { .. }, .. }));
 
 		// Rule 14.11.1: a subscript and a superscript written one straight after the other belong to the same base.

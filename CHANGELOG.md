@@ -8,11 +8,18 @@ Before 1.0, a new minor version (0.2, 0.3) can break code that uses the library.
 
 ### Added
 
-- Matrices, determinants, cases, and aligned equations, in print. LaTeX's environments (`pmatrix`, `cases`, `array`, `aligned`, and the rest of `amsmath`'s), `<mtable>`, AsciiMath's `[[a,b],[c,d]]`, Office Math's `<m:m>` and `<m:eqArr>`, and UnicodeMath's `■`, `█`, `Ⓒ`, and their like are read, and each can be written in the others. They were reported and kept as they were written. Nemeth and UEB leave a table out, with the brackets around it, and report it.
+- Matrices, determinants, cases, and aligned equations, in print. LaTeX's environments (`pmatrix`, `cases`, `array`, `aligned`, and the rest of `amsmath`'s), `<mtable>`, AsciiMath's `[[a,b],[c,d]]`, Office Math's `<m:m>` and `<m:eqArr>`, and UnicodeMath's `■`, `█`, `Ⓒ`, and their like are read, and each can be written in the others. They were reported and kept as they were written.
+- Matrices, determinants, cases, and systems of equations in Nemeth and UEB, if they have brackets, bars, or a brace around them. Each row is on a line of its own, with enlarged grouping signs, and is read back from that. This is a draft: it follows the rules, but is not called supported until the code books' examples can be in the tests. Aligned equations with nothing around them, and a matrix in a fraction, a radical, a superscript, or another matrix, are left out and reported.
+- `NemethOptions::tables` and `UebOptions::tables`, which keep braille on one line with `Tables::LeaveOut`. In the bindings that is the setting `leave_out_tables` (`leaveOutTables` in JavaScript, Swift, and Kotlin), and on the command line `--no-tables`.
 - `NodeKind::Table`, with `Slot::Cell`, `tree::Column`, and `tree::Align`, and `TreeBuilder::table` to build one.
+
+### Breaking: what is written
+
+- Braille can have line breaks in it, for a matrix or cases. For it to be read, show each line from its first cell on, in cells of one width, and do not wrap it. Code that needs one line can set `Tables::LeaveOut`. In a document, the codes have a blank line before and after such an arrangement, which is left to the caller.
 
 ### Changed: what is read
 
+- In Nemeth and UEB, `(#1 #2)` and `"<#a #b">` are matrices with one row. The space was reported and passed over.
 - In AsciiMath, `([n],[k])` is a column vector. It was read as a binomial coefficient, which `((n),(k))` still is.
 - In AsciiMath, brackets that make a matrix are kept where brackets would only group: `([a],[b])/2` and `sqrt([a],[b])`.
 

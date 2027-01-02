@@ -40,6 +40,7 @@ mod quotes;
 mod radicals;
 mod shapes;
 mod spaces;
+mod table;
 mod words;
 
 use quotes::{Quotes, closes_quotation};
@@ -61,6 +62,7 @@ use crate::{
 	letters,
 	map::Part,
 	sink::Sink,
+	spatial::{self, Area, Cells, Found, Spaces},
 	symbols::{self as sym, FUNCTION_NAMES, OperatorClass, is_primes, operator_class},
 	text::Span,
 	tree::{Node, NodeId, NodeKind, Slot},
@@ -69,51 +71,30 @@ use crate::{
 
 pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 	let (cells, mixed) = braille::cells(input, options.nemeth.input);
-	let mut ends = vec![None; cells.len() + 1];
-	for (i, (cell, _)) in cells.iter().enumerate().rev() {
-		ends[i] = cell.filter(|&cell| cell == nem::RADICAL || cell == nem::TERMINATION).or(ends[i + 1]);
-	}
-	let announcing = (0..cells.len()).map(|_| std::cell::Cell::new(None)).collect();
-	let mut sink = Sink::new(input, Notation::Nemeth, &options.limits);
-	if let Some(span) = mixed {
-		let message =
-			"Unicode braille and ASCII braille are mixed here; each character was read as the braille it stands for";
-		sink.diag_full(Diagnostic::new(DiagnosticCode::MixedBraille, span, message).with_alternatives(&["print"]));
-	}
-	let root = Frame::new(FrameKind::Root, sink.fresh(), 0, 0);
-	let mut parser = Parser {
-		text: input,
-		cells,
-		sink,
-		run: std::cell::Cell::new(None),
-		announcing,
-		stack: vec![root],
-		context: Context::Start,
-		owed: Vec::new(),
-		finishing: false,
-		stated: None,
-		gap: None,
-		letters_until: 0,
-		mark_after_word: None,
-		quotes: Quotes::default(),
-		seen_abbreviation: false,
-		seen_ratio: false,
-		ends,
-		announced: Vec::new(),
-		before_marker: Context::Start,
-		typeform_end: None,
+	let found = spatial::find(input, &cells, &|i, open| nem::enlarged_at(|j| cells.get(j).and_then(|c| c.0), i, open));
+	let mut parsed = match found {
+		Some(found) => found.restore(parse_line(&found.text, found.cells.clone(), Some(&found), options), input),
+		None => parse_line(input, cells, None, options),
 	};
-	let mut i = 0;
-	while i < parser.cells.len() {
-		parser.settle_function_name();
-		let frame = parser.top();
-		let after_letter = std::mem::take(&mut frame.after_letter);
-		let after_numeric_subscript = std::mem::take(&mut frame.after_numeric_subscript);
-		let next = parser.step(i, after_letter, after_numeric_subscript);
-		debug_assert!(next > i, "the parser must always move forward");
-		i = next.max(i + 1);
+	if let Some(span) = mixed {
+		braille::report_mixed(&mut parsed, span);
 	}
-	parser.finish()
+	parsed
+}
+
+/// Reads `text`, whose cells are `cells`, and in which the tables of `found` are each in one piece.
+fn parse_line(text: &str, cells: Cells, found: Option<&Found>, options: &Options) -> Parsed {
+	let mut sink = Sink::new(text, Notation::Nemeth, &options.limits);
+	let id = sink.fresh();
+	let mut parser = Parser::new(text, cells, sink, id, Span::new(0, text.len()), 0);
+	parser.run(found.map_or(&[], |found| &found.areas));
+	for stray in found.into_iter().flat_map(|found| &found.strays) {
+		let message = "what stands beside a table goes on the first of its lines (Nemeth Rule 19.6)";
+		parser.sink.diag(DiagnosticCode::UnexpectedToken, parser.span(stray.start, stray.end), message);
+	}
+	let (mut root, mut sink) = parser.finish();
+	join(&mut root, &mut sink, 1);
+	sink.finish(root)
 }
 
 /// What came just before the cell being read.
@@ -535,6 +516,10 @@ struct Frame {
 	after_operand: bool,
 	/// The dots 5 among `items`.
 	markers: Vec<modifiers::Marker>,
+	/// For a group with nothing around it: the spaces in it that have no use but to keep the entries of a matrix apart, as a table's entries are.
+	gaps: Vec<spatial::Gap>,
+	/// How many diagnostics there were when it was opened.
+	reported: usize,
 }
 
 impl Frame {
@@ -553,6 +538,8 @@ impl Frame {
 			bar_segment: 0,
 			after_operand: false,
 			markers: Vec::new(),
+			gaps: Vec::new(),
+			reported: 0,
 		}
 	}
 
@@ -596,7 +583,16 @@ struct Owed {
 
 struct Parser<'a> {
 	text: &'a str,
-	cells: Vec<(Option<Cell>, Span)>,
+	/// The cells being read, which for an entry of a table are those of the entry.
+	cells: Cells,
+	/// Where in `text` they are.
+	all: Span,
+	/// How many constructs what is being read is in, besides those on the stack.
+	outer: usize,
+	/// What the spaces read so far are, for a row that is read to see where its columns are.
+	spaces: Option<Spaces>,
+	/// What is being read is a line of a definition by cases, or an equation of a system (Rule 25.10).
+	statement: bool,
 	sink: Sink<'a>,
 	/// The last run of one cell that [`Parser::run_end`] found: the cell, and where the run begins and ends.
 	run: std::cell::Cell<Option<(Cell, usize, usize)>>,
@@ -634,6 +630,59 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+	/// For `cells`, which are at `all` in `text`, and which become the row `id`. They are `outer` constructs deep.
+	fn new(text: &'a str, cells: Cells, sink: Sink<'a>, id: NodeId, all: Span, outer: usize) -> Parser<'a> {
+		let mut ends = vec![None; cells.len() + 1];
+		for (i, (cell, _)) in cells.iter().enumerate().rev() {
+			ends[i] = cell.filter(|&cell| cell == nem::RADICAL || cell == nem::TERMINATION).or(ends[i + 1]);
+		}
+		Parser {
+			text,
+			announcing: cells.iter().map(|_| std::cell::Cell::new(None)).collect(),
+			cells,
+			all,
+			outer,
+			spaces: None,
+			statement: false,
+			sink,
+			run: std::cell::Cell::new(None),
+			stack: vec![Frame::new(FrameKind::Root, id, all.start, all.start)],
+			context: Context::Start,
+			owed: Vec::new(),
+			finishing: false,
+			stated: None,
+			gap: None,
+			letters_until: 0,
+			mark_after_word: None,
+			quotes: Quotes::default(),
+			seen_abbreviation: false,
+			seen_ratio: false,
+			ends,
+			announced: Vec::new(),
+			before_marker: Context::Start,
+			typeform_end: None,
+		}
+	}
+
+	/// Reads all the cells. `areas` are the tables in them.
+	fn run(&mut self, areas: &[Area]) {
+		let mut areas = areas.iter().peekable();
+		let mut i = 0;
+		while i < self.cells.len() {
+			self.settle_function_name();
+			let frame = self.top();
+			let after_letter = std::mem::take(&mut frame.after_letter);
+			let after_numeric_subscript = std::mem::take(&mut frame.after_numeric_subscript);
+			while areas.next_if(|area| area.start < i).is_some() {}
+			let next = match areas.next_if(|area| area.start == i) {
+				Some(area) => self.table(area),
+				None => self.step(i, after_letter, after_numeric_subscript),
+			};
+			debug_assert!(next > i, "the parser must always move forward");
+			i = next.max(i + 1);
+		}
+	}
+
 	fn cell(&self, i: usize) -> Option<Cell> {
 		self.cells.get(i).and_then(|c| c.0)
 	}
@@ -661,7 +710,7 @@ impl<'a> Parser<'a> {
 	}
 
 	fn offset(&self, i: usize) -> usize {
-		self.cells.get(i).map_or(self.text.len(), |c| c.1.start)
+		self.cells.get(i).map_or(self.all.end, |c| c.1.start)
 	}
 
 	/// The bytes of cells `i..j`.
@@ -693,7 +742,12 @@ impl<'a> Parser<'a> {
 	}
 
 	fn can_push(&self) -> bool {
-		self.stack.len() <= self.sink.max_depth()
+		self.depth() < self.sink.max_depth()
+	}
+
+	/// How many constructs the row being collected is in.
+	fn depth(&self) -> usize {
+		self.outer + self.stack.len() - 1
 	}
 
 	/// The longest sign of `table` spelled by the cells at `i`.
@@ -729,6 +783,11 @@ impl<'a> Parser<'a> {
 		let Some(cell) = self.cell(i) else { return self.invalid(i) };
 		if cell == Cell::BLANK {
 			return self.space(i);
+		}
+		if self.outer > 0
+			&& let Some(next) = self.table_in_table(i)
+		{
+			return next;
 		}
 		if let Some(next) = self.modifier_sign(i) {
 			return next;
@@ -1392,7 +1451,8 @@ impl<'a> Parser<'a> {
 		}
 	}
 
-	fn finish(mut self) -> Parsed {
+	/// The row that the cells are.
+	fn finish(mut self) -> (Node, Sink<'a>) {
 		self.settle_quotes();
 		for owed in std::mem::take(&mut self.owed).into_iter().rev() {
 			self.function_name_without_space(owed);
@@ -1410,20 +1470,16 @@ impl<'a> Parser<'a> {
 				self.sink.diag(DiagnosticCode::MisplacedIndicator, span, message);
 			}
 		}
-		let end = self.text.len();
+		let end = self.all.end;
 		self.finishing = true;
 		while self.stack.len() > 1 {
 			self.pop_open(end);
 		}
-		let mut root = match self.stack.pop() {
-			Some(frame) => {
-				let id = frame.id;
-				self.sink.node_with(id, NodeKind::Row(frame.items), Span::new(0, end))
-			}
-			None => self.sink.node(NodeKind::Row(Vec::new()), Span::new(0, end)),
+		let row = match self.stack.pop() {
+			Some(frame) => self.sink.node_with(frame.id, NodeKind::Row(frame.items), self.all),
+			None => self.sink.node(NodeKind::Row(Vec::new()), self.all),
 		};
-		join(&mut root, &mut self.sink, 1);
-		self.sink.finish(root)
+		(row, self.sink)
 	}
 
 	// ----- cells with several uses -----

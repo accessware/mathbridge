@@ -15,46 +15,87 @@ struct Need {
 	after_digit: bool,
 }
 
-pub(super) fn emit(mut tokens: Vec<Token>, root: NodeId, options: &Options, writer: &mut Writer) {
+/// What ends a grade 1 passage.
+pub(super) const PASSAGE_END: ([Cell; 2], &str) = ([ueb::GRADE1, ueb::TERMINATOR], "grade 1 terminator");
+
+/// Tokens with what has been found out about them.
+pub(super) struct Counted {
+	tokens: Vec<Token>,
+	needs: Vec<Need>,
+	capitals: Vec<usize>,
+	sequences: Vec<Sequence>,
+}
+
+/// A symbols-sequence: what stands between two spaces. The spaces in a table end one too, and what comes after a table begins another.
+struct Sequence {
+	/// How many symbols in it need grade 1 mode.
+	grade1: usize,
+	/// It has contracted words, and a symbol indicator is enough for each sign in it that needs one.
+	contracted: bool,
+}
+
+/// Finds out which of `tokens`, which are all that is on a line, or an entry of a table, need grade 1 mode.
+pub(super) fn count(mut tokens: Vec<Token>, options: &Options) -> Counted {
 	tidy(&mut tokens);
 	spell_out(&mut tokens, options.ueb.grade1);
 	lengthen_quotes(&mut tokens);
 	terminate_shapes(&mut tokens);
 	let needs = needs(&tokens);
 	let capitals = capitals(&tokens);
-	let (sequences, contracted): (Vec<&[Need]>, Vec<bool>) = {
-		let mut sequences = Vec::new();
-		let mut start = 0;
-		for end in (0..=tokens.len()).filter(|&i| i == tokens.len() || tokens[i].kind == Kind::Space) {
-			let contracted = tokens[start..end].iter().any(|t| matches!(t.kind, Kind::Contracted(_)));
-			sequences.push((&needs[start..end], contracted));
-			start = (end + 1).min(needs.len());
-		}
-		sequences.into_iter().unzip()
-	};
-	let count = |sequence: &[Need]| sequence.iter().map(|n| n.grade1).sum::<usize>();
-	// GTM 1.7.3 (b).
-	let passage = !options.ueb.grade1 && sequences.iter().filter(|s| count(s) > 0).count() >= 3;
+	let mut sequences = Vec::new();
+	let mut start = 0;
+	let ends = |token: &Token| matches!(token.kind, Kind::Space | Kind::Table(_));
+	for end in (0..=tokens.len()).filter(|&i| tokens.get(i).is_none_or(ends)) {
+		let words = tokens[start..end].iter().any(|t| matches!(t.kind, Kind::Contracted(_)));
+		let needs = &needs[start..end];
+		sequences.push(Sequence {
+			grade1: needs.iter().map(|n| n.grade1).sum(),
+			// GTM 1.7.5 (a) keeps the contracted words of a symbols-sequence and puts a symbol indicator before each sign that needs one, where a word indicator would have them spelled out.
+			contracted: words && needs.iter().all(|n| n.grade1 <= 1),
+		});
+		start = (end + 1).min(tokens.len());
+	}
+	Counted { tokens, needs, capitals, sequences }
+}
+
+/// GTM 1.7.3 (b): whether all that is in `parts` is to be in a grade 1 passage.
+pub(super) fn takes_passage<'a>(parts: impl Iterator<Item = &'a Counted>, options: &Options) -> bool {
+	let wanting = parts.flat_map(|part| &part.sequences).filter(|sequence| sequence.grade1 > 0);
+	!options.ueb.grade1 && wanting.take(3).count() == 3
+}
+
+/// Writes what is in `part`, which is in a grade 1 passage if `passage` is true. The indicators that begin and end the passage are written if `begins` and `ends` are true. What is written for no one thing in it belongs to `root`. Returns where in the text each table goes, by its number.
+pub(super) fn emit(
+	part: &Counted,
+	passage: bool,
+	[begins, ends]: [bool; 2],
+	root: NodeId,
+	options: &Options,
+	writer: &mut Writer,
+) -> Vec<(usize, usize)> {
+	let Counted { tokens, needs, capitals, sequences } = part;
 	let encoding = options.ueb.output;
 	let write = |writer: &mut Writer, cells: &[Cell], node: NodeId, part: Part, label: &'static str| {
 		let text: String = cells.iter().map(|&cell| encoding.encode(cell)).collect();
 		writer.push(&text, node, part, label);
 	};
+	let mut places = Vec::new();
 	// RUEB 7.6.9: the opening quotation mark goes before a grade 1 indicator, and would be read as a question mark after it.
-	let mut begins_passage = passage;
+	let mut begins_passage = passage && begins;
 	let mut sequence = 0;
 	let mut begins = true;
 	// Grade 1 mode is in effect for the rest of the symbols-sequence.
 	let mut word = false;
 	// Its indicator has still to be written.
 	let mut begins_word = false;
+	// The closing sign of a table comes first, and its rows have theirs under each other, with no indicator before one.
+	let mut after_table = false;
 	// After the last token that writes anything, an empty item needs no braille.
 	let last_written = tokens.iter().rposition(|t| !t.cells.is_empty());
 	for (i, token) in tokens.iter().enumerate() {
 		if begins {
-			// GTM 1.7.5 (a) keeps the contracted words of a symbols-sequence and puts a symbol indicator before each sign that needs one, where a word indicator would have them spelled out.
-			let symbols = contracted[sequence] && sequences[sequence].iter().all(|n| n.grade1 <= 1);
-			word = !passage && !options.ueb.grade1 && count(sequences[sequence]) > 1 && !symbols;
+			let Sequence { grade1, contracted } = sequences[sequence];
+			word = !passage && !options.ueb.grade1 && grade1 > 1 && !contracted;
 			begins_word = word;
 			begins = false;
 		}
@@ -62,7 +103,8 @@ pub(super) fn emit(mut tokens: Vec<Token>, root: NodeId, options: &Options, writ
 			if std::mem::take(&mut begins_passage) {
 				write(writer, &[ueb::GRADE1; 3], root, Part::Extra, "grade 1 passage indicator");
 			}
-			if std::mem::take(&mut begins_word) {
+			if begins_word && (!after_table || needs[i].grade1 > 0) {
+				begins_word = false;
 				write(writer, &[ueb::GRADE1; 2], root, Part::Extra, "grade 1 word indicator");
 			}
 		}
@@ -82,7 +124,13 @@ pub(super) fn emit(mut tokens: Vec<Token>, root: NodeId, options: &Options, writ
 		}
 		let mut cells = token.cells.clone();
 		match token.kind {
+			Kind::Table(index) => {
+				places.push((index, writer.text.len()));
+				(begins, after_table) = (true, true);
+				sequence += 1;
+			}
 			Kind::Space => {
+				after_table = false;
 				begins = true;
 				sequence += 1;
 			}
@@ -99,9 +147,10 @@ pub(super) fn emit(mut tokens: Vec<Token>, root: NodeId, options: &Options, writ
 		}
 		write(writer, &cells, token.node, token.part, token.label);
 	}
-	if passage {
-		write(writer, &[ueb::GRADE1, ueb::TERMINATOR], root, Part::Extra, "grade 1 terminator");
+	if passage && ends {
+		write(writer, &PASSAGE_END.0, root, Part::Extra, PASSAGE_END.1);
 	}
+	places
 }
 
 /// Spells out the contracted words that may not be contracted where they are: all of them in grade 1 mode, and elsewhere those whose contraction is used only where the word stands alone (RUEB 2.6) or a space comes after it, where that is not so. Those that have another form for there are written in it instead.
@@ -350,6 +399,8 @@ fn needs(tokens: &[Token]) -> Vec<Need> {
 	// A letter here is part of a run already looked at.
 	let mut in_run = 0;
 	for (i, token) in tokens.iter().enumerate() {
+		// The rows of a table come between, with spaces in them.
+		numeric &= !matches!(token.kind, Kind::Table(_));
 		let before = previous.map(|j| tokens[j].kind);
 		let first_cell = match token.kind {
 			Kind::Letter { greek: false, capital: false } | Kind::Function(_) => token.cells.first(),

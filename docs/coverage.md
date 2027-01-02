@@ -28,7 +28,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | Large operators | `∑ ∏ ⋂ ⋃ ⋀ ⋁` and `∫ ∬ ∭`, with limits over and under them or at the side. |
 | Primes | `′`, `″`, and `‴`. As in TeX, primes are the first items of a superscript: `x′²` is `x` with the superscript `′2`. |
 | Nesting | Any of the above inside any other, to a depth of 64. |
-| Tables | Matrices, determinants, cases, and aligned equations: rows of cells, in print only. Each column is set at the left, in the middle, or at the right, and can have a line after it. The rows need not be equally long. Brackets, bars, or a brace around one are a group with the table in it. Neither braille code has them here yet: a table is left out of braille, with the delimiters around it, and reported. |
+| Tables | Matrices, determinants, cases, and aligned equations: rows of cells. Each column is set at the left, in the middle, or at the right, and can have a line after it. The rows need not be equally long. Brackets, bars, or a brace around one are a group with the table in it. Braille has those with delimiters around them, on a line for each row; see [Nemeth](#nemeth) and [UEB](#ueb) for what is left out. |
 | Unfinished forms | Each of the above with a part missing or not yet closed. |
 
 ## LaTeX
@@ -290,7 +290,7 @@ Always well formed. The root is `<math>` with the MathML namespace (an option tu
 
 The authority is *The Nemeth Braille Code for Mathematics and Science Notation 2022* (Braille Authority of North America), with the errata approved in October 2025. Rule and example numbers below are that book's. The braille is read and written without the opening and closing Nemeth Code indicators that surround Nemeth inside UEB text; switching between codes is outside this library.
 
-Braille may be given as Unicode braille patterns or as ASCII braille, and is written as either. Unless the encoding is given, each character is read as what it is, so a Unicode blank in a BRF file spoils nothing; input that mixes the two encodings is reported, since print may have been meant. A line break where no space belongs is read as a run-over line and passed over.
+Braille may be given as Unicode braille patterns or as ASCII braille, and is written as either. Unless the encoding is given, each character is read as what it is, so a Unicode blank in a BRF file spoils nothing; input that mixes the two encodings is reported, since print may have been meant. A line break where no space belongs is read as a run-over line and passed over, except between the rows of a matrix.
 
 ### Rules implemented, and the examples that test them
 
@@ -405,6 +405,21 @@ Notes:
 - `≥`, `⊃`, `⊆`, `⊇`, the negations of the set signs, `∗`, `≈`, `≅`, `≃`, `≪`, `≫`, and the negated signs other than `≠`, `∉`, and `∦`. The cells are from the symbol list of Rule 21 and, for the negations, Rule 21.1. No example in the tests has them, so they are checked only in round trips and in `tests/regressions.rs`. So are the signs compounded vertically, `≦ ≧ ≲ ≳ ⫅ ⫆`, and the modified ones other than `≟`, put together by Rules 21.8 and 21.9.
 - Rule 24.1.e was deleted by the errata, together with Examples 24-9 and 24-10. The dot 5 between plus and minus signs is Rule 20.6.
 
+### Matrices and cases, not called supported yet
+
+These follow the rules named, and are tested with examples of the project's own (`tests/tables.rs`) and in round trips. The book's examples were compared by hand, and are not in the tests until it is settled whether they may be quoted there. Until then, treat this as a draft.
+
+| Rule | What the library does |
+|---|---|
+| 19.6, 25.8 | Each row is on a line of its own, and each line has the enlarged grouping signs, one under another. What is before and after the matrix is on the first line. |
+| 25.8.1 | Columns are at the left, with one blank column between them. A numeral at the beginning of an entry has the numeric indicator. |
+| 25.8.2 | The line in an augmented matrix is a vertical bar with a blank on each side. |
+| 25.8.3 | An empty entry is a short dash. A row of dots across all the columns is read as an ellipsis in the first column, and reported. |
+| 25.10, 19.6 | Cases and systems of equations: each line runs on with single spaces, and is read as one entry. The conditions are not lined up. A numeral straight after the brace has no numeric indicator. |
+| 19.6, 26-64 | A matrix with one row takes one line, and has ordinary grouping signs, if spaces alone keep its entries apart. Otherwise it has enlarged ones. |
+
+Left out and reported: a table with nothing around it, such as aligned equations; one in a fraction, a radical, a superscript, or another table; and one in delimiters that have no enlarged sign. `NemethOptions::tables` leaves out all of them, so that the braille is one line.
+
 ### Read and reported, on purpose
 
 These are in the book and outside the subset. The library recognises them well enough not to misread them as something else, keeps the cells, and reports them. Each has code-book examples in `tests/nemeth_spec.rs`.
@@ -490,9 +505,24 @@ Each example is written exactly as the document has it, and read back exactly, u
 | RUEB 8.4, GTM 16.2 | Capitals: an indicator for one letter, and a word indicator for several side by side unless a script or a lower-case letter follows. | Through others |
 | BANA | Its examples within the subset. | 12 |
 
+### Matrices and cases, not called supported yet
+
+These follow GTM 15, and are tested with examples of the project's own (`tests/tables.rs`) and in round trips. As for Nemeth, the document's examples were compared by hand, and this is a draft until they can be in the tests.
+
+| Rule | What the library does |
+|---|---|
+| GTM 15.1 | Enlarged grouping signs on every line, one under another. A matrix with one row takes one line, and has ordinary ones, if spaces alone keep its entries apart. |
+| GTM 15.2 | Columns are at the left, except that minus signs stand out, with one blank column between. What is before and after the matrix is on the first line. |
+| GTM 15.3 | Closing bars of ordinary size are read too; enlarged ones are written. |
+| GTM 15.3, 15.4, 15.7 | A grade 1 passage ends after the last of what is in it: on the first line if something comes after the matrix there, and otherwise on the last. |
+| GTM 15.4 | An empty entry is blank cells. |
+| GTM 15.7 | Cases and systems of equations: each line runs on with single spaces, and is read as one entry. Blank cells that line up the signs are read, and not written. |
+
+Left out and reported: what is left out of Nemeth, and the line in an augmented matrix, for which the GTM has no rule; the rest of that matrix is written. `UebOptions::tables` leaves out all of them.
+
 ### Read and reported, on purpose
 
-Eighteen examples of notation outside the subset must be kept and reported, and not taken for something else: other arrows, a radical sign on its own, shapes with something inside them or made up by the transcriber, enlarged brackets, a numeral with spaces, and a function name with a capital.
+Fifteen examples of notation outside the subset must be kept and reported, and not taken for something else: other arrows, a radical sign on its own, shapes with something inside them or made up by the transcriber, a numeral with spaces, and a function name with a capital.
 
 ### Input that breaks the rules
 
@@ -508,13 +538,13 @@ Braille that lacks a grade 1 indicator it needs is read as mathematics, and repo
 | `tests/omml_spec.rs` | Examples from ECMA-376, section 22.1, and its defaults, are read as they say; what is outside the subset is kept and reported; and the XML written for each structure is the intended one. |
 | `tests/golden.rs` | Fifty-five expressions translate exactly in every direction between the first five notations, and through Office Math and back; sixty-three unfinished or faulty inputs give the expected output and the expected classes of diagnostic. The braille in this file was written by the library, not taken from the books. |
 | `tests/mapping.rs` | Which text corresponds to which, and where a cursor goes, for chosen cases in every direction. |
-| `tests/tables.rs` | Matrices, cases, and aligned equations in the five print notations: how each is read and written, through each of the others, unfinished, and left out of braille. |
+| `tests/tables.rs` | Matrices, cases, and aligned equations: how each print notation reads and writes them, through each of the others, and unfinished; and how the braille codes lay them out, what they read that is laid out otherwise, and what is left out. |
 | `tests/scaling.rs` | Work grows with the input and no faster: each case, timed at a size large enough to measure and at four times that, must take less than six times as long. The cases are inputs that were once quadratic (primes, runs of `$`, invisible operators, words spelled out in grade 1, runs of upright letters, of full stops, and of modifiers), ordinary input in each notation, and editing linked texts. |
 | `tests/robustness.rs` | For every prefix, every suffix, every single deletion, and every single insertion of representative expressions in each notation: no panic, nothing lost, well-formed trees, valid segments and maps. Deep nesting and long input are bounded. |
 | `tests/properties.rs` | The same invariants for generated text; generated expressions survive being written and read back in each notation, and through each other notation. UEB is written without ambiguity, and unfinished LaTeX, UEB, and AsciiMath stay unfinished. The checks that writers make of their own output find nothing in the generated expressions in LaTeX, AsciiMath, MathML, and Office Math. In Nemeth they find something in at most 445 of 10,000, and in UnicodeMath in at most 426 of 3,000; those numbers may only go down. What the MathML and Office Math writers make of any input, and of generated trees, is taken by a conforming XML parser (`roxmltree`). Braille and print linked as in the web page, and edited in turn anywhere, stay whole: the text that was not edited is left alone or says what the edited one does, and a cursor anywhere is carried across. |
 | `fuzz/` | The same invariants, round trips, and edits to linked texts, for input that `cargo fuzz` varies by what code it reaches. It is run by hand; continuous integration checks only the inputs that it starts from. |
 | `tests/homework.rs` with `tests/support/homework.rs` | 160 expressions of the kind homework has, from arithmetic to calculus, statistics, and science, typed as people type them in LaTeX, are read without a problem, written in every notation without a problem, and read back from each as the same tree. A few that do not are listed with why, and the test checks that they still do not. Edits to either side of them, linked, may write the other side anew only as often as they did when that was counted. The braille is not checked against anything. |
-| `tools/openstax-check` | Every formula of an OpenStax book, which you fetch (see the tool), is read from its MathML, written in every notation, and read back, and what goes wrong is grouped. Of the 22,226 different formulas in the College Algebra, Algebra and Trigonometry, and Precalculus books, 20,376 are read without a diagnostic, and 14,491 go through every notation and back without one; of the 29,017 in the three Calculus volumes, 27,978 and 18,630. Most of the rest have tables, which braille leaves out, words in text, and notes of ambiguity that the braille codes have. It is run by hand; the books are not in this repository. |
+| `tools/openstax-check` | Every formula of an OpenStax book, which you fetch (see the tool), is read from its MathML, written in every notation, and read back, and what goes wrong is grouped. Of the 22,226 different formulas in the College Algebra, Algebra and Trigonometry, and Precalculus books, 20,376 are read without a diagnostic, and 14,710 go through every notation and back without one; of the 29,017 in the three Calculus volumes, 27,978 and 18,653. Most of the rest have aligned equations with nothing around them, which braille leaves out, words in text, and notes of ambiguity that the braille codes have. It is run by hand; the books are not in this repository. |
 | `tests/regressions.rs` | Each fault those tests found, as a fixed case. |
 | Unit tests in `src/` | The pieces: offsets, the tree, the source map, the XML tokenizer, and each parser and renderer. |
 | `tools/omml-check` | The validator of Microsoft's Open XML SDK accepts the Office Math written for 36 sample formulas and 4,000 generated ones. It checks the structure against the schema, not what Word shows. |

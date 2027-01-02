@@ -10,7 +10,7 @@ use std::{
 	process::ExitCode,
 };
 
-use mathbridge::{Notation, Options, Unclosed, braille::BrailleEncoding, parse, translate};
+use mathbridge::{Notation, Options, Tables, Unclosed, braille::BrailleEncoding, parse, translate};
 
 const USAGE: &str = "\
 mathbridge: experimental translation between mathematical notations
@@ -40,6 +40,8 @@ Options:
   --ascii               write braille as ASCII braille, not Unicode braille
   --grade1              take UEB to be in grade 1 mode throughout, so that it
                         needs no grade 1 indicators
+  --no-tables           keep braille on one line: leave out matrices and
+                        definitions by cases, which take several, and say so
   --unclosed MODE       how LaTeX, AsciiMath, UnicodeMath, and braille write
                         a fraction or radical that was not closed: as-typed
                         leaves it open, close writes the closing. Braille
@@ -106,6 +108,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
 				parsed.options.ueb.output = BrailleEncoding::Ascii;
 			}
 			"--grade1" => parsed.options.ueb.grade1 = true,
+			"--no-tables" => {
+				parsed.options.nemeth.tables = Tables::LeaveOut;
+				parsed.options.ueb.tables = Tables::LeaveOut;
+			}
 			"--strict" => parsed.strict = true,
 			"--no-xmlns" => {
 				parsed.options.mathml.xmlns = false;
@@ -190,7 +196,8 @@ fn run(args: &Args, out: &mut impl Write) -> Result<bool, Stop> {
 				let prefix = &text[..end];
 				let t = translate(prefix, from, to, &args.options);
 				let shown = if t.text().is_empty() { "(nothing)" } else { t.text() };
-				writeln!(out, "{prefix}  =>  {shown}  ({})", report::status(t.diagnostics()))?;
+				let shown = report::after_label(shown);
+				writeln!(out, "{prefix}  => {shown}  ({})", report::status(t.diagnostics()))?;
 			}
 		}
 		"edit" => {
@@ -245,6 +252,9 @@ mod tests {
 		let a = args("translate -f ueb -t latex --ascii --grade1 x").expect("valid");
 		assert_eq!((a.from, a.options.ueb.output), (Some(Notation::Ueb), BrailleEncoding::Ascii));
 		assert!(a.options.ueb.grade1);
+		assert_eq!(a.options.ueb.tables, Tables::Lines);
+		let a = args("translate -f latex -t ueb --no-tables x").expect("valid");
+		assert_eq!((a.options.nemeth.tables, a.options.ueb.tables), (Tables::LeaveOut, Tables::LeaveOut));
 		assert!(!a.strict);
 		assert!(args("translate -f latex -t nemeth --strict x").expect("valid").strict);
 

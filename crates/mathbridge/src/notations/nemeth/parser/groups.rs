@@ -14,7 +14,9 @@ impl<'a> Parser<'a> {
 		let span = self.span(i, j);
 		let id = self.sink.fresh();
 		self.sink.seg(span, id, Part::Open, sign.name);
-		self.stack.push(Frame::new(FrameKind::Group { open: sign }, id, span.start, span.end));
+		let mut frame = Frame::new(FrameKind::Group { open: sign }, id, span.start, span.end);
+		frame.reported = self.sink.reported();
+		self.stack.push(frame);
 		self.context = Context::Open;
 		j
 	}
@@ -28,9 +30,12 @@ impl<'a> Parser<'a> {
 		match self.stack.iter().rposition(partner) {
 			Some(index) => {
 				self.unwind_to(index, span);
-				if let Some(frame) = self.stack.pop() {
+				if let Some(mut frame) = self.stack.pop() {
 					self.sink.seg(span, frame.id, Part::Close, sign.name);
 					self.check_item_numerals(&frame);
+					if !frame.gaps.is_empty() {
+						self.one_row(&mut frame, span.start);
+					}
 					let node = self.build(frame, span.start, span.end, Some(sign), true);
 					self.push_item(node);
 				}

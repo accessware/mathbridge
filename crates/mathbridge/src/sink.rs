@@ -57,6 +57,23 @@ impl<'a> Sink<'a> {
 		}
 	}
 
+	/// One for the same source with nothing in it, for a reading that is not kept, or to stand in for one that is used elsewhere for a while.
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn blank(&self) -> Sink<'a> {
+		Sink {
+			source: self.source,
+			notation: self.notation,
+			max_depth: self.max_depth,
+			max_height: self.max_height,
+			ids: NodeIds::new(),
+			spans: Vec::new(),
+			heights: Vec::new(),
+			segments: Vec::new(),
+			diagnostics: Vec::new(),
+			dropped: HashMap::new(),
+		}
+	}
+
 	/// How deeply the parser may nest constructs.
 	pub(crate) fn max_depth(&self) -> usize {
 		self.max_depth
@@ -382,6 +399,20 @@ impl<'a> Sink<'a> {
 		}
 	}
 
+	/// How many diagnostics there are, for [`Sink::withdraw`].
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn reported(&self) -> usize {
+		self.diagnostics.len()
+	}
+
+	/// Takes back those diagnostics from `from` on that `wrong` is true of, now that it is known what they are about.
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn withdraw(&mut self, from: usize, wrong: impl Fn(&Diagnostic) -> bool) {
+		let mut later = self.diagnostics.split_off(from.min(self.diagnostics.len()));
+		later.retain(|diagnostic| !wrong(diagnostic));
+		self.diagnostics.append(&mut later);
+	}
+
 	pub(crate) fn diag(&mut self, code: DiagnosticCode, span: Span, message: impl Into<String>) {
 		diag::push_capped(&mut self.diagnostics, Diagnostic::new(code, span, message));
 	}
@@ -646,6 +677,32 @@ impl Writer {
 		let start = self.text.len();
 		self.text.push_str(text);
 		self.segments.push(Segment { span: Span::new(start, self.text.len()), node, part, label });
+	}
+
+	/// What was written, in its parts.
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn into_parts(self) -> (String, Vec<Segment>, Vec<Diagnostic>) {
+		(self.text, self.segments, self.diagnostics)
+	}
+
+	/// How many characters have been written.
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn width(&self) -> usize {
+		self.text.chars().count()
+	}
+
+	/// Appends what was written elsewhere, and gives back what was reported there.
+	#[cfg(any(feature = "nemeth", feature = "ueb"))]
+	pub(crate) fn append(&mut self, other: Writer) -> Vec<Diagnostic> {
+		let by = self.text.len();
+		self.text.push_str(&other.text);
+		self.segments.extend(
+			other
+				.segments
+				.into_iter()
+				.map(|segment| Segment { span: Span::new(segment.span.start + by, segment.span.end + by), ..segment }),
+		);
+		other.diagnostics
 	}
 
 	/// Appends `text` one character at a time, as the characters of a number.

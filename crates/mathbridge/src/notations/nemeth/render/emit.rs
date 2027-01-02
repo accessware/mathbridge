@@ -140,23 +140,45 @@ impl Emitter<'_> {
 	}
 }
 
-/// Writes the tokens. `whole` is false if something in the tree was left out of them.
-pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding, whole: bool) -> Writer {
+/// What [`emit`] wrote.
+pub(super) struct Emitted {
+	pub(super) writer: Writer,
+	/// Where in the text each table goes, by its number.
+	pub(super) places: Vec<(usize, usize)>,
+	/// It ends in a superscript or a subscript, so that something straight after it would be read as part of that.
+	pub(super) raised: bool,
+}
+
+/// Writes the tokens. With `enclosed`, they come straight after an opening sign that is not among them. `whole` is false if something in the tree was left out of them, or if they are an entry of a table, where a single letter takes no English-letter indicator (Rule 6.4.4).
+pub(super) fn emit(
+	tokens: &[Token],
+	levels: &Levels,
+	encoding: BrailleEncoding,
+	whole: bool,
+	enclosed: bool,
+) -> Emitted {
 	let minus = cells(sign_for(OPERATION_SIGNS, sym::MINUS).map_or("", |s| s.braille));
 	let mut e = Emitter {
 		w: Writer::new(),
 		encoding,
 		levels,
 		level: BASELINE,
-		last: Last::Start,
-		adjacent: None,
+		last: if enclosed { Last::Other } else { Last::Start },
+		adjacent: enclosed.then_some(Kind::OpenGroup),
 		after_point: false,
 		pending: None,
 		continues: false,
 	};
 
+	let mut places = Vec::new();
 	for (i, t) in tokens.iter().enumerate() {
 		match t.kind {
+			Kind::Table(index) => {
+				places.push((index, e.w.text.len()));
+				e.last = Last::Other;
+				e.adjacent = Some(t.kind);
+				continue;
+			}
 			Kind::Enter(slot) => {
 				let outer = e.pending.map(|(level, ..)| level);
 				e.flush_pending();
@@ -643,7 +665,7 @@ pub(super) fn emit(tokens: &[Token], levels: &Levels, encoding: BrailleEncoding,
 		}
 	}
 	e.flush_pending();
-	e.w
+	Emitted { raised: e.level != BASELINE, writer: e.w, places }
 }
 
 /// Whether the last sign in `tokens` ends in a hyphen.

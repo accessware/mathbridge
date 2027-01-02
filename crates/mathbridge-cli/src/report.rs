@@ -89,12 +89,17 @@ pub fn status<'a>(diagnostics: impl Iterator<Item = &'a Diagnostic>) -> String {
 	present.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ")
 }
 
-/// `label: text`, and for Unicode braille a second line with the same cells as ASCII braille.
+/// `text` after a label: on lines of its own if it has several, since the rows of a matrix in braille have to be under each other.
+pub fn after_label(text: &str) -> String {
+	if text.contains('\n') { format!("\n{text}") } else { format!(" {text}") }
+}
+
+/// `label: text`, and for Unicode braille the same cells as ASCII braille.
 pub fn text_lines(notation: Notation, text: &str) -> String {
-	let mut out = format!("{notation}: {text}\n");
+	let mut out = format!("{notation}:{}\n", after_label(text));
 	let braille = matches!(notation, Notation::Nemeth | Notation::Ueb);
 	if braille && !text.is_empty() && BrailleEncoding::detect(text) == BrailleEncoding::Unicode {
-		writeln!(out, "{notation} as ASCII braille: {}", unicode_to_ascii(text)).unwrap_or(());
+		writeln!(out, "{notation} as ASCII braille:{}", after_label(&unicode_to_ascii(text))).unwrap_or(());
 	}
 	out
 }

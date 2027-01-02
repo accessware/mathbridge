@@ -64,6 +64,8 @@ function say(message) {
 function show(side) {
 	const text = editor.text(side === "braille");
 	if (boxes[side].value !== text) boxes[side].value = text;
+	// The rows of a matrix line up only if none of them wraps.
+	if (side === "braille") boxes.braille.wrap = text.includes("\n") ? "off" : "soft";
 }
 
 /** Copies an element of MathML, and nothing that is not MathML. */
@@ -176,7 +178,7 @@ function update(change) {
 /** Takes over what is in a box that was typed into. */
 function take(side) {
 	const box = boxes[side];
-	// The expression is one line, and the braille is Unicode braille. Neither changes the length, so the cursor can stay.
+	// The print is one line, and the braille is Unicode braille, which can have several for a matrix. Neither changes the length, so the cursor can stay.
 	const text = side === "braille" ? toUnicode(box.value) : box.value.replace(/\n/g, " ");
 	if (text !== box.value) {
 		const { selectionStart, selectionEnd } = box;
@@ -222,6 +224,8 @@ function connect(side) {
 		const command = event.ctrlKey || event.metaKey;
 		const key = event.key.toLowerCase();
 		if (event.key === "Enter") {
+			// A matrix takes several lines of braille.
+			if (side === "braille" && !command) return;
 			event.preventDefault();
 			if (command) jump(side);
 		} else if (command && key === "z") {
@@ -260,7 +264,7 @@ function restoreFromLink() {
 	let change = "none";
 	if (values.has("braille")) {
 		edited = "braille";
-		change = editor.restore(code, print, toUnicode(values.get("braille")), values.get(print) ?? "");
+		change = editor.restore(code, print, toUnicode(values.get("braille").replace(/\r\n?/g, "\n")), values.get(print) ?? "");
 	} else {
 		editor.set_code(code);
 		editor.set_print(print);

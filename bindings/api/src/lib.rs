@@ -7,7 +7,7 @@
 use std::{fmt, ops::Range};
 
 use mathbridge::{
-	Affinity, Diagnostic, Edit, Linked, Options, Span, Unclosed, braille::BrailleEncoding, text::convert_offset,
+	Affinity, Diagnostic, Edit, Linked, Options, Span, Tables, Unclosed, braille::BrailleEncoding, text::convert_offset,
 };
 pub use mathbridge::{DiagnosticClass, Notation, text::OffsetUnit};
 
@@ -82,6 +82,8 @@ pub struct Settings {
 	pub ueb_grade1: bool,
 	/// Whether to leave the namespace declaration off the MathML and the Office Math that are written, for a document that declares it.
 	pub omit_namespaces: bool,
+	/// Whether to keep braille on one line by leaving out matrices and definitions by cases, which take several. What is left out is reported.
+	pub leave_out_tables: bool,
 }
 
 impl Settings {
@@ -92,6 +94,9 @@ impl Settings {
 		options.nemeth.output = encoding;
 		options.ueb.output = encoding;
 		options.ueb.grade1 = self.ueb_grade1;
+		let tables = if self.leave_out_tables { Tables::LeaveOut } else { Tables::Lines };
+		options.nemeth.tables = tables;
+		options.ueb.tables = tables;
 		options.mathml.xmlns = !self.omit_namespaces;
 		options.omml.xmlns = !self.omit_namespaces;
 		if let Some(close) = self.close_unfinished {
@@ -459,6 +464,14 @@ mod tests {
 		let closed = Settings { close_unfinished: Some(true), ..Settings::default() };
 		let t = translate("⠹⠂⠌⠆", Notation::Nemeth, Notation::Nemeth, &closed, OffsetUnit::Scalar);
 		assert_eq!(t.text(), "⠹⠂⠌⠆⠼");
+		let matrix = r"\begin{pmatrix}1\\2\end{pmatrix}";
+		for code in [Notation::Nemeth, Notation::Ueb] {
+			let t = translate(matrix, Notation::Latex, code, &Settings::default(), OffsetUnit::Scalar);
+			assert_eq!((t.text().lines().count(), t.problems().len()), (2, 0));
+			let one_line = Settings { leave_out_tables: true, ..Settings::default() };
+			let t = translate(matrix, Notation::Latex, code, &one_line, OffsetUnit::Scalar);
+			assert_eq!((t.text(), t.problems().len()), ("", 1));
+		}
 	}
 
 	#[test]

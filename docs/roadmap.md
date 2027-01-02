@@ -14,7 +14,7 @@ In rough order of how often the notation occurs:
 2. The rest of the omission signs: omitted signs and digits.
 3. The style of a fraction line: diagonal and bevelled fractions as something the tree keeps, not only reads.
 4. Words and expressions in a typeface. Letters and numerals are done.
-5. Spatial arrangements in braille: matrices, piecewise functions, systems of equations, aligned work. The tree has them, and every print notation reads and writes them. Braille needs a two-dimensional layout, which is a large step; they are most of what the OpenStax books have that braille leaves out (`<mtable>`, in about 4,400 formulas).
+5. Aligned work in braille: equations under each other with no brace or brackets around them. They are most of what the OpenStax books have that braille leaves out, in about 3,500 formulas. Matrices, determinants, and cases are read and written. To be called supported they need the code books' examples in the tests, and someone who reads braille mathematics to look at them. After that, matrices in fractions and in other matrices, and wide ones that have to be divided.
 
 Each addition should come with its code-book examples in the tests before it is called supported.
 

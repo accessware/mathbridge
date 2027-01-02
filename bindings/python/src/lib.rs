@@ -205,9 +205,11 @@ impl Translation {
 
 /// Translates text from one notation to another.
 ///
-/// The notations are named as in NOTATIONS. Braille that is read may be Unicode braille or Braille ASCII; ascii_braille=True writes Braille ASCII. close_unfinished says whether to write the closing signs of what the input left open (None leaves it to each notation). ueb_grade1=True says that grade 1 mode is in effect around the UEB already. omit_namespaces=True leaves the namespace declaration off MathML and Office Math.
+/// The notations are named as in NOTATIONS. Braille that is read may be Unicode braille or Braille ASCII; ascii_braille=True writes Braille ASCII. close_unfinished says whether to write the closing signs of what the input left open (None leaves it to each notation). ueb_grade1=True says that grade 1 mode is in effect around the UEB already. omit_namespaces=True leaves the namespace declaration off MathML and Office Math. leave_out_tables=True keeps braille on one line by leaving out matrices and definitions by cases, which take several, and reports them.
 #[pyfunction]
-#[pyo3(signature = (text, from_notation, to_notation, *, ascii_braille = false, close_unfinished = None, ueb_grade1 = false, omit_namespaces = false))]
+#[pyo3(signature = (text, from_notation, to_notation, *, ascii_braille = false, close_unfinished = None, ueb_grade1 = false, omit_namespaces = false, leave_out_tables = false))]
+// In Python the settings are keyword arguments.
+#[allow(clippy::too_many_arguments)]
 fn translate(
 	text: &str,
 	from_notation: &str,
@@ -216,8 +218,9 @@ fn translate(
 	close_unfinished: Option<bool>,
 	ueb_grade1: bool,
 	omit_namespaces: bool,
+	leave_out_tables: bool,
 ) -> PyResult<Translation> {
-	let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces };
+	let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces, leave_out_tables };
 	let inner = api::translate(text, notation(from_notation)?, notation(to_notation)?, &settings, UNIT);
 	Ok(Translation { inner })
 }
@@ -240,7 +243,7 @@ impl Editor {
 impl Editor {
 	/// Two empty texts, in these notations. The settings are those of translate().
 	#[new]
-	#[pyo3(signature = (first, second, *, ascii_braille = false, close_unfinished = None, ueb_grade1 = false, omit_namespaces = false))]
+	#[pyo3(signature = (first, second, *, ascii_braille = false, close_unfinished = None, ueb_grade1 = false, omit_namespaces = false, leave_out_tables = false))]
 	fn new(
 		first: &str,
 		second: &str,
@@ -248,8 +251,9 @@ impl Editor {
 		close_unfinished: Option<bool>,
 		ueb_grade1: bool,
 		omit_namespaces: bool,
+		leave_out_tables: bool,
 	) -> PyResult<Editor> {
-		let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces };
+		let settings = Settings { ascii_braille, close_unfinished, ueb_grade1, omit_namespaces, leave_out_tables };
 		Ok(Editor { inner: api::Editor::new(notation(first)?, notation(second)?, &settings, UNIT) })
 	}
 

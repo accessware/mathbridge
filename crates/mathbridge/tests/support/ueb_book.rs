@@ -278,7 +278,6 @@ pub const UNSUPPORTED: &[(&str, &str, &str)] = &[
 	("GTM 13.3", r";\rro", "an arrow with a tail"),
 	("GTM 13.3", r";\33rro", "an arrow with two heads"),
 	("GTM 13.3", r";\33rr[", "an arrow with two heads"),
-	("GTM 15.2", ",\"< a \"-b,\">", "enlarged brackets"),
 	("GTM 2.1", "#e\"jjj\"jjj", "a numeral with spaces"),
 	("GTM 9.6", r##";;,lim.5<x\oa>f"<x"> "7 #a"##, r##"a function name with a capital"##),
 ];

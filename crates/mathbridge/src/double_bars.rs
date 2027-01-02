@@ -65,7 +65,12 @@ impl Joiner<'_, '_> {
 			return;
 		};
 		let inner = self.sink.span(*id);
-		let bars = open == BAR && inner_open == BAR && close == inner_close && close.as_ref().is_none_or(|c| c == BAR);
+		// Enlarged bars are read with what is in them.
+		let bars = inner_body.only_table().is_none()
+			&& open == BAR
+			&& inner_open == BAR
+			&& close == inner_close
+			&& close.as_ref().is_none_or(|c| c == BAR);
 		if !bars || !self.one_bar(outer.start, inner.start) || (close.is_some() && !self.one_bar(inner.end, outer.end))
 		{
 			return;
@@ -184,7 +189,9 @@ fn split_in(node: &mut Node) {
 		}
 		NodeKind::Operator(op) if op == DOUBLE_BAR => node.kind = NodeKind::Row(vec![bar(), bar()]),
 		NodeKind::Group { open, body, close }
-			if open == DOUBLE_BAR && close.as_ref().is_none_or(|close| close == DOUBLE_BAR) =>
+			if open == DOUBLE_BAR
+				&& close.as_ref().is_none_or(|close| close == DOUBLE_BAR)
+				&& body.only_table().is_none() =>
 		{
 			let close = close.as_ref().map(|_| BAR.to_string());
 			let body = std::mem::replace(body, Box::new(Node { id, kind: NodeKind::Row(Vec::new()) }));

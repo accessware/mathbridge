@@ -1,6 +1,6 @@
 //! The settings of each notation. They are here, and not in each notation's own module, so that [`Options`](crate::Options) has the same fields in every build, whichever notations its features leave out.
 
-use crate::{Unclosed, braille::BrailleEncoding};
+use crate::{Tables, Unclosed, braille::BrailleEncoding};
 
 /// Settings for reading and writing LaTeX.
 #[derive(Clone, Debug)]
@@ -40,11 +40,18 @@ pub struct NemethOptions {
 	pub output: BrailleEncoding,
 	/// What to do about fractions and radicals the source left open. The default, [`Unclosed::AsTyped`], writes no closing indicator, so that a braille reader sees exactly how far the expression has got.
 	pub unclosed: Unclosed,
+	/// What to do with tables, such as matrices. The default, [`Tables::Lines`], writes each row on a line of its own.
+	pub tables: Tables,
 }
 
 impl Default for NemethOptions {
 	fn default() -> Self {
-		NemethOptions { input: None, output: BrailleEncoding::Unicode, unclosed: Unclosed::AsTyped }
+		NemethOptions {
+			input: None,
+			output: BrailleEncoding::Unicode,
+			unclosed: Unclosed::AsTyped,
+			tables: Tables::Lines,
+		}
 	}
 }
 
@@ -58,13 +65,21 @@ pub struct UebOptions {
 	pub output: BrailleEncoding,
 	/// What to do about fractions, radicals, and groups the source left open. The default, [`Unclosed::AsTyped`], writes no closing sign.
 	pub unclosed: Unclosed,
+	/// What to do with tables, such as matrices. The default, [`Tables::Lines`], writes each row on a line of its own.
+	pub tables: Tables,
 	/// True if grade 1 mode is already in effect around the mathematics, as in a work that uses no contractions (RUEB 5.11.1) or one that puts all technical expressions in grade 1 (GTM 1.7.7). The only grade 1 indicators then needed are those before the letters a to j after a digit. False by default.
 	pub grade1: bool,
 }
 
 impl Default for UebOptions {
 	fn default() -> Self {
-		UebOptions { input: None, output: BrailleEncoding::Unicode, unclosed: Unclosed::AsTyped, grade1: false }
+		UebOptions {
+			input: None,
+			output: BrailleEncoding::Unicode,
+			unclosed: Unclosed::AsTyped,
+			tables: Tables::Lines,
+			grade1: false,
+		}
 	}
 }
 

@@ -81,6 +81,7 @@ def translate(
 	close_unfinished: Optional[bool] = None,
 	ueb_grade1: bool = False,
 	omit_namespaces: bool = False,
+	leave_out_tables: bool = False,
 ) -> Translation: ...
 
 class Editor:
@@ -96,6 +97,7 @@ class Editor:
 		close_unfinished: Optional[bool] = None,
 		ueb_grade1: bool = False,
 		omit_namespaces: bool = False,
+		leave_out_tables: bool = False,
 	) -> None: ...
 	@property
 	def notations(self) -> tuple[Notation, Notation]: ...

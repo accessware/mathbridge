@@ -56,6 +56,9 @@ test("settings", () => {
 	assert.ok(translate("x", "latex", "mathml", {}).text.includes("xmlns"));
 	assert.equal(translate("⠹⠂⠌⠆", "nemeth", "nemeth", { closeUnfinished: true }).text, "⠹⠂⠌⠆⠼");
 	assert.equal(translate("⠹⠂⠌⠆", "nemeth", "nemeth", { closeUnfinished: undefined }).text, "⠹⠂⠌⠆");
+	const matrix = "\\begin{pmatrix}1\\\\2\\end{pmatrix}";
+	assert.equal(translate(matrix, "latex", "ueb", { asciiBraille: true }).text, ',"<#a,">\n,"<#b,">');
+	assert.equal(translate(matrix, "latex", "ueb", { leaveOutTables: true }).text, "");
 	assert.throws(() => translate("x", "latex", "ueb", { asciiBraille: "yes" }), RangeError);
 });
 

@@ -18,7 +18,7 @@ use editing::{TypedEdit, check_edits};
 use equivalence::{check_read_back, check_through_others, read_otherwise, same_but_for_dashes};
 use mathbridge::{
 	Affinity, Diagnostic, DiagnosticClass, DiagnosticCode, Edit, Linked, Node, NodeId, NodeKind, Notation, Options,
-	Part, Session, Side, Span, Unclosed,
+	Part, Session, Side, Span, Tables, Unclosed,
 	braille::{BrailleEncoding, ascii_to_unicode},
 	map::check_coverage,
 	parse, render,
@@ -68,8 +68,11 @@ fn any_options() -> impl Strategy<Value = Options> {
 	let unclosed = || option::of(select(&[Unclosed::Close, Unclosed::AsTyped][..]));
 	let input = option::of(select(&[BrailleEncoding::Unicode, BrailleEncoding::Ascii][..]));
 	let limits = (option::weighted(0.1, 0usize..6), option::weighted(0.05, 0usize..12));
-	(writing_options(), unclosed(), unclosed(), input, limits).prop_map(
-		|(mut options, print, braille, input, (depth, bytes))| {
+	(writing_options(), unclosed(), unclosed(), input, limits, proptest::bool::weighted(0.1)).prop_map(
+		|(mut options, print, braille, input, (depth, bytes), one_line)| {
+			if one_line {
+				(options.nemeth.tables, options.ueb.tables) = (Tables::LeaveOut, Tables::LeaveOut);
+			}
 			if let Some(unclosed) = print {
 				options.latex.unclosed = unclosed;
 				options.asciimath.unclosed = unclosed;
@@ -687,11 +690,26 @@ proptest! {
 		check_through_others(&tree, &options);
 	}
 
-	/// The same two for tables, in print.
+	/// The same two for tables.
 	#[test]
 	fn tables_are_read_back(tree in tree_with_tables(), options in writing_options()) {
 		check_read_back(&tree, &options);
 		check_through_others(&tree, &options);
+	}
+
+	/// The UEB writer puts a grade 1 indicator wherever its reader needs one, in and after the rows of a table too.
+	#[test]
+	fn ueb_has_the_indicators_it_needs(tree in tree(), table in tree_with_tables()) {
+		for tree in [tree, table] {
+			let written = render(&tree, Notation::Ueb, &Options::default());
+			// What is left out or taken for something else is reported as that, and what is read there may lack an indicator.
+			if written.diagnostics.iter().any(|d| d.code != DiagnosticCode::AmbiguousSymbol) {
+				continue;
+			}
+			let read = parse(written.text(), Notation::Ueb, &Options::default());
+			let missing = read.diagnostics.iter().find(|d| d.message.contains("without a grade 1 indicator"));
+			prop_assert!(missing.is_none(), "{:?}: {missing:?}", mathbridge::braille::unicode_to_ascii(written.text()));
+		}
 	}
 
 	/// What is written is what was meant far more often than not, so that the property above has something to say; and where it is not, a writer says so.
@@ -714,7 +732,10 @@ proptest! {
 			None => table,
 		};
 		let tree = b.row(vec![node]);
-		for notation in [Notation::Latex, Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath] {
+		let print = [Notation::Latex, Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath];
+		// Braille has no layout for a table with nothing around it here.
+		let braille = around.into_iter().flat_map(|_| [Notation::Nemeth, Notation::Ueb]);
+		for notation in print.into_iter().chain(braille) {
 			if single && notation == Notation::AsciiMath {
 				continue;
 			}
@@ -912,7 +933,7 @@ proptest! {
 	/// A table that is being typed is handled like any other input. Checking that takes long for a long text, so those are left to the fixed cases.
 	#[test]
 	fn prefixes_of_tables(tree in tree_with_tables(), options in any_options()) {
-		for notation in [Notation::Latex, Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath] {
+		for notation in Notation::ALL {
 			let written = render(&tree, notation, &options);
 			let text = written.text();
 			if text.len() > 2_000 {

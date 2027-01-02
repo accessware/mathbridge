@@ -41,7 +41,8 @@ textarea {
 }
 
 #braille {
-	font-family: "Segoe UI Symbol", "Apple Braille", "DejaVu Sans", "Noto Sans Symbols 2", sans-serif;
+	/* In Segoe UI Symbol the blank cell is narrower than the others, and the rows of a matrix would not line up. */
+	font-family: "Cascadia Mono", "Apple Braille", "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols 2", sans-serif;
 	font-size: 1.75rem;
 }
 

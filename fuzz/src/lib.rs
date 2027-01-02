@@ -4,7 +4,7 @@
 
 use calls::{Call, check_calls};
 use editing::TypedEdit;
-use mathbridge::{Limits, Notation, Options, Unclosed, braille::BrailleEncoding};
+use mathbridge::{Limits, Notation, Options, Tables, Unclosed, braille::BrailleEncoding};
 use mathbridge_api::{OffsetUnit, Settings};
 
 #[path = "../../bindings/api/tests/support/calls.rs"]
@@ -37,9 +37,9 @@ pub fn decode(data: &[u8]) -> Option<(Notation, Options, &str)> {
 	Some((notation, decode_options(*bits)?, text))
 }
 
-/// The options that a character stands for: `@` for the default ones, and `A` to `_` for the rest.
+/// The options that a character stands for: `@` for the default ones, and `A` to `~` for the rest.
 fn decode_options(bits: u8) -> Option<Options> {
-	if !(b'@'..=b'_').contains(&bits) {
+	if !(b'@'..=b'~').contains(&bits) {
 		return None;
 	}
 	let on = |bit: u8| bits & (1 << bit) != 0;
@@ -60,6 +60,10 @@ fn decode_options(bits: u8) -> Option<Options> {
 	options.omml.xmlns = !on(3);
 	if on(4) {
 		options.limits.max_depth = 3;
+	}
+	if on(5) {
+		options.nemeth.tables = Tables::LeaveOut;
+		options.ueb.tables = Tables::LeaveOut;
 	}
 	Some(options)
 }
@@ -128,6 +132,7 @@ pub fn check_binding(editing: &Editing) {
 		close_unfinished: None,
 		ueb_grade1: options.ueb.grade1,
 		omit_namespaces: !options.mathml.xmlns,
+		leave_out_tables: options.ueb.tables == Tables::LeaveOut,
 	};
 	let units = [OffsetUnit::Utf8, OffsetUnit::Utf16, OffsetUnit::Scalar];
 	for (edit, unit) in editing.edits.iter().zip(units.into_iter().cycle()) {

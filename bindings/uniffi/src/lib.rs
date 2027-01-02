@@ -75,6 +75,9 @@ pub struct Settings {
 	/// Whether to leave the namespace declaration off the MathML and the Office Math that are written.
 	#[uniffi(default = false)]
 	pub omit_namespaces: bool,
+	/// Whether to keep braille on one line by leaving out matrices and definitions by cases, which take several. What is left out is reported.
+	#[uniffi(default = false)]
+	pub leave_out_tables: bool,
 }
 
 impl From<Settings> for api::Settings {
@@ -84,6 +87,7 @@ impl From<Settings> for api::Settings {
 			close_unfinished: s.close_unfinished,
 			ueb_grade1: s.ueb_grade1,
 			omit_namespaces: s.omit_namespaces,
+			leave_out_tables: s.leave_out_tables,
 		}
 	}
 }

@@ -1,14 +1,20 @@
 //! The first step: the tree as a list of tokens, each at its level.
 
+use std::collections::HashMap;
+
 use super::{
-	BASELINE, BrailleEncoding, COMPARISON_SIGNS, Cell, Diagnostic, DiagnosticCode, Face, GROUPING_SIGNS, Kind, LevelId,
-	Levels, Node, NodeId, NodeKind, Notation, OPERATION_SIGNS, OperatorClass, PREFIX_SIGNS, PUNCTUATION, Part, Place,
-	Sign, Slot, Step, Token, bars, compounds, core_sign, delimiter_for, ends_operand, faces, is_abbreviation,
+	BASELINE, BrailleEncoding, COMPARISON_SIGNS, Cell, Diagnostic, DiagnosticCode, Face, GROUPING_SIGNS, Kind, Laid,
+	LevelId, Levels, Node, NodeId, NodeKind, Notation, OPERATION_SIGNS, OperatorClass, PREFIX_SIGNS, PUNCTUATION, Part,
+	Place, Sign, Slot, Step, Token, bars, compounds, core_sign, delimiter_for, ends_operand, faces, is_abbreviation,
 	is_accent, is_bar_group, is_function_name, is_function_word, is_grouped_number, is_joined, is_modified_numeral,
 	is_primes, is_text, is_text_sign, is_unit_of_numeral, layers, leading_primes, letters, nem, not_written,
 	numeral_length, only_sign, operator_class, prime_count, sign_for, single_char, sym,
 };
-use crate::diag::quote;
+use crate::{
+	diag::quote,
+	spatial::{self, LeftOut, Plan},
+	tree::are_aligned_equations,
+};
 
 /// The cells of a string of ASCII braille from the tables.
 pub(super) fn cells(ascii: &str) -> Vec<Cell> {
@@ -173,9 +179,146 @@ pub(super) struct Linearizer {
 	pub(super) limited: bool,
 	/// Something has been written that is best checked by reading it.
 	pub(super) doubtful: bool,
+	/// The tables that there is a line for, each with whether no grouping signs are around it but its own.
+	pub(super) on_the_line: HashMap<NodeId, bool>,
+	pub(super) plan: Plan,
+	/// A matrix with one row has been written with grouping signs of ordinary size.
+	pub(super) ordinary: bool,
+	pub(super) tables: Vec<Laid>,
 }
 
 impl Linearizer {
+	/// The tokens that `write` adds, which are a line or an entry of a table, and so end with nothing after them.
+	pub(super) fn line(&mut self, write: impl FnOnce(&mut Self)) -> Vec<Token> {
+		let outer = std::mem::take(&mut self.tokens);
+		let unclosed_bars = std::mem::take(&mut self.unclosed_bars);
+		let late_bars = std::mem::take(&mut self.late_bars);
+		let inner_bars = std::mem::take(&mut self.inner_bars);
+		let spaced_bars = std::mem::take(&mut self.spaced_bars);
+		let (list_row, in_list) = (std::mem::take(&mut self.list_row), std::mem::take(&mut self.in_list));
+		let place = std::mem::take(&mut self.place);
+		let owed = (self.owed_space.take(), self.owed_word.take());
+		write(self);
+		self.settle_bars();
+		self.unclosed_bars = unclosed_bars;
+		self.late_bars = late_bars;
+		self.inner_bars = inner_bars;
+		self.spaced_bars = spaced_bars;
+		(self.list_row, self.in_list, self.place) = (list_row, in_list, place);
+		(self.owed_space, self.owed_word) = owed;
+		std::mem::replace(&mut self.tokens, outer)
+	}
+
+	/// Reports the bars that will be read differently because of what comes after them, now that all of it is known.
+	fn settle_bars(&mut self) {
+		// A bar with no partner is read as still open only if nothing but the end comes after what it holds.
+		for (node, end) in std::mem::take(&mut self.unclosed_bars) {
+			if self.tokens[end..].iter().any(|t| !t.cells.is_empty()) {
+				self.bars_misread(node);
+			}
+		}
+		for (node, end) in std::mem::take(&mut self.late_bars) {
+			if self.tokens[end..].iter().all(|t| t.cells.is_empty()) {
+				self.bar_misread(node);
+			}
+		}
+		for (node, end) in std::mem::take(&mut self.inner_bars) {
+			let next = self.tokens[end..].iter().find(|t| !t.cells.is_empty());
+			if next.is_some_and(|t| {
+				t.kind.compares()
+					|| matches!(
+						t.kind,
+						Kind::Comma { .. } | Kind::CloseGroup | Kind::CloseIndicator | Kind::EndComparison
+					)
+			}) {
+				self.bar_misread(node);
+			}
+		}
+		for (node, end) in std::mem::take(&mut self.spaced_bars) {
+			let next = self.tokens[end..].iter().find(|t| !t.cells.is_empty());
+			if next.is_some_and(|t| {
+				t.kind.compares() || matches!(t.kind, Kind::Ellipsis { .. } | Kind::Comma { .. } | Kind::CloseGroup)
+			}) {
+				self.ambiguities.push(
+					Diagnostic::for_node(
+						DiagnosticCode::AmbiguousSymbol,
+						node,
+						"with a space before it and one due after it, this vertical bar will be read as \"such that\"",
+					)
+					.with_alternatives(&["the single bar that was meant"]),
+				);
+			}
+		}
+	}
+
+	/// A matrix, a definition by cases, or the like, in its delimiters (Rules 19.6, 25.8, and 25.10).
+	fn table(&mut self, node: &Node, table: &Node, open: &str, close: Option<&str>, height: usize) {
+		if let Plan::LeaveOut(why) = &self.plan {
+			return self.unsupported(node, why.message());
+		}
+		let Some(&outermost) = self.on_the_line.get(&table.id) else {
+			return self.unsupported(node, LeftOut::NoLines.message());
+		};
+		let cases = operator_class(open) == OperatorClass::Open && close.is_some_and(str::is_empty);
+		let (Some(open_sign), true) = (nem::enlarged(open), cases || close != Some("")) else {
+			return self.unsupported(node, LeftOut::Delimiters.message());
+		};
+		let close_sign = match close {
+			_ if cases => None,
+			Some(close) => match nem::enlarged(close) {
+				Some(sign) => Some(sign),
+				None => return self.unsupported(node, LeftOut::Delimiters.message()),
+			},
+			None => nem::enlarged(nem::partner(open)),
+		};
+		let aligned = matches!(&table.kind, NodeKind::Table { columns, .. } if are_aligned_equations(columns));
+		let table = spatial::run_together(table, cases);
+		let NodeKind::Table { rows, columns, .. } = &table.kind else { return };
+		let statements = cases || (aligned && columns.len() == 1) || spatial::are_statements(&table);
+		// Rule 19.6 has enlarged signs for what is arranged on two or more lines, and a matrix with one row is not (Example 26-64).
+		let ordinary = |print: Option<&str>| {
+			let sign = print.and_then(nem::delimiter_for).filter(|sign| sign.print != sym::BAR)?;
+			Some((cells(sign.braille), sign.name))
+		};
+		let (mut open_sign, mut close_sign) = (open_sign, close_sign);
+		if let ([only], Some(open), Some(close)) = (rows.as_slice(), ordinary(Some(open)), ordinary(close))
+			&& !columns.iter().any(|column| column.rule)
+			&& spatial::stand_apart(&only.iter().filter_map(Node::row_items).collect::<Vec<_>>())
+			&& only.iter().all(|cell| !cell.is_empty_row())
+			&& outermost
+			&& matches!(self.plan, Plan::Lines)
+		{
+			(open_sign, close_sign) = (open, Some(close));
+			self.ordinary = true;
+		}
+		let closed = cases || close.is_some();
+		let rows = rows
+			.iter()
+			.map(|cells| {
+				let entry = |cell: &Node| {
+					let items = cell.row_items().unwrap_or(std::slice::from_ref(cell));
+					(cell.id, self.line(|lin| lin.row(items, BASELINE, 0, height + 3)))
+				};
+				cells.iter().map(entry).collect()
+			})
+			.collect();
+		self.push(Kind::OpenGroup, open_sign.0.clone(), BASELINE, node.id, Part::Open, open_sign.1);
+		self.push(Kind::Table(self.tables.len()), Vec::new(), BASELINE, table.id, Part::Extra, "");
+		if let Some((cells, name)) = close_sign.clone().filter(|_| closed) {
+			self.push(Kind::CloseGroup, cells, BASELINE, node.id, Part::Close, name);
+		}
+		self.tables.push(Laid {
+			group: node.id,
+			table: table.id,
+			open: open_sign,
+			close: close_sign,
+			closed,
+			rows,
+			rules: columns.iter().map(|column| column.rule).collect(),
+			statements,
+		});
+	}
+
 	fn push(&mut self, kind: Kind, cells: Vec<Cell>, level: LevelId, node: NodeId, part: Part, label: &'static str) {
 		self.tokens.push(Token { kind, cells, level, node, part, label });
 	}
@@ -525,11 +668,10 @@ impl Linearizer {
 		let digits_follow = std::mem::take(&mut self.digits_follow);
 		let after_scripts = std::mem::take(&mut self.after_scripts);
 		match &node.kind {
-			// With its brackets, which would be empty.
-			NodeKind::Group { body, .. } if body.only_table().is_some() => {
-				self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string());
+			NodeKind::Group { open, body, close } if let Some(table) = body.only_table() => {
+				self.table(node, table, open, close.as_deref(), height);
 			}
-			NodeKind::Table { .. } => self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string()),
+			NodeKind::Table { .. } => self.unsupported(node, LeftOut::Bare.message()),
 			NodeKind::Row(items) => {
 				self.place = place;
 				self.row(items, level, radicals, height + 1);

@@ -7,9 +7,10 @@ const BLANK = 0x2800;
 // The keys of a braille keyboard on a computer keyboard, and their dots.
 const DOTS = { KeyF: 1, KeyD: 2, KeyS: 4, KeyJ: 8, KeyK: 16, KeyL: 32 };
 
-/** Turns ASCII braille into Unicode braille. The length stays the same. */
+/** Turns ASCII braille into Unicode braille. Line breaks stay, since a matrix has several lines. The length stays the same. */
 export function toUnicode(text) {
 	return text.replace(/[\s -~]/g, (c) => {
+		if (c === "\n") return c;
 		const code = c.charCodeAt(0);
 		const upper = code >= 0x60 ? String.fromCharCode(code - 0x20) : c;
 		return String.fromCharCode(BLANK + Math.max(0, ASCII.indexOf(upper)));

@@ -2,7 +2,7 @@
 
 use super::{
 	BAR, Cell, Close, Diagnostic, DiagnosticCode, HashSet, MARKS_OVER, MARKS_UNDER, Node, NodeId, NodeKind, Open,
-	Parser, Part, SIGNS, Sign, Span, could_pair_otherwise, ends_operand, may_open, such_that_is_due, sym, ueb,
+	Parser, Part, SIGNS, Sign, Span, could_pair_otherwise, ends_operand, may_open, spatial, such_that_is_due, sym, ueb,
 };
 
 impl Parser<'_> {
@@ -82,8 +82,15 @@ impl Parser<'_> {
 		let (id, row, start) = (self.sink.fresh(), self.sink.fresh(), self.here());
 		self.take(2, id, Part::Open, sign.name);
 		let content = self.here();
+		let reported = self.sink.reported();
+		self.collects = self.open.is_empty() && depth == 0 && sign.print != sym::OPEN_ANGLE;
+		let collects = self.collects;
 		self.open.push(if sign.print == sym::OPEN_ANGLE { Open::Angle } else { Open::Bracket });
-		let items = self.row(row, depth + 1);
+		let mut items = self.row(row, depth + 1);
+		if collects && !self.gaps.is_empty() && matches!(self.close_at(self.pos), Some((Close::Bracket(_), _))) {
+			let inner = Span::new(content, self.here());
+			spatial::one_row(&mut self.sink, &mut items, &std::mem::take(&mut self.gaps), inner, reported);
+		}
 		let mut body = Box::new(self.sink.node_with(row, NodeKind::Row(items), Span::new(content, self.here())));
 		// What is open is still open here, for the closing angle bracket, which closes only one.
 		let found = self.close_at(self.pos);

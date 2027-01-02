@@ -4,7 +4,11 @@
 //!
 //! Braille is written in ASCII braille, the form the code book itself is typeset in, so that an entry can be compared with its source by eye. Each entry names the rule of *The Nemeth Braille Code for Mathematics and Science Notation 2022* (BANA) it was taken from. Nothing was entered from memory.
 
-use crate::{braille::Cell, symbols as sym};
+use crate::{
+	braille::Cell,
+	spatial::{Enlarged, Side},
+	symbols::{self as sym, OperatorClass, operator_class},
+};
 
 /// Numeric indicator (Rule 2, Rule 3). Also the closing indicator of a simple fraction (Rule 13).
 pub(crate) const NUMERIC: Cell = Cell::ascii(b'#');
@@ -465,6 +469,46 @@ pub(crate) static MODIFIERS: &[Sign] = &[
 /// The grouping sign, or vertical bar, for a printed delimiter.
 pub(crate) fn delimiter_for(print: &str) -> Option<&'static Sign> {
 	if print == sym::BAR { Some(&BAR) } else { sign_for(GROUPING_SIGNS, print) }
+}
+
+/// The enlarged grouping sign that begins at `i`, if one does (Rule 19.6): a grouping sign with dot 6 before its last cell. `open` is the one that is open there. The sign for two bars is twice that for one, and what follows a determinant straight away may be another.
+pub(crate) fn enlarged_at(cell: impl Fn(usize) -> Option<Cell>, i: usize, open: Option<&Enlarged>) -> Option<Enlarged> {
+	let first = cell(i)?;
+	if first != DOT6 && first != DOTS46 && first != Cell::ascii(b'@') {
+		return None;
+	}
+	let bar = Cell::ascii(b'\\');
+	let bar_at = |i: usize| cell(i) == Some(DOT6) && cell(i + 1) == Some(bar);
+	if bar_at(i) {
+		let two = bar_at(i + 2) && open.is_none_or(|open| open.print != sym::BAR);
+		let (print, name) = if two { (sym::DOUBLE_BAR, "double vertical bar") } else { (sym::BAR, BAR.name) };
+		return Some(Enlarged { cells: if two { 4 } else { 2 }, print, name, side: Side::Either, like_comma: true });
+	}
+	// The longest of them begins with the same cells as no other.
+	GROUPING_SIGNS.iter().find_map(|sign| {
+		let cells = sign.braille.len();
+		let (before, last) = sign.braille.split_at(cells - 1);
+		let spelled = before.bytes().chain(*b",").chain(last.bytes()).enumerate();
+		let fits = spelled.into_iter().all(|(k, c)| cell(i + k) == Cell::from_ascii(char::from(c)));
+		let side = if operator_class(sign.print) == OperatorClass::Open { Side::Left } else { Side::Right };
+		fits.then_some(Enlarged { cells: cells + 1, print: sign.print, name: sign.name, side, like_comma: cells == 1 })
+	})
+}
+
+/// The cells of the enlarged sign for a printed delimiter.
+pub(crate) fn enlarged(print: &str) -> Option<(Vec<Cell>, &'static str)> {
+	if print == sym::DOUBLE_BAR {
+		return Some((Cell::of_table(",\\,\\"), "double vertical bar"));
+	}
+	let sign = delimiter_for(print)?;
+	let mut cells = Cell::of_table(sign.braille);
+	cells.insert(cells.len() - 1, DOT6);
+	Some((cells, sign.name))
+}
+
+/// The delimiter that is the other one of a pair with `print`, which opens one.
+pub(crate) fn partner(print: &str) -> &str {
+	GROUPING_SIGNS.iter().position(|sign| sign.print == print).map_or(print, |at| GROUPING_SIGNS[at + 1].print)
 }
 
 /// The cell for an ASCII digit.

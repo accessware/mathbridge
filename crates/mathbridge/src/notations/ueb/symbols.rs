@@ -2,7 +2,12 @@
 //!
 //! Everything here is data. Braille is written in ASCII braille, the form the *Guidelines for Technical Material* (GTM) themselves print, so that an entry can be compared with its source by eye. Each entry names the section it was taken from. Nothing was entered from memory.
 
-use crate::{braille::Cell, faces::Face, symbols as sym};
+use crate::{
+	braille::Cell,
+	faces::Face,
+	spatial::{Enlarged, Side},
+	symbols as sym,
+};
 
 /// Numeric indicator (RUEB 6.1). In numeric mode the digits are the letters a to j.
 pub(crate) const NUMERIC: Cell = Cell::ascii(b'#');
@@ -228,6 +233,49 @@ pub(crate) static BRACKETS: &[Sign] = &[
 
 /// The vertical bar, the same on both sides: GTM 5. GTM 11.4 has the same sign for every use of it.
 pub(crate) static BAR: Sign = sign(sym::BAR, "_\\", "vertical bar");
+
+/// The enlarged grouping sign that begins at `i`, if one does: a grouping sign with dot 6 before it (GTM 15.1). `open` is the one that is open there. The sign for two bars is twice that for one, and what follows a determinant straight away may be another.
+pub(crate) fn enlarged_at(cell: impl Fn(usize) -> Option<Cell>, i: usize, open: Option<&Enlarged>) -> Option<Enlarged> {
+	if cell(i) != Some(CAPITAL) {
+		return None;
+	}
+	let at = |i: usize, sign: &Sign| {
+		sign.braille
+			.bytes()
+			.enumerate()
+			.all(|(k, c)| cell(i + k).is_some() && cell(i + k) == Cell::from_ascii(c.into()))
+	};
+	let sign = |cells, print, name, side| Some(Enlarged { cells, print, name, side, like_comma: false });
+	if at(i + 1, &BAR) {
+		let two = cell(i + 3) == Some(CAPITAL) && at(i + 4, &BAR) && open.is_none_or(|open| open.print != sym::BAR);
+		return if two {
+			sign(6, sym::DOUBLE_BAR, "double vertical bar", Side::Either)
+		} else {
+			sign(3, sym::BAR, BAR.name, Side::Either)
+		};
+	}
+	let found = ENLARGED.iter().find(|sign| at(i + 1, sign))?;
+	let side = if sym::is_open_delimiter(found.print) { Side::Left } else { Side::Right };
+	sign(1 + found.braille.len(), found.print, found.name, side)
+}
+
+/// Those of [`BRACKETS`] that GTM 5 has enlarged signs for.
+static ENLARGED: &[Sign] = BRACKETS.split_at(6).0;
+
+/// The cells of the enlarged sign for a printed delimiter.
+pub(crate) fn enlarged(print: &str) -> Option<(Vec<Cell>, &'static str)> {
+	let bar = || cells(",_\\");
+	match print {
+		sym::BAR => Some((bar(), BAR.name)),
+		sym::DOUBLE_BAR => Some(([bar(), bar()].concat(), "double vertical bar")),
+		_ => sign_for(ENLARGED, print).map(|sign| ([vec![CAPITAL], cells(sign.braille)].concat(), sign.name)),
+	}
+}
+
+/// The delimiter that is the other one of a pair with `print`, which opens one.
+pub(crate) fn partner(print: &str) -> &str {
+	ENLARGED.iter().position(|sign| sign.print == print).map_or(print, |at| ENLARGED[at + 1].print)
+}
 
 /// The vertical bar as a sign of comparison, which the spaces around it show: GTM 11.1 and 11.5.6.
 pub(crate) static SUCH_THAT: Sign = sign(sym::SUCH_THAT, "_\\", "vertical bar meaning \"such that\"");

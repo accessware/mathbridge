@@ -38,7 +38,8 @@ pub(crate) fn read_back(
 	if is_too_deep(&read) {
 		return;
 	}
-	let printed = (rendered.notation == Notation::Nemeth).then(|| (as_printed(tree), as_printed(&read.tree)));
+	let nemeth = rendered.notation == Notation::Nemeth;
+	let printed = (nemeth || has_table(tree)).then(|| (as_printed(tree, nemeth), as_printed(&read.tree, nemeth)));
 	let (wanted_tree, read_tree) = printed.as_ref().map_or((tree, &read.tree), |(wanted, read)| (wanted, read));
 	if let Some((wanted, got)) = first_difference(wanted_tree, read_tree, rendered, &read) {
 		let node = wanted.as_ref().map_or(tree.id, |w| w.1);
@@ -65,12 +66,46 @@ pub(crate) fn read_back(
 	}
 }
 
-/// `tree` without what print does not show either, which Nemeth then has no way to write and no need to: that a script is on several items and not on the last of them (`{ab}^2`), and that a numeral is two side by side.
-fn as_printed(tree: &Node) -> Node {
+/// `tree` without what print does not show either, which Nemeth then has no way to write and no need to: that a script is on several items and not on the last of them (`{ab}^2`), and that a numeral is two side by side. In both codes, which columns of a table are written as one: if `nemeth` is false, that is all that is settled.
+fn as_printed(tree: &Node, nemeth: bool) -> Node {
 	let mut tree = tree.clone();
-	settle_as_printed(&mut tree);
+	settle_tables(&mut tree);
+	if nemeth {
+		settle_as_printed(&mut tree);
+	}
 	tree
 }
+
+fn has_table(tree: &Node) -> bool {
+	let mut found = false;
+	tree.walk(&mut |node| found |= matches!(node.kind, NodeKind::Table { .. }));
+	found
+}
+
+/// True if these delimiters are those of a definition by cases, which has one only at the left. What is not closed yet in a brace may as well be one.
+#[cfg(any(feature = "nemeth", feature = "ueb"))]
+fn is_open_ended(open: &str, close: Option<&str>) -> bool {
+	match close {
+		Some(close) => close.is_empty() && operator_class(open) == OperatorClass::Open,
+		None => open == "{",
+	}
+}
+
+#[cfg(any(feature = "nemeth", feature = "ueb"))]
+fn settle_tables(node: &mut Node) {
+	if let NodeKind::Group { open, body, close } = &mut node.kind
+		&& let Some(table) = body.only_table()
+		&& let std::borrow::Cow::Owned(table) =
+			crate::spatial::run_together(table, is_open_ended(open, close.as_deref()))
+	{
+		body.kind = NodeKind::Row(vec![table]);
+	}
+	node.children_mut().into_iter().for_each(settle_tables);
+}
+
+/// No braille is written in this build.
+#[cfg(not(any(feature = "nemeth", feature = "ueb")))]
+fn settle_tables(_: &mut Node) {}
 
 fn settle_as_printed(node: &mut Node) {
 	match &mut node.kind {
@@ -617,9 +652,14 @@ fn outline(node: &Node, notation: Notation, out: &mut Vec<(String, NodeId)>, ski
 			let columns: Vec<Column> = match notation {
 				Notation::AsciiMath => columns.iter().map(|c| Column { align: Align::Center, ..*c }).collect(),
 				Notation::UnicodeMath => vec![Column::default(); columns.len()],
+				// Nemeth sets every cell at the left of its column (Rule 25.8.1).
+				Notation::Nemeth => columns.iter().map(|c| Column { align: Align::Center, ..*c }).collect(),
+				Notation::Ueb => vec![Column::default(); columns.len()],
 				Notation::Omml => columns.iter().map(|c| Column::new(c.align)).collect(),
 				_ => columns.clone(),
 			};
+			// In braille, whether it is finished shows only in the sign that closes each row, which is the group's.
+			let closed = *closed || matches!(notation, Notation::Nemeth | Notation::Ueb);
 			out.push((format!("table {} {closed}", column_letters(&columns)), node.id));
 			for cells in rows {
 				out.push(("cells".to_string(), node.id));

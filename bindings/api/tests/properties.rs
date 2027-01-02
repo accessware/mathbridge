@@ -30,12 +30,13 @@ fn any_offset() -> impl Strategy<Value = usize> {
 }
 
 fn any_settings() -> impl Strategy<Value = Settings> {
-	(any::<bool>(), option::of(any::<bool>()), any::<bool>(), any::<bool>()).prop_map(
-		|(ascii_braille, close_unfinished, ueb_grade1, omit_namespaces)| Settings {
+	(any::<bool>(), option::of(any::<bool>()), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+		|(ascii_braille, close_unfinished, ueb_grade1, omit_namespaces, leave_out_tables)| Settings {
 			ascii_braille,
 			close_unfinished,
 			ueb_grade1,
 			omit_namespaces,
+			leave_out_tables,
 		},
 	)
 }

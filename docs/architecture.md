@@ -197,6 +197,16 @@ The two directions are separate programs. They share the symbol tables and nothi
 
 Every rule in the reader and the writer cites its number in the code book, and `docs/coverage.md` lists the examples that test it.
 
+### Matrices in braille
+
+A matrix is the one thing in braille that takes several lines, and everything else here is written for one. `spatial.rs` keeps it so, for both codes.
+
+To read, `find` goes through the lines once, looks for enlarged grouping signs under each other, and puts the cells in another order: all the lines of a matrix come together, where its first line is. The parser then reads one line of cells as it always does, and when it comes to such an area it reads the entries one by one. Each cell keeps its span in the source, so segments and cursors need nothing more, and a matrix beside another has pieces of its source on every line. `divide` finds the columns: where every row has a blank cell that is not one an entry needs. `spatial/read.rs` makes the tree, through a trait that each parser implements.
+
+To write, the renderer flattens what is around the matrices, with only their signs in it, and each entry by itself. Each is written as an expression of its own. `lay_out` then pads the entries and puts them on lines. In UEB, whether everything is in a grade 1 passage is decided over all of it together.
+
+If the lines would hold blank cells out of all proportion to what is written, as with a long matrix at the end of a very long line, the matrix is left out, so that the output stays in proportion to the input.
+
 ### UEB
 
 UEB encloses things. A fraction has an opening and a closing indicator, and a level indicator applies to the next item, which is one symbol unless something encloses more. So `ueb/parser.rs` is recursive descent, and looks more like the LaTeX parser than the Nemeth one. `ueb/parser.rs` holds the reading of a row and what decides each symbol; the files in `ueb/parser/` read one kind of construct each: numerals, fractions and radicals, scripts, grouping, letters and function names, signs, things over and under, and words.

@@ -1,12 +1,18 @@
 //! Spaces, and what each kind does to the level in effect.
 
 use super::{
-	Context, Diagnostic, DiagnosticCode, FrameKind, Node, NodeKind, Parser, Part, Span, Step, Why, closes_quotation,
-	ends_in_text, nem, sym, takes_space,
+	Context, Diagnostic, DiagnosticCode, FrameKind, Node, NodeKind, OPERATION_SIGNS, Parser, Part, Span, Step, Why,
+	closes_quotation, ends_in_text, nem, spatial, sym, takes_space,
 };
 use crate::diag::quote;
 
 impl<'a> Parser<'a> {
+	/// True after a word and a mark of punctuation.
+	fn after_marked_word(&self) -> bool {
+		let items = self.stack.last().map_or(&[][..], |top| &top.items);
+		matches!(items, [.., word, _] if ends_in_text(word))
+	}
+
 	pub(super) fn space(&mut self, i: usize) -> usize {
 		let mut j = i;
 		while self.is_blank(j) {
@@ -33,6 +39,10 @@ impl<'a> Parser<'a> {
 			// Rule 8.6.2: the space after a comma. The comma has already ended the effect of any level indicator (Rule 14.8.2).
 			let comma = self.top().items.last().map_or(owner, |comma| comma.id);
 			self.sink.seg(span, comma, Part::Extra, "space");
+			let after_word = self.after_marked_word();
+			if let Some(spaces) = self.spaces.as_mut().filter(|_| after_word) {
+				spaces.by_word.push(i);
+			}
 			self.context = Context::CommaSpace;
 			return j;
 		}
@@ -51,6 +61,12 @@ impl<'a> Parser<'a> {
 			// Rule 8.5 has it as in print. Rule 14.8.3: it returns to the baseline, if the mark was not there already, but not if it is the space before an ellipsis (Rule 14.8.6).
 			let mark = self.top().items.last().map_or(owner, |mark| mark.id);
 			self.sink.seg(span, mark, Part::Extra, "space");
+			// In a matrix a dash is an entry, and what looks like a word with a comma is a letter with a subscript.
+			let after_word = self.after_marked_word();
+			let dash = self.context == Context::Dash;
+			if let Some(spaces) = self.spaces.as_mut().filter(|_| dash || after_word) {
+				if dash { &mut spaces.loose } else { &mut spaces.by_word }.push(i);
+			}
 			if !self.at_baseline() && !self.ellipsis_at(self.after_level_indicators(j)) {
 				self.set_level(&[], Span::empty(span.end), Why::Space, false);
 			}
@@ -120,6 +136,15 @@ impl<'a> Parser<'a> {
 				]),
 			);
 		} else if by_ellipsis {
+			// A sign that the ellipsis is between has the space in any case. Two entries of a matrix may be one on each side of it too.
+			let sign = |cell: usize| self.sign_at(cell, OPERATION_SIGNS).is_some() || self.at(cell, ",");
+			let signed = match self.context {
+				Context::Ellipsis => sign(j),
+				_ => matches!(self.top().items.last(), Some(Node { kind: NodeKind::Operator(_), .. })),
+			};
+			if let Some(spaces) = &mut self.spaces {
+				if signed { &mut spaces.doubtful } else { &mut spaces.loose }.push(i);
+			}
 			// A unit may come after a blank, as it may after a numeral.
 			if matches!(self.top().items.last(), Some(Node { kind: NodeKind::Operator(op), .. }) if op == sym::BLANK) {
 				self.gap = Some((j, false));
@@ -161,8 +186,20 @@ impl<'a> Parser<'a> {
 			return j;
 		}
 
+		// Rule 25.9: a space that lines up the signs of a system of equations.
+		let after_sign = i.checked_sub(1).is_some_and(|i| ["+", "-", "*"].iter().any(|sign| self.at(i, sign)));
+		if self.statement && after_sign && self.at_baseline() && self.cell(j) != Some(nem::NUMERIC) {
+			self.context = Context::Other;
+			return j;
+		}
+
 		// Rule 14.8.3: any other space also returns to the baseline, and there is a word on one side of it. In a superscript or subscript the level is stated again before each part of a phrase (Example 14-107).
 		let after_word = self.after_word();
+		let by_word = after_word || self.word_at(k).is_some() || self.quotation_or_dash_at(j);
+		let enclosed = self.is_enclosed();
+		if let Some(spaces) = self.spaces.as_mut().filter(|_| !enclosed) {
+			if by_word { &mut spaces.by_word } else { &mut spaces.loose }.push(i);
+		}
 		let level: Vec<Step> = self.level().collect();
 		let same_level = !level.is_empty() && target == level;
 		if same_level {
@@ -209,6 +246,11 @@ impl<'a> Parser<'a> {
 		let omission = self.shape_at(j).is_some_and(|sign| sign.print != sym::ANGLE && !sym::is_circled(sign.print));
 		// A line break where no space belongs is where a long expression was run over onto the next line.
 		let run_over = self.text[span.start..span.end].contains('\n');
+		if self.outer == 0 && self.stack.len() == 2 && !self.top().is_bar_group() {
+			// The last segment is that of the space.
+			let (items, segment) = (self.top().items.len(), self.sink.mark() - 1);
+			self.top().gaps.push(spatial::Gap { items, segment });
+		}
 		if !after_word && !omission && !run_over && !self.quotation_or_dash_at(j) && self.word_at(j).is_none() {
 			self.sink.diag(
 				DiagnosticCode::SignificantSpace,

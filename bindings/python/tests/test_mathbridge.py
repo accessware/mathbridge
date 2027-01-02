@@ -63,6 +63,9 @@ class Translate(unittest.TestCase):
 	def test_settings(self):
 		self.assertEqual(mathbridge.translate(r"\frac{1}{2}", "latex", "ueb", ascii_braille=True).text, "#a/b")
 		self.assertNotIn("xmlns", mathbridge.translate("x", "latex", "mathml", omit_namespaces=True).text)
+		matrix = r"\begin{pmatrix}1\\2\end{pmatrix}"
+		self.assertEqual(mathbridge.translate(matrix, "latex", "ueb", ascii_braille=True).text, ',"<#a,">\n,"<#b,">')
+		self.assertEqual(mathbridge.translate(matrix, "latex", "ueb", leave_out_tables=True).text, "")
 		closed = mathbridge.translate("⠹⠂⠌⠆", "nemeth", "nemeth", close_unfinished=True)
 		self.assertEqual(closed.text, "⠹⠂⠌⠆⠼")
 

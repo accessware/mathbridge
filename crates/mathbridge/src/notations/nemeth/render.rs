@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use emit::emit;
+use emit::{Emitted, emit};
 use linearize::Linearizer;
 use spacing::{function_lookalikes, letters_like_word, numerals_like_greater, tildes_like_compounds};
 
@@ -32,6 +32,7 @@ use crate::{
 	modified::{bars, compounds, core_sign, is_accent, is_modified_numeral, layers, only_sign},
 	notations::read_back::{Notices, read_back},
 	sink::Writer,
+	spatial::{self, Plan},
 	symbols::{
 		self as sym, OperatorClass, is_function_name, is_grouped_number, is_primes, leading_primes, operator_class,
 		prime_count, single_char,
@@ -178,6 +179,8 @@ enum Kind {
 	Bar,
 	/// Braille the parser did not understand, written back as it was.
 	Raw,
+	/// Not a sign: where the rows of the table with this number go, between its enlarged grouping signs (Rule 19.6).
+	Table(usize),
 	/// Not a sign: a script begins here, at this token's level.
 	Enter(Slot),
 	/// Not a sign: the level must be stated here even if it is already in effect (Rule 14.11.2).
@@ -208,7 +211,65 @@ struct Token {
 	label: &'static str,
 }
 
+/// A table whose entries have been flattened, each on its own.
+struct Laid {
+	group: NodeId,
+	table: NodeId,
+	open: (Vec<Cell>, &'static str),
+	/// The sign that closes each row, unless the table is a brace with nothing to close it.
+	close: Option<(Vec<Cell>, &'static str)>,
+	closed: bool,
+	rows: Vec<Vec<(NodeId, Vec<Token>)>>,
+	rules: Vec<bool>,
+	/// Each row says something of its own, and is not one of entries (Rule 25.10).
+	statements: bool,
+}
+
 pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
+	spatial::write_tables(
+		options.nemeth.tables,
+		|plan| write(tree, options, plan),
+		|rendered, notices| read_back(tree, rendered, options, notices, super::parser::parse),
+	)
+}
+
+/// What is read from `tokens` is not all that was meant, which is found by what is around it.
+fn check_line(w: &mut Writer, tokens: &[Token]) {
+	for node in numerals_like_greater(tokens) {
+		let message = "the numeral .1 between a vertical bar and a space is the same braille as a greater-than sign, which \
+		               is how it will be read";
+		let diagnostic = Diagnostic::for_node(DiagnosticCode::AmbiguousSymbol, node, message);
+		w.diag_full(diagnostic.with_alternatives(&["the numeral .1"]));
+	}
+	for node in tildes_like_compounds(tokens) {
+		w.diag_full(
+			Diagnostic::for_node(
+				DiagnosticCode::AmbiguousSymbol,
+				node,
+				"a tilde and kappa here are the same braille as a tilde with an equals sign under it, which is how they \
+				 will be read",
+			)
+			.with_alternatives(&["a tilde that means \"not\", and the Greek letter kappa"]),
+		);
+	}
+	for (node, name) in function_lookalikes(tokens) {
+		w.diag_full(
+			Diagnostic::for_node(
+				DiagnosticCode::AmbiguousSymbol,
+				node,
+				format!(
+					"letters written side by side here are the same braille as the function name {name}, which is \
+					 how they will be read",
+					name = quote(name)
+				),
+			)
+			.with_alternatives(&["the letters, each on its own"]),
+		);
+	}
+}
+
+/// Writes `tree`, and says whether what a reader notices in it is to be reported. And whether any matrix with one row has grouping signs of ordinary size. `None` if they would take too many lines for what is in them.
+fn write(tree: &Node, options: &Options, plan: Plan) -> Option<(Rendered, Notices, bool)> {
 	let split = double_bars::split(tree);
 	let mut lin = Linearizer {
 		binomial: false,
@@ -235,93 +296,67 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		after_scripts: false,
 		limited: false,
 		doubtful: double_bars::doubtful(tree),
+		on_the_line: spatial::on_the_line(tree),
+		plan,
+		ordinary: false,
+		tables: Vec::new(),
 	};
-	match split.row_items() {
+	let tokens = lin.line(|lin| match split.row_items() {
 		Some(items) => lin.row(items, BASELINE, 0, 1),
 		None => {
 			lin.node(&split, None, BASELINE, 0, 1);
 			lin.settle_function_space();
 		}
-	}
-	// A bar with no partner is read as still open only if nothing but the end comes after what it holds.
-	for (node, end) in std::mem::take(&mut lin.unclosed_bars) {
-		if lin.tokens[end..].iter().any(|t| !t.cells.is_empty()) {
-			lin.bars_misread(node);
-		}
-	}
-	for (node, end) in std::mem::take(&mut lin.late_bars) {
-		if lin.tokens[end..].iter().all(|t| t.cells.is_empty()) {
-			lin.bar_misread(node);
-		}
-	}
-	for (node, end) in std::mem::take(&mut lin.inner_bars) {
-		let next = lin.tokens[end..].iter().find(|t| !t.cells.is_empty());
-		if next.is_some_and(|t| {
-			t.kind.compares()
-				|| matches!(t.kind, Kind::Comma { .. } | Kind::CloseGroup | Kind::CloseIndicator | Kind::EndComparison)
-		}) {
-			lin.bar_misread(node);
-		}
-	}
-	for (node, end) in std::mem::take(&mut lin.spaced_bars) {
-		let next = lin.tokens[end..].iter().find(|t| !t.cells.is_empty());
-		if next.is_some_and(|t| {
-			t.kind.compares() || matches!(t.kind, Kind::Ellipsis { .. } | Kind::Comma { .. } | Kind::CloseGroup)
-		}) {
-			lin.ambiguities.push(
-				Diagnostic::for_node(
-					DiagnosticCode::AmbiguousSymbol,
-					node,
-					"with a space before it and one due after it, this vertical bar will be read as \"such that\"",
-				)
-				.with_alternatives(&["the single bar that was meant"]),
-			);
-		}
-	}
+	});
 	let whole = lin.problems.is_empty();
-	let mut w = emit(&lin.tokens, &lin.levels, options.nemeth.output, whole);
-	for (code, node, message) in lin.problems {
+	let encoding = options.nemeth.output;
+	let Emitted { writer: mut w, places, .. } = emit(&tokens, &lin.levels, encoding, whole, false);
+	for (code, node, message) in std::mem::take(&mut lin.problems) {
 		w.diag(code, node, message);
 	}
-	for diagnostic in lin.ambiguities {
+	for diagnostic in std::mem::take(&mut lin.ambiguities) {
 		w.diag_full(diagnostic);
 	}
-	for node in numerals_like_greater(&lin.tokens) {
-		let message = "the numeral .1 between a vertical bar and a space is the same braille as a greater-than sign, which \
-		               is how it will be read";
-		let diagnostic = Diagnostic::for_node(DiagnosticCode::AmbiguousSymbol, node, message);
-		w.diag_full(diagnostic.with_alternatives(&["the numeral .1"]));
-	}
-	for node in tildes_like_compounds(&lin.tokens) {
-		w.diag_full(
-			Diagnostic::for_node(
-				DiagnosticCode::AmbiguousSymbol,
-				node,
-				"a tilde and kappa here are the same braille as a tilde with an equals sign under it, which is how they \
-				 will be read",
-			)
-			.with_alternatives(&["a tilde that means \"not\", and the Greek letter kappa"]),
-		);
-	}
-	for (node, name) in function_lookalikes(&lin.tokens) {
-		w.diag_full(
-			Diagnostic::for_node(
-				DiagnosticCode::AmbiguousSymbol,
-				node,
-				format!(
-					"letters written side by side here are the same braille as the function name {name}, which is \
-					 how they will be read",
-					name = quote(name)
-				),
-			)
-			.with_alternatives(&["the letters, each on its own"]),
-		);
-	}
-	let mut rendered = w.finish(Notation::Nemeth);
+	check_line(&mut w, &tokens);
 	// Words are read as words by what is around them, so whether these will be is found by reading them. Enough letters side by side may be taken for one. Anything else is reported only if it is read as something different.
-	let words = lin.tokens.iter().any(|t| matches!(t.kind, Kind::Word { .. })) || letters_like_word(&lin.tokens);
+	let may_be_words =
+		|tokens: &[Token]| tokens.iter().any(|t| matches!(t.kind, Kind::Word { .. })) || letters_like_word(tokens);
+	let mut words = may_be_words(&tokens);
+	if !lin.tables.is_empty() {
+		let text = |cells: &[Cell]| cells.iter().map(|&cell| encoding.encode(cell)).collect::<String>();
+		let mut laid: Vec<Option<Laid>> = std::mem::take(&mut lin.tables).into_iter().map(Some).collect();
+		let mut written = Vec::with_capacity(places.len());
+		for (index, at) in places {
+			let Some(table) = laid[index].take() else { continue };
+			let rows = table.rows.into_iter().map(|cells| {
+				let entry = |(column, (cell, tokens)): (usize, (NodeId, Vec<Token>))| {
+					words |= may_be_words(&tokens);
+					let enclosed = table.statements && column == 0;
+					let Emitted { writer: mut written, raised, .. } =
+						emit(&tokens, &lin.levels, encoding, false, enclosed);
+					check_line(&mut written, &tokens);
+					let returns = raised.then(|| text(&[nem::DOT5]));
+					spatial::Entry { cell, written, hangs: 0, returns }
+				};
+				cells.into_iter().enumerate().map(entry).collect()
+			});
+			written.push(spatial::Table {
+				group: table.group,
+				table: table.table,
+				at,
+				rows: rows.collect(),
+				open: (text(&table.open.0), table.open.1),
+				close: table.close.map(|(cells, name)| (text(&cells), name)),
+				closed: table.closed,
+				rules: table.rules,
+				rule: text(&linearize::cells(nem::BAR.braille)),
+				// Rule 25.8.3.d.
+				empty: Some(text(&linearize::cells(nem::DASH.braille))),
+			});
+		}
+		w = spatial::lay_out(w, written, None, encoding.encode(Cell::BLANK), tree.id)?;
+	}
 	let notices = if words || lin.doubtful { Notices::Report } else { Notices::Ignore };
 	// What could not be written was left out, and has no braille of its own; what it was between can run together, two numerals into one, and that is reported too, since the braille then says something that was not meant.
-	read_back(tree, &mut rendered, options, notices, super::parser::parse);
-	rendered
+	Some((w.finish(Notation::Nemeth), notices, lin.ordinary))
 }

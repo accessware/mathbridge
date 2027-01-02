@@ -259,6 +259,16 @@ pub(crate) fn cells(input: &str, encoding: Option<BrailleEncoding>) -> (Vec<(Opt
 	(cells, mixed)
 }
 
+/// Reports that Unicode braille and ASCII braille are mixed in what `parsed` was read from, at `span`.
+#[cfg(any(feature = "nemeth", feature = "ueb"))]
+pub(crate) fn report_mixed(parsed: &mut crate::Parsed, span: crate::text::Span) {
+	let message =
+		"Unicode braille and ASCII braille are mixed here; each character was read as the braille it stands for";
+	let at = parsed.diagnostics.partition_point(|d| d.span.is_some_and(|other| other.start < span.start));
+	let diagnostic = crate::diag::Diagnostic::new(crate::diag::DiagnosticCode::MixedBraille, span, message);
+	parsed.diagnostics.insert(at, diagnostic.with_alternatives(&["print"]));
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

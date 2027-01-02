@@ -76,7 +76,9 @@ jobs:
           cargo package --list -p mathbridge-cli --locked > cli.txt
           grep -qx LICENSE cli.txt
           grep -qx README.md cli.txt
-          cargo package -p mathbridge -p mathbridge-cli --locked
+          cargo package -p mathbridge --locked
+          # With the library as it is here. The one on crates.io has the same version until the next release, and may not have all that the tool uses.
+          cargo package -p mathbridge-cli --locked --config 'patch.crates-io.mathbridge.path="crates/mathbridge"'
       # The `rust-version` in Cargo.toml is a promise: the oldest Rust it names builds both crates.
       - name: The oldest Rust
         run: |
