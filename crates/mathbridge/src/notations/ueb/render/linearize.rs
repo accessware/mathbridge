@@ -191,6 +191,11 @@ impl Linearizer {
 			return;
 		}
 		match &node.kind {
+			// With its brackets, which would be empty.
+			NodeKind::Group { body, .. } if body.only_table().is_some() => {
+				self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string());
+			}
+			NodeKind::Table { .. } => self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string()),
 			NodeKind::Row(items) => self.items(items, height + 1),
 			NodeKind::Number(text) if let Some((face, plain)) = faces::split_number(text) => {
 				self.styled_number(node, face, &plain);
@@ -705,6 +710,7 @@ fn is_item(node: &Node) -> bool {
 		}
 		NodeKind::Row(_)
 		| NodeKind::Stack { .. }
+		| NodeKind::Table { .. }
 		| NodeKind::Scripts { .. }
 		| NodeKind::Modified { .. }
 		| NodeKind::Unknown { .. } => false,

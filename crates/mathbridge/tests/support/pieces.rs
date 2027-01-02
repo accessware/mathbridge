@@ -3,6 +3,18 @@
 use mathbridge::Notation;
 
 pub const LATEX_PIECES: &[&str] = &[
+	r"\begin{pmatrix}",
+	r"\end{pmatrix}",
+	r"\begin{array}{r|l}",
+	r"\begin{array}{*{2}{c",
+	r"\end{array}",
+	r"\begin{aligned}",
+	r"\end{aligned}",
+	r"\end{cases}",
+	r"\\[2pt]",
+	r"\hline",
+	r"\begin{matrix}a&b\\c&d\end{matrix}",
+	r"\left.\begin{matrix}a\\b\end{matrix}\right\}",
 	"\\triangle",
 	"\\square ",
 	"\\angle ",
@@ -206,6 +218,16 @@ pub const UEB_PIECES: &[&str] = &[
 ];
 
 pub const ASCIIMATH_PIECES: &[&str] = &[
+	"[[",
+	"],[",
+	"]]",
+	",|,",
+	"([a,b],[c,d])",
+	"{(a,b),(c,d):}",
+	"|(a,b),(c,d)|",
+	"((a,b))",
+	"{:[a],[b],[c]:}",
+	"[,]",
 	"del",
 	"/_",
 	"/_\\",
@@ -331,7 +353,13 @@ pub const ASCIIMATH_PIECES: &[&str] = &[
 ];
 
 pub const MATHML_PIECES: &[&str] = &[
-	// Elements that are not read, which are written back as they were if they can be, and what made that go wrong once: another prefix, attributes without quotation marks or twice over, and a control character.
+	"<mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr></mtable>",
+	"<mtable columnalign=\"right left\" columnlines=\"solid none\">",
+	"<mtd columnspan=\"2\">",
+	"<mtd/>",
+	"<mlabeledtr>",
+	"</mlabeledtr>",
+	// Tables, and elements that are not read, which are written back as they were if they can be, and what made that go wrong once: another prefix, attributes without quotation marks or twice over, and a control character.
 	"<mtable>",
 	"</mtable>",
 	"<mtr>",
@@ -467,7 +495,11 @@ pub const MATHML_PIECES: &[&str] = &[
 ];
 
 pub const OMML_PIECES: &[&str] = &[
-	// Elements that are not read, and one of another namespace.
+	"<m:m><m:mr><m:e><m:r><m:t>a</m:t></m:r></m:e><m:e/></m:mr></m:m>",
+	"<m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val=\"2\"/><m:mcJc m:val=\"left\"/></m:mcPr></m:mc></m:mcs></m:mPr>",
+	"<m:eqArr><m:e><m:r><m:t>a&amp;=b</m:t></m:r></m:e></m:eqArr>",
+	"<m:r><m:t>&amp;</m:t></m:r>",
+	// Matrices and arrays of equations, and an element of another namespace.
 	"<m:m>",
 	"</m:m>",
 	"<m:mr>",
@@ -611,6 +643,14 @@ pub const OMML_PIECES: &[&str] = &[
 
 /// The constructs of UnicodeMath, its shorthands and keywords, and the characters that only it gives a meaning.
 pub const UNICODEMATH_PIECES: &[&str] = &[
+	"{■(",
+	"┤",
+	"Ⓒ(",
+	"ⓢ(",
+	"⒱(",
+	"@",
+	"█(a&=b@&=c)",
+	"|■(a@b)|",
 	"x",
 	"a",
 	"AB",

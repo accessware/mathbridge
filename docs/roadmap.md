@@ -14,14 +14,14 @@ In rough order of how often the notation occurs:
 2. The rest of the omission signs: omitted signs and digits.
 3. The style of a fraction line: diagonal and bevelled fractions as something the tree keeps, not only reads.
 4. Words and expressions in a typeface. Letters and numerals are done.
-5. Spatial arrangements: matrices, piecewise functions, systems of equations, aligned work. These need a two-dimensional braille layout and are a large step; they are most of what the OpenStax books have that is not read (`<mtable>`, in about 4,400 formulas).
+5. Spatial arrangements in braille: matrices, piecewise functions, systems of equations, aligned work. The tree has them, and every print notation reads and writes them. Braille needs a two-dimensional layout, which is a large step; they are most of what the OpenStax books have that braille leaves out (`<mtable>`, in about 4,400 formulas).
 
 Each addition should come with its code-book examples in the tests before it is called supported.
 
 ## Other notations
 
 - Word documents: a separate tool that takes the equations out of a `.docx` file and puts them in, so that the library keeps to the equations themselves. Before it, someone with Word should look at what the library writes.
-- UnicodeMath in Word. The reader follows Unicode Technical Note 28; what Word itself builds from the same text has still to be compared. Matrices, equation arrays, boxes, phantoms, and colour are kept but not read.
+- UnicodeMath in Word. The reader follows Unicode Technical Note 28; what Word itself builds from the same text has still to be compared. Boxes, phantoms, and colour are kept but not read.
 - Typst. Its mathematics is a linear notation much like AsciiMath, a reasonable first addition after 0.1:
   - `x^2`, `x_i`, `sqrt(x)`, and `frac(a, b)` are as in AsciiMath, and so is `/` with brackets that are not printed around what it divides, so the AsciiMath reader is the model. Letters by name (`alpha`, `RR`), typefaces as calls (`bold(x)`, `bb(R)`, `cal(A)`), quoted text, and `lr(...)` should fit the tree as it is.
   - The symbol list is large, and its names have variants (`arrow.r`, `arrow.r.double`). With no dependencies, it would be a table generated from Typst's own symbol data, which is Apache-2.0; `docs/research.md` would record it.

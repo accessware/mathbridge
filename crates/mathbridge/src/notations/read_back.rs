@@ -11,7 +11,7 @@ use crate::{
 	map::{Part, Segment},
 	symbols::{self as sym, OperatorClass, operator_class, prime_count, single_char},
 	text::Span,
-	tree::{Node, NodeId, NodeKind},
+	tree::{Align, Column, Node, NodeId, NodeKind, column_letters},
 };
 
 /// What to do where the braille is read as it was meant, but with a notice that it has another reading.
@@ -100,6 +100,7 @@ fn settle_as_printed(node: &mut Node) {
 			index.iter_mut().for_each(|part| settle_as_printed(part));
 			settle_as_printed(radicand);
 		}
+		NodeKind::Table { rows, .. } => rows.iter_mut().flatten().for_each(settle_as_printed),
 		NodeKind::Scripts { base, sub, sup, .. } => {
 			settle_as_printed(base);
 			sub.iter_mut().chain(sup).for_each(|part| settle_as_printed(part));
@@ -433,6 +434,7 @@ fn described(nodes: &[&Node]) -> Option<String> {
 				format!("{} with {marks}", described(&[base])?)
 			}
 			NodeKind::Fraction { .. } => "a fraction".to_string(),
+			NodeKind::Table { .. } => "a table".to_string(),
 			NodeKind::Radical { index: Some(_), .. } => "a root with an index".to_string(),
 			NodeKind::Radical { .. } => "a square root".to_string(),
 			NodeKind::Group { open, close, .. } => format!("the brackets \"{open}{}\"", close.as_deref().unwrap_or("")),
@@ -486,10 +488,11 @@ fn name_of(head: &str) -> Option<String> {
 	let mut words = head.split(' ');
 	let first = words.next()?;
 	Some(match first {
-		"row" | "end" | "space" | "unknown" => return None,
+		"row" | "cells" | "end" | "space" | "unknown" => return None,
 		"text" => format!("the word \"{}\"", head.strip_prefix("text ")?),
 		"group" => format!("the brackets \"{}\"", head.strip_prefix("group ")?.replace('?', "")),
 		"fraction" => "a fraction".to_string(),
+		"table" => "a table".to_string(),
 		"radical" if flag(words.next()) => "a root with an index".to_string(),
 		"radical" => "a square root".to_string(),
 		"scripts" | "modified" => {
@@ -546,7 +549,7 @@ fn is_closed(tree: &Node) -> bool {
 			NodeKind::Fraction { denominator, closed, .. } | NodeKind::Stack { lower: denominator, closed, .. } => {
 				*closed && denominator.is_some()
 			}
-			NodeKind::Radical { closed, .. } => *closed,
+			NodeKind::Radical { closed, .. } | NodeKind::Table { closed, .. } => *closed,
 			NodeKind::Scripts { open, .. } => open.is_none(),
 			NodeKind::Modified { open, .. } => open.is_none(),
 			_ => true,
@@ -609,6 +612,25 @@ fn outline(node: &Node, notation: Notation, out: &mut Vec<(String, NodeId)>, ski
 		NodeKind::Fraction { denominator, closed, .. } => format!("fraction {} {closed}", denominator.is_some()),
 		// Braille has no closing sign for one, and has the indicator that comes between the parts in any case.
 		NodeKind::Stack { .. } => "stack".to_string(),
+		NodeKind::Table { rows, columns, closed } => {
+			// Where the cells of a column are is for the eye, and not every notation has a way to say it. Each says what it can, and what is lost is in the documentation. A writer that cannot write a rule reports that.
+			let columns: Vec<Column> = match notation {
+				Notation::AsciiMath => columns.iter().map(|c| Column { align: Align::Center, ..*c }).collect(),
+				Notation::UnicodeMath => vec![Column::default(); columns.len()],
+				Notation::Omml => columns.iter().map(|c| Column::new(c.align)).collect(),
+				_ => columns.clone(),
+			};
+			out.push((format!("table {} {closed}", column_letters(&columns)), node.id));
+			for cells in rows {
+				out.push(("cells".to_string(), node.id));
+				// An empty cell at the end of a row prints as none does.
+				let last = cells.iter().rposition(|cell| !cell.is_empty_row()).map_or(0, |at| at + 1);
+				cells[..last].iter().for_each(|cell| outline(cell, notation, out, skip));
+				out.push(("end".to_string(), node.id));
+			}
+			out.push(("end".to_string(), node.id));
+			return;
+		}
 		NodeKind::Radical { index, closed, .. } => format!("radical {} {closed}", index.is_some()),
 		// Nor has Nemeth a sign that closes a script.
 		NodeKind::Scripts { sub, sup, .. } if notation == Notation::Nemeth => {

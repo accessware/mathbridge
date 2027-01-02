@@ -28,6 +28,7 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | Large operators | `∑ ∏ ⋂ ⋃ ⋀ ⋁` and `∫ ∬ ∭`, with limits over and under them or at the side. |
 | Primes | `′`, `″`, and `‴`. As in TeX, primes are the first items of a superscript: `x′²` is `x` with the superscript `′2`. |
 | Nesting | Any of the above inside any other, to a depth of 64. |
+| Tables | Matrices, determinants, cases, and aligned equations: rows of cells, in print only. Each column is set at the left, in the middle, or at the right, and can have a line after it. The rows need not be equally long. Brackets, bars, or a brace around one are a group with the table in it. Neither braille code has them here yet: a table is left out of braille, with the delimiters around it, and reported. |
 | Unfinished forms | Each of the above with a part missing or not yet closed. |
 
 ## LaTeX
@@ -103,7 +104,8 @@ The subset is small on purpose. See `docs/limitations.md` for what is missing an
 | `\begin{equation} ... \end{equation}` around the whole input, and the same with `equation*`, `displaymath`, and `math` | Passed over. Without the `\end`, reported as `incomplete`. |
 | `\label{}`, `\nonumber`, `\notag` | Passed over, with the name in the braces. |
 | `\tag{}`, `\tag*{}` | One thing that was not understood, with what is in the braces, reported as `unsupported`. |
-| `\begin{} ... \end{}` otherwise | No environment is read. The whole, with what is in it, is one thing that was not understood, reported as `unsupported`; without its `\end`, it goes on to the end of the braces it is in or of the input, and is `incomplete` as well. An `\end` with nothing to end is `malformed`. |
+| `matrix`, `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix`, `Vmatrix`, `smallmatrix` and the same with delimiters, `cases`, `dcases`, `rcases`, `drcases`, `array`, `aligned`, `align`, `flalign`, `split`, `eqnarray`, `gathered`, `gather`, and those with `*`, in `\begin{} ... \end{}` | A table, in the delimiters that the environment prints. `&` begins a cell, and `\\` or `\cr` a row; a `\\` with nothing after it but the `\end` begins none. `\\[2pt]` and `\\*` are passed over as `\\` is. In the argument of `array`, `l`, `c`, `r`, `\|` between columns, `*{3}{c}`, and `@{}` with nothing in it or only space are read. A line at the side of the table, `\hline`, `\cline`, `\multicolumn`, `\intertext`, and any other kind of column are `unsupported`. |
+| `\begin{} ... \end{}` otherwise | Not read. The whole, with what is in it, is one thing that was not understood, reported as `unsupported`; without its `\end`, it goes on to the end of the braces it is in or of the input, and is `incomplete` as well. An `\end` with nothing to end is `malformed`. |
 
 Print does not show which kind a single vertical bar is. The first one directly inside braces, after an operand, is read as "such that", so is one straight after what `∃` introduces (`∃x∣`, `∃x∈A∣`), and every other as the unspaced bar ("divides", "given"). The reading is reported as `ambiguous` if it is in doubt: in braces, if no condition seems to follow; elsewhere, if a sign of comparison does. A bar whose partner could still come is reported as `ambiguous` too. MathML is read the same way.
 
@@ -142,7 +144,9 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `norm(x)` | Double vertical bars. |
 | `"___"` | A blank to be filled in: low lines in text, of any number. Outside text `_` begins a subscript. |
 | `a/b`, `frac(a)(b)` | A fraction. |
-| `((n),(k))`, `{:(n),(k):}` | A matrix of two rows with one entry in each: one thing over another, in parentheses or in nothing. In parentheses it is reported as `ambiguous`, since it may be a column vector. |
+| `[[a,b],[c,d]]`, `((a,b),(c,d))`, `\|[a,b],[c,d]\|` | A table in those brackets: rows in `( )` or `[ ]`, with commas between them, and as many cells in each. In the other brackets, such as `{ }`, only rows in `[ ]` or rows before `:}` are. A column with only a bar in every row is a line between the two beside it. The cells are centred, or at the left before `:}`. One row in parentheses, as in `((a,b))`, is reported as `ambiguous`. |
+| `{[a,b],[c,d]:}`, `{:[a,b],[c,d]:}` | A table with a brace before it and nothing after it, as cases have, and one with nothing around it. |
+| `((n),(k))`, `{:(n),(k):}` | A matrix of two rows with one entry in each, in parentheses: one thing over another, in parentheses or in nothing. In parentheses it is reported as `ambiguous`, since it may be a column vector, which `([n],[k])` is. |
 | `sqrt x`, `root(3)(x)` | Radicals. |
 | `^`, `_`, `'` | Scripts and primes. A minus sign straight after `^`, `_`, or `/` goes with what follows it (`x^-1`). |
 | `²`, `₁`, `½`, and the other characters that are scripts or fractions | What they stand for: `x²` is `x^2`, and `½` is `1/2` as one thing. |
@@ -159,13 +163,13 @@ The language is the one described at <https://asciimath.org>. Where that leaves 
 | `and`, `or`, `if` | Words. |
 | The characters themselves, such as `≤` or `α` | The same signs and letters. |
 
-These are kept and reported as `unsupported`: matrices and determinants (the brackets and commas are read as such), the typefaces `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
+These are kept and reported as `unsupported`: the typefaces `bbsf`, `bbfr`, `bbcc`, `sfit`, `bbit`, and `bbsfit`, `color`, `cancel`, and every symbol of the site that is not in the tree, such as `ox` and `gcd`.
 
 A few things are not read as the reference implementation prints them, because what it prints cannot have been meant. `x^2_1` is read as `x_1^2`, `y'/2` as a fraction with the whole of `y'` over the line, and `^2` with nothing before it as a script with no base. Each is reported.
 
 ### Written
 
-As few spaces and brackets as will be read back the same: `x^2`, `a_(n+1)`, `(a+b)/c`, `2 pi r`. Names in letters (`xx`, `in`, `nn`) and arrows have a space on both sides. Roots and marks always have brackets (`sqrt(x)`). A single vertical bar is `|` if it is the only one within the brackets around it, and `:|:` otherwise. `{: :}` goes around what would be taken by a function name before it or could not carry a script (`sin{:x/2:}`, `{:1/2:}^2`), and an empty pair goes before brackets within brackets that would be printed as a matrix (`({::}(a,b))`). A sign with no name is written as the character itself. What the source left open is closed by default; `Unclosed::AsTyped` leaves it open.
+As few spaces and brackets as will be read back the same: `x^2`, `a_(n+1)`, `(a+b)/c`, `2 pi r`. Names in letters (`xx`, `in`, `nn`) and arrows have a space on both sides. Roots and marks always have brackets (`sqrt(x)`). A single vertical bar is `|` if it is the only one within the brackets around it, and `:|:` otherwise. `{: :}` goes around what would be taken by a function name before it or could not carry a script (`sin{:x/2:}`, `{:1/2:}^2`), and an empty pair goes before brackets within brackets that would be printed as a matrix (`({::}(a,b))`). The rows of a table are in `[ ]`, and one with fewer cells than the others is filled up with empty ones. A table of one cell is reported, and only what is in it is written. A sign with no name is written as the character itself. What the source left open is closed by default; `Unclosed::AsTyped` leaves it open.
 
 ## UnicodeMath
 
@@ -201,14 +205,17 @@ UnicodeMath is the linear format of Word's equation editor, the text that is typ
 | `<= >= /= +- -+ -> << >> ~= ::` | The signs they stand for. A `/` before a sign puts a stroke through it. |
 | `\` before a sign | Only that sign: `a+\-b` is a plus and a minus. |
 | `"..."` | Words. `\"` is a quotation mark in them. |
+| `■(a&b@c&d)`, and `⒨`, `ⓢ`, `Ⓢ`, `⒱`, `⒩` | A table, with nothing around it, or in `( )`, `[ ]`, `{ }`, `\| \|`, or `‖ ‖`. `&` begins a cell and `@` a row. |
+| `█(a&=b@c&=d)` | Equations one under another: a table whose columns are at the right and at the left by turns. |
+| `Ⓒ(a&b@c&d)`, `{■(a&b@c&d)┤` | A table with a brace before it and nothing after it, as cases have. |
 | `ⅆ ⅇ ⅈ ⅉ ⅅ` | The letters d, e, i, j, D. |
 | Math italic letters, U+2212 | Letters and a minus sign, as Word writes them. |
 
-Kept as they are written and reported as unsupported: matrices (`■`), equation arrays (`█`), boxes (`□`, `▭`), phantoms and smashes, colour, sizes, `#` labels, and keywords that are not in the appendix.
+Kept as they are written and reported as unsupported: boxes (`□`, `▭`), phantoms and smashes, colour, sizes, `#` labels, and keywords that are not in the appendix.
 
 ### Written
 
-As few spaces and brackets as will be read back the same: `x^2`, `x_(n+1)`, `(a+b)/2`, `x^2 y`. `∛` and `∜` for those indices, `√(n&x)` for others. A fraction after a function name is in `〖 〗`. The signs of the shorthands, a solidus, and bars that would be read otherwise are written with a backslash. Letters that would spell a function name have a space of no width between them. What the source left open is closed by default; `Unclosed::AsTyped` leaves it open.
+As few spaces and brackets as will be read back the same: `x^2`, `x_(n+1)`, `(a+b)/2`, `x^2 y`. `∛` and `∜` for those indices, `√(n&x)` for others. A fraction after a function name is in `〖 〗`. The signs of the shorthands, a solidus, and bars that would be read otherwise are written with a backslash. Letters that would spell a function name have a space of no width between them. A table is written with `■`, aligned equations with `█`, and cases with `Ⓒ`. What the source left open is closed by default; `Unclosed::AsTyped` leaves it open.
 
 ## Office Math
 
@@ -232,15 +239,17 @@ Office Math, or OMML, is the XML in which Word keeps an equation: section 22.1 o
 | `<m:func>` | The name, and then what it applies to. |
 | `<m:d>` | A group. Several parts have the separator between them, a vertical bar if none is named. With no right delimiter the group is not closed. An empty left delimiter prints nothing, as `\left.` does in LaTeX; with a bar on the right and scripts on the group, as Word writes it, it is "evaluated at". |
 | `<m:acc>`, `<m:bar>`, `<m:groupChr>`, `<m:limLow>`, `<m:limUpp>` | Something over or under an expression. |
+| `<m:m>` | A table. `<m:mcJc>` says where in a column its cells are, and the middle is usual. |
+| `<m:eqArr>` | A table with a row for each line. `&` in a line begins a cell, and the columns are at the right and at the left by turns. |
 | `<m:box>` | What is in it. |
 
 An element of Word's own in a formula is passed over if it marks a place (a bookmark or a comment). An insertion that is being tracked is read, and a deletion is left out and reported. Properties that only concern looks, such as fonts and alignment, are passed over silently.
 
-Kept and reported as unsupported: matrices, arrays of equations, boxes with lines, phantoms, and fractions with a slanted line.
+Kept and reported as unsupported: boxes with lines, phantoms, and fractions with a slanted line.
 
 ### Written
 
-The structures above, with nothing about fonts. A part that is missing is an empty element, which the standard calls an empty argument. An unclosed group is an `<m:d>` with an empty right delimiter. Marks other than accents, bars, braces, and arrows are written with `<m:limLow>` and `<m:limUpp>`. How far a sum, an integral, or a function goes is decided by the rule in `docs/architecture.md`.
+The structures above, with nothing about fonts. A part that is missing is an empty element, which the standard calls an empty argument. An unclosed group is an `<m:d>` with an empty right delimiter. A table is an `<m:m>`, and aligned equations are an `<m:eqArr>`; a line between two columns is left out and reported. Marks other than accents, bars, braces, and arrows are written with `<m:limLow>` and `<m:limUpp>`. How far a sum, an integral, or a function goes is decided by the rule in `docs/architecture.md`.
 
 ## Presentation MathML
 
@@ -264,11 +273,12 @@ The structures above, with nothing about fonts. A part that is missing is an emp
 | `<msqrt>`, `<mroot>` | A radical. |
 | `<msub>`, `<msup>`, `<msubsup>` | Scripts. |
 | `<mmultiscripts>`, with `<mprescripts/>` and `<none/>` | Scripts on either side. Several pairs on one side are scripts that are not simultaneous. A script that is an empty row is not there. |
+| `<mtable>`, `<mtr>`, `<mtd>` | A table, with `columnalign` on any of the three, and `columnlines`, in which `solid` and `dashed` are both a line. A cell that takes more than one row or column is reported. |
 | `<munder>`, `<mover>`, `<munderover>` | Something over or under an expression. The spacing and combining forms of a mark are read as one, and so are two dots and `¨`. |
 
-Namespace prefixes are ignored. Character references (`&#x3B1;`, `&#945;`) and the entity names in the table in `mathml.rs` (the predefined XML entities, and every name that HTML and MathML have for a character in this subset, such as `&oplus;`, `&CirclePlus;`, and `&Ropf;`) are decoded; a reference to a character that XML does not allow, such as `&#x1;`, is not. An attribute value may be in quotation marks or, as HTML allows, without them. All attributes are ignored but the two on `<mfrac>` above, `mathvariant` on a token or on `<mstyle>`, and the `data-notation` that this library writes on `<merror>`. An element that is not supported is passed over up to its own end tag, though something in it is left open.
+Namespace prefixes are ignored. Character references (`&#x3B1;`, `&#945;`) and the entity names in the table in `mathml.rs` (the predefined XML entities, and every name that HTML and MathML have for a character in this subset, such as `&oplus;`, `&CirclePlus;`, and `&Ropf;`) are decoded; a reference to a character that XML does not allow, such as `&#x1;`, is not. An attribute value may be in quotation marks or, as HTML allows, without them. All attributes are ignored but those on `<mfrac>` and in tables above, `mathvariant` on a token or on `<mstyle>`, and the `data-notation` that this library writes on `<merror>`. An element that is not supported is passed over up to its own end tag, though something in it is left open.
 
-Reported as unsupported: `<ms>`, `<mglyph>`, `<mfenced>`, `<menclose>`, `<mtable>`, `<mtr>`, `<mlabeledtr>`, `<mtd>`, `<maction>`, and `<annotation>` and `<annotation-xml>` outside `<semantics>`. Any other element name is reported as unknown. Content MathML is not read. `<merror>` is reported too; where it holds only text and says, in `data-notation`, what notation that is in, as this crate writes it, it is read as that notation's text, so that LaTeX this crate could not read comes back through MathML as it was.
+Reported as unsupported: `<ms>`, `<mglyph>`, `<mfenced>`, `<menclose>`, `<mlabeledtr>`, `<mtr>` and `<mtd>` outside a table, `<maction>`, and `<annotation>` and `<annotation-xml>` outside `<semantics>`. Any other element name is reported as unknown. Content MathML is not read. `<merror>` is reported too; where it holds only text and says, in `data-notation`, what notation that is in, as this crate writes it, it is read as that notation's text, so that LaTeX this crate could not read comes back through MathML as it was.
 
 The reader is tolerant: input may stop anywhere, including inside a tag. It is not a conforming XML parser (see `docs/limitations.md`).
 
@@ -498,12 +508,13 @@ Braille that lacks a grade 1 indicator it needs is read as mathematics, and repo
 | `tests/omml_spec.rs` | Examples from ECMA-376, section 22.1, and its defaults, are read as they say; what is outside the subset is kept and reported; and the XML written for each structure is the intended one. |
 | `tests/golden.rs` | Fifty-five expressions translate exactly in every direction between the first five notations, and through Office Math and back; sixty-three unfinished or faulty inputs give the expected output and the expected classes of diagnostic. The braille in this file was written by the library, not taken from the books. |
 | `tests/mapping.rs` | Which text corresponds to which, and where a cursor goes, for chosen cases in every direction. |
+| `tests/tables.rs` | Matrices, cases, and aligned equations in the five print notations: how each is read and written, through each of the others, unfinished, and left out of braille. |
 | `tests/scaling.rs` | Work grows with the input and no faster: each case, timed at a size large enough to measure and at four times that, must take less than six times as long. The cases are inputs that were once quadratic (primes, runs of `$`, invisible operators, words spelled out in grade 1, runs of upright letters, of full stops, and of modifiers), ordinary input in each notation, and editing linked texts. |
 | `tests/robustness.rs` | For every prefix, every suffix, every single deletion, and every single insertion of representative expressions in each notation: no panic, nothing lost, well-formed trees, valid segments and maps. Deep nesting and long input are bounded. |
 | `tests/properties.rs` | The same invariants for generated text; generated expressions survive being written and read back in each notation, and through each other notation. UEB is written without ambiguity, and unfinished LaTeX, UEB, and AsciiMath stay unfinished. The checks that writers make of their own output find nothing in the generated expressions in LaTeX, AsciiMath, MathML, and Office Math. In Nemeth they find something in at most 445 of 10,000, and in UnicodeMath in at most 426 of 3,000; those numbers may only go down. What the MathML and Office Math writers make of any input, and of generated trees, is taken by a conforming XML parser (`roxmltree`). Braille and print linked as in the web page, and edited in turn anywhere, stay whole: the text that was not edited is left alone or says what the edited one does, and a cursor anywhere is carried across. |
 | `fuzz/` | The same invariants, round trips, and edits to linked texts, for input that `cargo fuzz` varies by what code it reaches. It is run by hand; continuous integration checks only the inputs that it starts from. |
 | `tests/homework.rs` with `tests/support/homework.rs` | 160 expressions of the kind homework has, from arithmetic to calculus, statistics, and science, typed as people type them in LaTeX, are read without a problem, written in every notation without a problem, and read back from each as the same tree. A few that do not are listed with why, and the test checks that they still do not. Edits to either side of them, linked, may write the other side anew only as often as they did when that was counted. The braille is not checked against anything. |
-| `tools/openstax-check` | Every formula of an OpenStax book, which you fetch (see the tool), is read from its MathML, written in every notation, and read back, and what goes wrong is grouped. Of the 22,226 different formulas in the College Algebra, Algebra and Trigonometry, and Precalculus books, 14,576 go through every notation and back without a diagnostic; of the 29,017 in the three Calculus volumes, 18,843. Most of the rest are tables (`<mtable>`), words in text, and notes of ambiguity that the braille codes have. It is run by hand; the books are not in this repository. |
+| `tools/openstax-check` | Every formula of an OpenStax book, which you fetch (see the tool), is read from its MathML, written in every notation, and read back, and what goes wrong is grouped. Of the 22,226 different formulas in the College Algebra, Algebra and Trigonometry, and Precalculus books, 20,376 are read without a diagnostic, and 14,491 go through every notation and back without one; of the 29,017 in the three Calculus volumes, 27,978 and 18,630. Most of the rest have tables, which braille leaves out, words in text, and notes of ambiguity that the braille codes have. It is run by hand; the books are not in this repository. |
 | `tests/regressions.rs` | Each fault those tests found, as a fixed case. |
 | Unit tests in `src/` | The pieces: offsets, the tree, the source map, the XML tokenizer, and each parser and renderer. |
 | `tools/omml-check` | The validator of Microsoft's Open XML SDK accepts the Office Math written for 36 sample formulas and 4,000 generated ones. It checks the structure against the schema, not what Word shows. |

@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 
 use super::{
-	Quoted, Symbol, are_rows,
+	Quoted, Symbol, are_rows, is_comma,
 	lexer::{self, Kind, is_blank},
 	name_for_accent, name_for_face, name_for_function, name_for_identifier, name_for_operator, quoted,
 };
@@ -22,7 +22,7 @@ use crate::{
 	modified::{bars, has_limits, is_accent, is_mark, is_modified_numeral, only_sign},
 	sink::{Debts, Owed, Writer},
 	symbols::{self as sym, OperatorClass, is_function_name, leading_primes, operator_class, prime_count, single_char},
-	tree::{Node, NodeId, NodeKind, Slot},
+	tree::{Column, Node, NodeId, NodeKind, Slot, can_be_padded},
 	words::{in_one_text, printed_spaces},
 };
 
@@ -38,6 +38,7 @@ pub(super) fn render(tree: &Node, options: &Options) -> Rendered {
 		differential: false,
 		brackets: 0,
 		lone_bar: false,
+		in_table: false,
 		in_braces: false,
 		text_spaces: (false, false),
 		one_text: (false, false),
@@ -94,6 +95,8 @@ struct Renderer {
 	brackets: usize,
 	/// The single bar in the row is the only bar in the brackets around it.
 	lone_bar: bool,
+	/// The row written next is a cell of a table, in which a comma begins another cell.
+	in_table: bool,
 	/// The row written next stands directly between braces.
 	in_braces: bool,
 	/// Whether the item written next is text that needs a space inside its quotation marks, before it and after it.
@@ -132,6 +135,16 @@ fn is_differential(node: &Node) -> bool {
 
 fn is_d(node: &Node) -> bool {
 	matches!(&node.kind, NodeKind::Identifier(text) if text == "d")
+}
+
+/// True if `node` is brackets around a table and nothing else, which AsciiMath has no row of a matrix in.
+fn is_table(node: &Node) -> bool {
+	matches!(&node.kind, NodeKind::Group { body, .. } if body.only_table().is_some())
+}
+
+/// True if AsciiMath takes `rows`, each in brackets, for a matrix, which it does not if there is only one cell.
+fn has_rows(rows: &[Vec<Node>], columns: &[Column]) -> bool {
+	rows.len() > 1 || columns.len() > 1
 }
 
 /// True if `items` need no brackets around them as a part of a fraction.
@@ -342,7 +355,7 @@ impl Renderer {
 	fn inside(&mut self, row: &Node, close: &str, height: usize) {
 		match row.row_items() {
 			// Written as it stands, this would be a matrix.
-			Some(items) if are_rows(items, close, &|_| false) => self.row_from(items, height + 1, true),
+			Some(items) if are_rows(items, close, &is_table, &is_comma) => self.row_from(items, height + 1, true),
 			_ => self.items(row, height),
 		}
 	}
@@ -355,6 +368,7 @@ impl Renderer {
 	fn row_from(&mut self, items: &[Node], height: usize, apart: bool) {
 		let mut place = std::mem::take(&mut self.place);
 		let lone_bar = std::mem::take(&mut self.lone_bar);
+		let in_table = std::mem::take(&mut self.in_table);
 		self.spelled_out.extend(colons_to_spell_out(items, std::mem::take(&mut self.in_braces)));
 		let mut before = Reach::Nothing;
 		if let (true, Some(first)) = (apart, items.first()) {
@@ -374,7 +388,7 @@ impl Renderer {
 			self.one_text = in_one_text(items, i);
 			let digits_follow = items.get(i + 1).is_some_and(is_modified_numeral);
 			self.differential = i > 0 && is_d(&items[i - 1]) && is_differential(item);
-			if taken || prime {
+			if taken || prime || (in_table && is_comma(item)) {
 				self.kept_together(item, |r| {
 					(r.text_spaces, r.digits_follow) = (spaces, digits_follow);
 					r.node(item, height);
@@ -460,6 +474,16 @@ impl Renderer {
 			NodeKind::Group { open, body, close } => self.group(node, open, body, close.as_deref(), place, height),
 			NodeKind::Fraction { numerator, denominator, closed } => {
 				self.fraction(node.id, numerator, denominator.as_deref(), *closed, height);
+			}
+			NodeKind::Table { rows, columns, .. } if has_rows(rows, columns) => {
+				self.open("{:", node.id, Part::Open, "invisible bracket");
+				self.table(node, rows, columns, height);
+				self.close(":}", node.id, Part::Close, "invisible bracket");
+			}
+			NodeKind::Table { rows, .. } => {
+				let message = "AsciiMath has no table of one cell, and only what is in it was written";
+				self.problem(node, message.to_string());
+				rows.iter().flatten().for_each(|cell| self.items(cell, height + 1));
 			}
 			NodeKind::Stack { .. } => {
 				// AsciiMath looks for a matrix in invisible brackets too.
@@ -613,6 +637,56 @@ impl Renderer {
 		self.wrote_quoted();
 	}
 
+	/// The same for brackets that are printed: around a table and nothing else, they make a matrix of its rows. Those that are not printed, as around the parts of a fraction, would be printed then.
+	fn inside_printed(&mut self, row: &Node, close: &str, height: usize) {
+		match row.only_table() {
+			Some(table @ Node { kind: NodeKind::Table { rows, columns, .. }, .. }) if has_rows(rows, columns) => {
+				self.table(table, rows, columns, height + 1);
+			}
+			_ => self.inside(row, close, height),
+		}
+	}
+
+	/// The rows of a table, `[a,b],[c,d]`, for the brackets around them to make a matrix. The line after a column is a column of its own, with a bar in every row.
+	fn table(&mut self, node: &Node, rows: &[Vec<Node>], columns: &[Column], height: usize) {
+		let NodeKind::Table { closed, .. } = &node.kind else { return };
+		if !closed && !self.close_unclosed {
+			self.problem(node, "AsciiMath has no way to show that this is not finished".to_string());
+		}
+		let id = node.id;
+		let padded = can_be_padded(rows, columns.len());
+		if !padded {
+			self.problem(
+				node,
+				"AsciiMath has as many cells in every row, and the rows here are too uneven".to_string(),
+			);
+		}
+		for (i, cells) in rows.iter().enumerate() {
+			if i > 0 {
+				self.put(",", id, Part::Extra, "comma");
+			}
+			let width = if padded { columns.len() } else { cells.len().min(columns.len()) };
+			for (j, column) in columns[..width].iter().enumerate() {
+				let cell = cells.get(j);
+				let owner = cell.map_or(id, |cell| cell.id);
+				let part = if cell.is_some() { Part::Open } else { Part::Extra };
+				if j == 0 {
+					self.open("[", owner, part, "left bracket");
+				} else {
+					self.put(",", owner, part, "column separator");
+				}
+				self.in_table = true;
+				cell.and_then(Node::row_items).into_iter().for_each(|items| self.row(items, height + 2));
+				self.in_table = false;
+				if column.rule {
+					self.put(",", id, Part::Extra, "comma");
+					self.put("|", id, Part::Extra, "line between columns");
+				}
+			}
+			self.close("]", id, Part::Extra, "right bracket");
+		}
+	}
+
 	/// One thing over another, which AsciiMath has as a matrix of two rows: `(n),(k)`, for the brackets around it to make one. A comma in either would begin another column, which reading it back finds.
 	fn stack(&mut self, node: &Node, height: usize) {
 		let NodeKind::Stack { upper, lower, closed } = &node.kind else { return };
@@ -646,7 +720,7 @@ impl Renderer {
 			if plain {
 				self.open("|", node.id, Part::Open, "left vertical bar");
 				self.place = Place::inside(open);
-				self.inside(body, sym::BAR, height + 1);
+				self.inside_printed(body, sym::BAR, height + 1);
 				self.close("|", node.id, Part::Close, "right vertical bar");
 			} else {
 				self.put("abs", node.id, Part::Open, "absolute value symbol");
@@ -703,10 +777,13 @@ impl Renderer {
 			let comma = matches!(after, Some(Node { kind: NodeKind::Operator(op), .. }) if op == sym::COMMA);
 			self.lone_bar = count == 1 && !comma;
 		}
-		self.inside(body, close.unwrap_or_default(), height + 1);
+		self.inside_printed(body, close.unwrap_or_default(), height + 1);
 		self.lone_bar = false;
 		match close {
 			Some(sym::BAR) => self.close(":|", node.id, Part::Close, "right bracket"),
+			Some("") if body.only_table().is_some() => {
+				self.close(":}", node.id, Part::Close, "invisible bracket");
+			}
 			Some(close) if is_bracket(close) => self.close(spelling(close), node.id, Part::Close, "right bracket"),
 			Some(close) => self.problem(
 				node,
@@ -846,7 +923,7 @@ impl Renderer {
 			return;
 		}
 		self.open("(", id, Part::Extra, "left bracket");
-		self.row_from(items, height + 2, are_rows(items, ")", &|_| false));
+		self.row_from(items, height + 2, are_rows(items, ")", &is_table, &is_comma));
 		self.close_if(closed, ")", id, Part::After(slot), "right bracket");
 	}
 
@@ -896,7 +973,7 @@ impl Renderer {
 				[Node { id, kind: NodeKind::Operator(op) }] if mark_text(op).is_some() => {
 					self.put(mark_text(op).unwrap_or_default(), *id, Part::Atom, "operator");
 				}
-				_ => self.row_from(marks, height + 2, are_rows(marks, ")", &|_| false)),
+				_ => self.row_from(marks, height + 2, are_rows(marks, ")", &is_table, &is_comma)),
 			}
 			self.close_if(open != Some(slot), ")", node.id, Part::After(slot), "right bracket");
 			if open == Some(slot) && base.is_empty_row() {
@@ -910,7 +987,7 @@ impl Renderer {
 		if !base.is_empty_row() {
 			let alone = std::slice::from_ref(base);
 			self.row_from(base.row_items().unwrap_or(alone), height + 1, {
-				are_rows(base.row_items().unwrap_or(alone), ")", &|_| false)
+				are_rows(base.row_items().unwrap_or(alone), ")", &is_table, &is_comma)
 			});
 		}
 		for (id, part, closed) in closing.into_iter().rev() {

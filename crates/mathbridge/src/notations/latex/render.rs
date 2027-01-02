@@ -4,7 +4,10 @@
 
 use std::collections::HashSet;
 
-use super::{command_for_accent, command_for_face, command_for_function, command_for_identifier, command_for_operator};
+use super::{
+	WRITTEN_TABLES, command_for_accent, command_for_face, command_for_function, command_for_identifier,
+	command_for_operator,
+};
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::{
@@ -20,7 +23,7 @@ use crate::{
 		self as sym, OperatorClass, is_function_name, is_grouped_number, is_primes, leading_primes, operator_class,
 		prime_count, single_char, without_negation,
 	},
-	tree::{Node, NodeId, NodeKind, Slot},
+	tree::{Align, Column, Node, NodeId, NodeKind, Slot, are_aligned_equations, column_letters},
 	words::{in_one_text, printed_spaces},
 };
 
@@ -120,7 +123,62 @@ fn mark_command(op: &str) -> Option<&'static str> {
 	}
 }
 
+/// The environment that writes a table with these columns with nothing around it. A matrix of `amsmath` has at most ten columns.
+fn environment_for(columns: &[Column]) -> &'static str {
+	if columns.len() <= 10 && columns.iter().all(|column| *column == Column::default()) {
+		"matrix"
+	} else if are_aligned_equations(columns) {
+		"aligned"
+	} else {
+		"array"
+	}
+}
+
+/// The environment that writes a table with these columns and its delimiters too, if there is one.
+fn delimited_environment_for(open: &str, close: Option<&str>, columns: &[Column]) -> Option<&'static str> {
+	if environment_for(columns) == "matrix" {
+		return match (open, close) {
+			("(", Some(")") | None) => Some("pmatrix"),
+			("[", Some("]") | None) => Some("bmatrix"),
+			("{", Some("}") | None) => Some("Bmatrix"),
+			(sym::BAR, Some(sym::BAR) | None) => Some("vmatrix"),
+			(sym::DOUBLE_BAR, Some(sym::DOUBLE_BAR) | None) => Some("Vmatrix"),
+			_ => None,
+		};
+	}
+	let left = columns.len() <= 2 && columns.iter().all(|column| *column == Column::new(Align::Left));
+	(left && open == "{" && close.is_none_or(str::is_empty)).then_some("cases")
+}
+
 impl Renderer {
+	/// The table `node` as the environment called `name`, which writes the beginning and the end of `owner`: the table, or the group it is all of.
+	fn table(&mut self, node: &Node, owner: NodeId, name: &str, height: usize) {
+		let NodeKind::Table { rows, columns, closed } = &node.kind else { return };
+		let Some((_, begin, end)) = WRITTEN_TABLES.iter().find(|(other, ..)| *other == name) else { return };
+		if name == "array" {
+			self.put(&format!("{begin}{{{}}}", column_letters(columns)), owner, Part::Open, "environment");
+		} else {
+			self.put(begin, owner, Part::Open, "environment");
+		}
+		for (i, cells) in rows.iter().enumerate() {
+			for (j, cell) in cells.iter().enumerate() {
+				match (i, j) {
+					(0, 0) => {}
+					(_, 0) => self.put("\\\\", cell.id, Part::Open, "row separator"),
+					_ => self.put("&", cell.id, Part::Open, "column separator"),
+				}
+				self.items(cell, height + 1);
+			}
+		}
+		let ends_empty =
+			rows.len() > 1 && matches!(rows.last().map(Vec::as_slice), Some([only]) if only.is_empty_row());
+		if ends_empty && *closed {
+			// Without this the empty row would be only the end of the one before it.
+			self.put("\\\\", node.id, Part::Extra, "row separator");
+		}
+		self.put_if(*closed, end, owner, Part::Close, "environment");
+	}
+
 	/// Writes what is owed, since something is about to follow it.
 	fn settle(&mut self) {
 		for Owed { text, node, part, label } in self.owed.take() {
@@ -143,6 +201,10 @@ impl Renderer {
 		let needs_space = self.after_word && letter;
 		let reads_better = self.after_function && (letter || is_control_word(text));
 		let joins = mark == Some(':') && text.starts_with(':');
+		if text.starts_with(['[', '*']) && self.w.text.ends_with("\\\\") {
+			// After the end of a row these would say how much space to leave, or that the page is not to end there.
+			self.w.push("{}", node, Part::Extra, "empty group");
+		}
 		if needs_space || reads_better || joins {
 			self.w.push(" ", node, Part::Extra, "space");
 		}
@@ -333,7 +395,18 @@ impl Renderer {
 					_ => delimiter(print),
 				};
 				// A delimiter that prints nothing is `.` after `\left` or `\right`, and the other one of the pair then needs the other command. Those pair their delimiters, whatever they are, and so they are needed too where something left open inside would take the closing one.
-				let sized = open.is_empty() || close.as_deref() == Some("") || (close.is_some() && body.ends_open());
+				let tall = |item: &Node| matches!(item.kind, NodeKind::Table { .. });
+				let sized = open.is_empty()
+					|| close.as_deref() == Some("")
+					|| (close.is_some()
+						&& (body.ends_open() || body.row_items().is_some_and(|items| items.iter().any(tall))));
+				if let Some(table @ Node { kind: NodeKind::Table { columns, closed, .. }, .. }) = body.only_table()
+					&& close.is_some() == *closed
+					&& let Some(name) = delimited_environment_for(open, close.as_deref(), columns)
+				{
+					self.table(table, node.id, name, height + 2);
+					return;
+				}
 				if open == "("
 					&& close.as_deref() == Some(")")
 					&& !sized
@@ -430,6 +503,7 @@ impl Renderer {
 				let slots = [Slot::Upper, Slot::Lower];
 				self.two_arguments(node.id, slots, upper, lower.as_deref(), *closed, height);
 			}
+			NodeKind::Table { columns, .. } => self.table(node, node.id, environment_for(columns), height),
 			NodeKind::Radical { index, radicand, closed } => {
 				self.put("\\sqrt", node.id, Part::Open, "root command");
 				// The same goes for an index with nothing after it.

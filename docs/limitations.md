@@ -28,7 +28,7 @@ Not supported in any notation:
 - In Nemeth, one thing over another with no line between them and no parentheses around them, as in `\genfrac{}{}{0pt}{}{a}{b}`. Rule 15.6 is only about binomial coefficients. The writer puts the second directly under the first and says that it is not right.
 - Signs printed one on another (Rule 15.9).
 - `\prescript` and `\sideset` in LaTeX. Left scripts are read and written as `{}_a^b x`.
-- Matrices, tables, aligned equations, and every spatial arrangement.
+- Every spatial arrangement in braille: matrices, cases, aligned equations, and other tables, which are read and written in print only. Braille leaves them out and says so. In print, a cell that takes more than one row or column and lines between rows or around a table are not supported.
 - Typefaces other than bold, double-struck, script, Fraktur, and sans serif: italic as a distinction (Rule 7.4.3 and RUEB 9.1.1 leave it out, and so does the library), monospace, and two at once, such as bold Fraktur. Greek letters only in bold. Numerals only in bold, double-struck, and sans-serif type, which are all that Unicode has digits for (so not the script numeral of Example 7-8), and only all in one: a numeral with digits in two typefaces (Example 7-11) is read as two numerals. A UEB symbol indicator before a numeral of more than one digit sets only the first, and is reported. Words and expressions in a typeface (7-13 to 7-23), which take other indicators.
 - An omitted sign of comparison or operation (`16 ? 4`), an omitted digit inside a numeral, a gap in print, which UEB has the visible space for, and omission signs in spatial arrangements. A `?` between two operands is read as punctuation and reported as `ambiguous`. A dash is always read as a dash, also where it stands for something left out; a blank has to be written with low lines.
 - Numbers other than ASCII digits with at most one decimal point and commas grouping the whole part.
@@ -162,10 +162,13 @@ These are the places where the library does something the book does not spell ou
 - Diagonal fraction lines. A fraction written with a slanted line inside fraction indicators is read as an ordinary fraction and reported. The tree has no place for the style of the line.
 - Spacing. LaTeX spacing commands, and spaces in Nemeth other than those around comparison signs, after commas, and after function names, are passed over. In Nemeth the latter are reported, because a space there can carry meaning.
 - `\left` and `\right`, `\dfrac` and `\tfrac`. Sizing is not kept, though `\left|` and `\right|` do say which way a bar faces.
-- MathML attributes. All are ignored except the two on `<mfrac>` that make it something other than a fraction with a horizontal line, and `mathvariant` on a letter or a numeral. A `mathvariant` this library does not keep is reported; the rest are not.
+- MathML attributes. All are ignored except the two on `<mfrac>` that make it something other than a fraction with a horizontal line, those that set the columns of a table, and `mathvariant` on a letter or a numeral. A `mathvariant` this library does not keep is reported; the rest are not.
 - The argument of an unsupported LaTeX command is reported with the command, and then read as it is.
 - `\mathrm` and `\mathit`. Around a word of two letters or more, they are the word, as `\text` has it, which is how units and names are typed (`5\,\mathrm{kg}`, `\mathit{rate}`). So `\mathit{AB}` is a name and not A times B. Around anything else their letters are the plain ones, so `\mathrm{d}x` is `dx` and `\mathrm{H_2O}` is `H_2O`. A word comes back as `\text`.
 - A command or mathematics inside `\text` keeps the whole of it as unknown input, and reports it.
+- How far apart the rows and the columns of a table are, and whether a matrix is a small one.
+- Where a single cell is, if it is not where the rest of its column is: the column has the alignment of its first cell that is not empty.
+- Whether a row ends before the last column or has empty cells there. They look the same, and some notations can write only the second.
 
 ## Unfinished input
 
@@ -201,7 +204,7 @@ These are the places where the library does something the book does not spell ou
 
 ## LaTeX
 
-- The reader handles the mathematics inside math mode and nothing else. It does not expand macros, and does not process `%` comments. It reads no environments: one is kept whole, from its `\begin` to its `\end`, and reported. Those that only set off a formula, such as `equation`, are passed over, but only around the whole input: two formulas would run together. A `\label` is passed over, so it is not in what is written from the tree. A `\tag` is reported and left out of the braille.
+- The reader handles the mathematics inside math mode and nothing else. It does not expand macros, and does not process `%` comments. The only environments it reads are tables; any other is kept whole, from its `\begin` to its `\end`, and reported. Those that only set off a formula, such as `equation`, are passed over, but only around the whole input: two formulas would run together. A `\label` is passed over, so it is not in what is written from the tree. A `\tag` is reported and left out of the braille.
 - Unicode characters are accepted for the letters, signs, scripts, and fractions in the subset (`α`, `×`, `≤`, `²`, `½`). Other characters are reported.
 - A capital Greek letter that has no LaTeX command because it looks like a Latin letter (capital alpha, for instance) is written as the character itself and reported.
 - A letter in a typeface is written with one command to a letter (`\mathbf{A}\mathbf{B}`), and `\mathcal` for script, which standard LaTeX defines for capitals only. `\mathbf{AB}` is read, and kept when the other text of `Linked` is edited. `\boldsymbol{v}`, bold italic in print, is read as bold.
@@ -212,7 +215,8 @@ These are the places where the library does something the book does not spell ou
 - `P(x)/2` puts only the `x` over the line, as the reference does. Only `f`, `g`, and names such as `sin` take their brackets with them. `f'(x)/2` puts only the `x` over the line too, and that is reported.
 - `a/b/c` is a fraction and then a solidus, as in the reference, and is reported.
 - Vertical bars are paired by the rule that the LaTeX reader uses, which is not the one in the reference. For bars within bars, such as `|x+|y||`, the groups can differ. The characters printed are the same, but what is over a fraction line next to such a bar can differ too.
-- Matrices are read as brackets and commas, and reported.
+- A table is at the left if it has `:}` after it and centred otherwise. Where else the cells of a column were is lost, and is not reported. In `norm` and under a root, where a table can only be written in invisible brackets, it is at the left.
+- `((a,b))` is a matrix of one row, as in the reference, where a pair of numbers in brackets may be meant. It is reported.
 - `tt(ab)`, and anything else applied with a symbol that is not supported, keeps its argument without the brackets, so it is written back as `tt ab`.
 - The long arrows have no names of their own and are written as ordinary ones.
 - Line breaks, backquotes around mathematics in a page, and options that a page can set, such as a comma for the decimal point, are not known to the reader.
@@ -220,7 +224,8 @@ These are the places where the library does something the book does not spell ou
 ## UnicodeMath
 
 - Nothing here has been typed into Word. The reader follows the note, and where Word does otherwise, Word is what people will meet.
-- Matrices, equation arrays, boxes, phantoms, smashes, colour, and sizes are kept as they are written, not read.
+- Boxes, phantoms, smashes, colour, and sizes are kept as they are written, not read.
+- A table is centred, except for cases and aligned equations. Where else the cells of a column were is lost, and is not reported.
 - A space between operands is not printed, so `a b` is read as `ab`, as the note says. Spaces for their own sake, such as `\thinsp`, are not kept.
 - Function names are only the ones the library knows. The note lets a document add more.
 - Unusual combinations, such as a prime on `lim` that has a limit, are sometimes written in a way that would be read back as something else. That is reported each time as `unsupported`. It is common in the generated expressions of the property tests, which nest odd things: up to 426 of 3,000 there, a number that may only go down.
@@ -232,7 +237,7 @@ These are the places where the library does something the book does not spell ou
 - Only the element `<m:oMath>` is read and written, not `.docx` files or the linear format that can be typed in Word.
 - How far a sum, an integral, or a function goes is not seen in print, and the library chooses by a rule of its own. In Word this can change which characters are selected together or the space around a sign. It is not reported, since the characters are the same.
 - Where the limits of a sum go if the formula does not say is a setting of the document. The reader takes the usual one.
-- Boxes, spacing, alignment, breaks, sizes, and fonts are not kept.
+- Boxes, spacing, the alignment of a formula, breaks, sizes, and fonts are not kept.
 - The prefix `m` is written, with `w` for anything kept from Word's own elements. A reader of the output that looks only for other prefixes would not find it.
 
 ## Robustness and resources

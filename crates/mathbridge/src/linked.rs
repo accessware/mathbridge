@@ -469,6 +469,7 @@ fn key(kind: &NodeKind, part: Part) -> Key {
 		NodeKind::Group { open, close, .. } => ("group", if part == Part::Open { Some(open) } else { close.as_ref() }),
 		NodeKind::Fraction { .. } => ("fraction", None),
 		NodeKind::Stack { .. } => ("stack", None),
+		NodeKind::Table { .. } => ("table", None),
 		NodeKind::Radical { .. } => ("radical", None),
 		NodeKind::Scripts { .. } => ("scripts", None),
 		NodeKind::Modified { .. } => ("modified", None),

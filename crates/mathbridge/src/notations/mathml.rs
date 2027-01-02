@@ -1,6 +1,6 @@
 //! Presentation MathML.
 //!
-//! Reads and writes the token elements `<mn>`, `<mi>`, and `<mo>` and the layout elements `<mrow>`, `<mfrac>`, `<msqrt>`, `<mroot>`, `<msub>`, `<msup>`, and `<msubsup>`, inside an optional `<math>`. Any other element is kept whole as an unknown node and reported. `docs/coverage.md` has the details.
+//! Reads and writes the token elements `<mn>`, `<mi>`, and `<mo>` and the layout elements `<mrow>`, `<mfrac>`, `<msqrt>`, `<mroot>`, `<msub>`, `<msup>`, `<msubsup>`, `<mmultiscripts>`, `<munder>`, `<mover>`, `<munderover>`, and `<mtable>`, inside an optional `<math>`. Any other element is kept whole as an unknown node and reported. `docs/coverage.md` has the details.
 //!
 //! * This file: the options and the entity table.
 //! * `parser`: recursive descent over the tokens of the crate's XML tokenizer.
@@ -10,7 +10,10 @@ mod parser;
 mod render;
 
 pub use super::options::MathMlOptions;
-use crate::{Options, Parsed, Rendered, tree::Node};
+use crate::{
+	Options, Parsed, Rendered,
+	tree::{Align, Node},
+};
 
 /// The MathML namespace.
 pub const NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
@@ -21,6 +24,15 @@ pub(crate) fn parse(input: &str, options: &Options) -> Parsed {
 
 pub(crate) fn render(tree: &Node, options: &Options) -> Rendered {
 	render::render(tree, options)
+}
+
+/// What `columnalign` calls `align`.
+fn align_name(align: Align) -> &'static str {
+	match align {
+		Align::Left => "left",
+		Align::Center => "center",
+		Align::Right => "right",
+	}
 }
 
 /// Named character references this crate decodes: the five XML built-ins, and all the HTML and MathML names for the characters in its subset, in order of name, by which they are found. The values are those of the W3C's *XML Entity Definitions for Characters*, checked against the HTML5 entity table; only `cdots` is not in either.

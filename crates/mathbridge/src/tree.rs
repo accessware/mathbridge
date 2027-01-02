@@ -7,9 +7,10 @@
 //! # Shape
 //!
 //! * The root is always a [`NodeKind::Row`].
-//! * Every child slot that can hold a sequence (numerator, denominator, the two parts of a stack, radicand, index, group body, subscript, superscript) holds a `Row`, even when it has one item or none.
+//! * Every child slot that can hold a sequence (numerator, denominator, the two parts of a stack, radicand, index, group body, subscript, superscript, cell of a table) holds a `Row`, even when it has one item or none.
 //! * A `Row` never directly contains another `Row`. Invisible grouping (`{...}` in LaTeX, `<mrow>` in MathML) is flattened, because it has no printed form.
 //! * The base of a [`NodeKind::Scripts`] is the single item the scripts attach to. It is a `Row` only when that row is empty (nothing to attach to) or has several items (an invisible group such as `{ab}^2`). The base of a [`NodeKind::Modified`] is the same.
+//! * A [`NodeKind::Table`] has at least one row, and each of its rows at least one cell. Rows need not have equally many: a cell missing at the end of one is a cell not written, and prints as an empty one does. There is a [`Column`] for each cell of the longest row, and the last has no rule after it, since a rule is between two columns.
 //! * Things printed one farther out than another, over or under the same expression, are nested [`NodeKind::Modified`] nodes, the nearest innermost, with what is over and what is under at the same remove in the same node. So unless something in it is unclosed, the base of such a node is another one only if that has something on each side that the outer one does.
 //!
 //! [`Node::check_invariants`] verifies these rules.
@@ -107,6 +108,15 @@ pub enum NodeKind {
 		/// False if the input ended inside the stack.
 		closed: bool,
 	},
+	/// Things laid out in rows and columns: a matrix, the lines of a definition by cases, or equations one under another with their signs lined up. What is printed around it is not part of it: a matrix in brackets is a [`NodeKind::Group`] that holds this and nothing else, and so is a list of cases, whose group has a brace to open it and `Some("")` to close it.
+	Table {
+		/// The rows from the top, each with its cells from the left. Every cell is a `Row`.
+		rows: Vec<Vec<Node>>,
+		/// How the columns are set, one for each cell of the longest row.
+		columns: Vec<Column>,
+		/// False if the input ended inside the table.
+		closed: bool,
+	},
 	/// A radical with a vinculum.
 	Radical {
 		/// The index (the `3` of a cube root), if one is written. Always a `Row` when present.
@@ -151,6 +161,79 @@ pub enum NodeKind {
 	},
 }
 
+/// How a column of a [`NodeKind::Table`] is set. Centred with no rule after it, unless it says otherwise.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[non_exhaustive]
+pub struct Column {
+	/// Where in the column its cells are.
+	pub align: Align,
+	/// True if a vertical line is between this column and the next, as in an augmented matrix.
+	pub rule: bool,
+}
+
+impl Column {
+	/// A column with its cells at `align` and no rule after it.
+	pub fn new(align: Align) -> Column {
+		Column { align, rule: false }
+	}
+
+	/// The same column with a vertical line between it and the next.
+	pub fn with_rule(self) -> Column {
+		Column { rule: true, ..self }
+	}
+}
+
+/// Where in a column of a table its cells are.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Align {
+	/// At the left.
+	Left,
+	/// In the middle.
+	#[default]
+	Center,
+	/// At the right.
+	Right,
+}
+
+/// `columns` as LaTeX's `array` has them: `l`, `c`, and `r`, with `|` for a rule.
+pub(crate) fn column_letters(columns: &[Column]) -> String {
+	let mut out = String::with_capacity(columns.len());
+	for column in columns {
+		out.push(match column.align {
+			Align::Left => 'l',
+			Align::Center => 'c',
+			Align::Right => 'r',
+		});
+		if column.rule {
+			out.push('|');
+		}
+	}
+	out
+}
+
+/// `columns` made to fit `rows`: one for each cell of the longest, with no rule after the last. Those that are not there are centred.
+pub(crate) fn fit_columns(rows: &[Vec<Node>], mut columns: Vec<Column>) -> Vec<Column> {
+	columns.resize(rows.iter().map(Vec::len).max().unwrap_or(0), Column::default());
+	if let Some(last) = columns.last_mut() {
+		last.rule = false;
+	}
+	columns
+}
+
+/// True if the rows of a table that is `width` cells wide can be filled up with empty cells where a notation wants them all as long. In a table with very many rows and one that is very long, that would be out of proportion to what is in it.
+#[cfg(any(feature = "asciimath", feature = "omml"))]
+pub(crate) fn can_be_padded(rows: &[Vec<Node>], width: usize) -> bool {
+	/// The most cells that are added.
+	const MOST: usize = 1000;
+	rows.iter().map(|cells| width - cells.len()).sum::<usize>() <= MOST
+}
+
+/// True if `columns` are at the right and at the left by turns, as equations with their signs lined up are set.
+pub(crate) fn are_aligned_equations(columns: &[Column]) -> bool {
+	let turns = [Align::Right, Align::Left].into_iter().cycle();
+	columns.len() > 1 && columns.iter().zip(turns).all(|(column, align)| *column == Column::new(align))
+}
+
 /// Names a child position of a node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[non_exhaustive]
@@ -179,6 +262,8 @@ pub enum Slot {
 	Under,
 	/// What is over the base of a [`NodeKind::Modified`].
 	Over,
+	/// A cell of a [`NodeKind::Table`].
+	Cell,
 }
 
 impl Node {
@@ -212,12 +297,20 @@ impl Node {
 		}
 	}
 
+	/// The table that is all of this row, if one is. In brackets that is a matrix.
+	pub(crate) fn only_table(&self) -> Option<&Node> {
+		match self.row_items() {
+			Some([only @ Node { kind: NodeKind::Table { .. }, .. }]) => Some(only),
+			_ => None,
+		}
+	}
+
 	/// True if this is a row with no items.
 	pub fn is_empty_row(&self) -> bool {
 		matches!(&self.kind, NodeKind::Row(items) if items.is_empty())
 	}
 
-	/// The direct children, each with the slot it occupies. Row items come back with `None`. The order is the canonical one used throughout the crate: index before radicand, base before subscript before superscript, and what is under before what is over.
+	/// The direct children, each with the slot it occupies. Row items come back with `None`. The order is the canonical one used throughout the crate: index before radicand, base before subscript before superscript, and what is under before what is over. The cells of a table come row by row.
 	pub fn children(&self) -> impl DoubleEndedIterator<Item = (Option<Slot>, &Node)> {
 		/// The parts of a construct, each with its place, of which there are at most three.
 		type Parts<'a> = [Option<(Slot, &'a Node)>; 3];
@@ -225,12 +318,17 @@ impl Node {
 		fn part(slot: Slot, node: &Option<Box<Node>>) -> Option<(Slot, &Node)> {
 			node.as_deref().map(|node| (slot, node))
 		}
+		let rows: &[Vec<Node>] = match &self.kind {
+			NodeKind::Table { rows, .. } => rows,
+			_ => &[],
+		};
 		let (items, parts): (&[Node], Parts<'_>) = match &self.kind {
 			NodeKind::Row(items) => (items, [None; 3]),
 			NodeKind::Number(_)
 			| NodeKind::Identifier(_)
 			| NodeKind::Text(_)
 			| NodeKind::Operator(_)
+			| NodeKind::Table { .. }
 			| NodeKind::Unknown { .. } => (&[], [None; 3]),
 			NodeKind::Group { body, .. } => (&[], [Some((Slot::Body, body)), None, None]),
 			NodeKind::Fraction { numerator, denominator, .. } => {
@@ -248,7 +346,8 @@ impl Node {
 			}
 		};
 		let parts = parts.into_iter().flatten().map(|(slot, node)| (Some(slot), node));
-		items.iter().map(|node| (None, node)).chain(parts)
+		let cells = rows.iter().flatten().map(|cell| (Some(Slot::Cell), cell));
+		items.iter().map(|node| (None, node)).chain(parts).chain(cells)
 	}
 
 	/// The nodes directly inside this one, in reading order.
@@ -260,6 +359,7 @@ impl Node {
 			| NodeKind::Text(_)
 			| NodeKind::Operator(_)
 			| NodeKind::Unknown { .. } => Vec::new(),
+			NodeKind::Table { rows, .. } => rows.iter_mut().flatten().collect(),
 			NodeKind::Group { body, .. } => vec![body],
 			NodeKind::Fraction { numerator, denominator, .. }
 			| NodeKind::Stack { upper: numerator, lower: denominator, .. } => {
@@ -314,9 +414,10 @@ impl Node {
 		match &self.kind {
 			NodeKind::Row(items) => items.last().is_some_and(Node::ends_open),
 			NodeKind::Group { close, .. } => close.is_none(),
-			NodeKind::Fraction { closed, .. } | NodeKind::Stack { closed, .. } | NodeKind::Radical { closed, .. } => {
-				!closed
-			}
+			NodeKind::Fraction { closed, .. }
+			| NodeKind::Stack { closed, .. }
+			| NodeKind::Table { closed, .. }
+			| NodeKind::Radical { closed, .. } => !closed,
 			NodeKind::Scripts { sub, sup, open, .. } => {
 				open.is_some() || sup.as_ref().or(sub.as_ref()).is_some_and(|last| last.ends_open())
 			}
@@ -354,6 +455,15 @@ impl Node {
 				NodeKind::Stack { upper: au, lower: al, closed: ac },
 				NodeKind::Stack { upper: bu, lower: bl, closed: bc },
 			) => ac == bc && au.same_structure(bu) && opt(al, bl),
+			(
+				NodeKind::Table { rows: ar, columns: acolumns, closed: ac },
+				NodeKind::Table { rows: br, columns: bcolumns, closed: bc },
+			) => {
+				let same_cells = |(a, b): (&Vec<Node>, &Vec<Node>)| {
+					a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_structure(b))
+				};
+				ac == bc && acolumns == bcolumns && ar.len() == br.len() && ar.iter().zip(br).all(same_cells)
+			}
 			(
 				NodeKind::Radical { index: ai, radicand: ar, closed: ac },
 				NodeKind::Radical { index: bi, radicand: br, closed: bc },
@@ -406,6 +516,18 @@ impl Node {
 						slot_is_row("lower part", lower)?;
 					} else if *closed {
 						return Err(format!("Stack {} is closed but has no lower part", n.id.0));
+					}
+				}
+				NodeKind::Table { rows, columns, .. } => {
+					rows.iter().flatten().try_for_each(|cell| slot_is_row("cell", cell))?;
+					if rows.is_empty() || rows.iter().any(Vec::is_empty) {
+						return Err(format!("Table {} has no rows, or a row with no cells", n.id.0));
+					}
+					if rows.iter().map(Vec::len).max() != Some(columns.len()) {
+						return Err(format!("the columns of Table {} are not those of its longest row", n.id.0));
+					}
+					if columns.last().is_some_and(|last| last.rule) {
+						return Err(format!("Table {} has a rule after its last column", n.id.0));
 					}
 				}
 				NodeKind::Radical { index, radicand, .. } => {
@@ -480,12 +602,12 @@ impl Node {
 
 	/// A multi-line, indented rendering of the tree for people to read.
 	pub fn pretty(&self) -> String {
-		fn go(n: &Node, slot: Option<Slot>, depth: usize, out: &mut String) {
+		fn go(n: &Node, place: Option<String>, depth: usize, out: &mut String) {
 			for _ in 0..depth {
 				out.push_str("  ");
 			}
-			if let Some(slot) = slot {
-				out.push_str(&format!("{}: ", slot.name()));
+			if let Some(place) = place {
+				out.push_str(&format!("{place}: "));
 			}
 			let head = match &n.kind {
 				NodeKind::Row(items) if items.is_empty() => "row (empty)".to_string(),
@@ -512,6 +634,9 @@ impl Node {
 					let part = if lower.is_none() { " (no lower part yet)" } else { "" };
 					format!("stack{part}{}", if *closed { "" } else { " (unclosed)" })
 				}
+				NodeKind::Table { columns, closed, .. } => {
+					format!("table {:?}{}", column_letters(columns), if *closed { "" } else { " (unclosed)" })
+				}
 				NodeKind::Radical { closed, .. } => {
 					if *closed {
 						"radical".to_string()
@@ -527,8 +652,16 @@ impl Node {
 			};
 			out.push_str(&head);
 			out.push_str(&format!("  #{}\n", n.id.0));
+			if let NodeKind::Table { rows, .. } = &n.kind {
+				for (i, cells) in rows.iter().enumerate() {
+					for (j, cell) in cells.iter().enumerate() {
+						go(cell, Some(format!("cell {},{}", i + 1, j + 1)), depth + 1, out);
+					}
+				}
+				return;
+			}
 			for (slot, c) in n.children() {
-				go(c, slot, depth + 1, out);
+				go(c, slot.map(|slot| slot.name().to_string()), depth + 1, out);
 			}
 		}
 		let mut out = String::new();
@@ -553,6 +686,7 @@ impl Slot {
 			Slot::Superscript => "superscript",
 			Slot::Under => "under",
 			Slot::Over => "over",
+			Slot::Cell => "cell",
 		}
 	}
 }
@@ -599,6 +733,15 @@ impl fmt::Display for Node {
 				match lower {
 					Some(lower) => write!(f, "{lower}")?,
 					None => f.write_str("none")?,
+				}
+				f.write_str(if *closed { ")" } else { " unclosed)" })
+			}
+			NodeKind::Table { rows, columns, closed } => {
+				write!(f, "(table {:?}", column_letters(columns))?;
+				for cells in rows {
+					f.write_str(" (cells")?;
+					cells.iter().try_for_each(|cell| write!(f, " {cell}"))?;
+					f.write_str(")")?;
 				}
 				f.write_str(if *closed { ")" } else { " unclosed)" })
 			}
@@ -763,6 +906,21 @@ impl TreeBuilder {
 		self.node(NodeKind::Stack { upper, lower, closed: true })
 	}
 
+	/// A complete table, given the cells of each of its rows, each cell the items in it. Columns that `columns` does not go as far as are centred, and it may be empty. A matrix is this in brackets: `b.group("[", vec![table], "]")`.
+	pub fn table(&mut self, rows: Vec<Vec<Vec<Node>>>, columns: &[Column]) -> Node {
+		let mut rows: Vec<Vec<Node>> =
+			rows.into_iter().map(|cells| cells.into_iter().map(|cell| self.row(cell)).collect()).collect();
+		// No table is without a cell.
+		if rows.is_empty() {
+			rows.push(Vec::new());
+		}
+		for cells in rows.iter_mut().filter(|cells| cells.is_empty()) {
+			cells.push(self.row(Vec::new()));
+		}
+		let columns = fit_columns(&rows, columns.to_vec());
+		self.node(NodeKind::Table { rows, columns, closed: true })
+	}
+
 	/// A complete square root.
 	pub fn sqrt(&mut self, radicand: Vec<Node>) -> Node {
 		let radicand = Box::new(self.row(radicand));
@@ -870,6 +1028,28 @@ mod tests {
 		let a = Node::new(NodeId(1), NodeKind::Number("1".into()));
 		let dup = Node::new(NodeId(1), NodeKind::Row(vec![a]));
 		assert!(dup.check_invariants().is_err(), "duplicate ids");
+	}
+
+	#[test]
+	fn tables() {
+		let mut b = TreeBuilder::new();
+		let cells = vec![vec![vec![b.number("1")], vec![]], vec![vec![b.identifier("x")]]];
+		let table = b.table(cells, &[Column::new(Align::Left).with_rule()]);
+		let tree = b.row(vec![table]);
+		tree.check_invariants().unwrap();
+		assert_eq!(tree.to_string(), r#"(row (table "l|c" (cells (row (num "1")) (row)) (cells (row (id "x")))))"#);
+		assert_eq!(tree.depth(), 4);
+		assert!(tree.pretty().contains("cell 2,1: row"), "{}", tree.pretty());
+		let last: Vec<String> =
+			tree.row_items().unwrap()[0].children().rev().map(|(_, cell)| cell.to_string()).collect();
+		assert_eq!(last, [r#"(row (id "x"))"#, "(row)", r#"(row (num "1"))"#]);
+
+		// A rule is between two columns, and there is no table without a cell.
+		let empty = b.table(Vec::new(), &[Column::default().with_rule()]);
+		let empty = b.row(vec![empty]);
+		empty.check_invariants().unwrap();
+		assert_eq!(empty.to_string(), r#"(row (table "c" (cells (row))))"#);
+		assert!(!empty.same_structure(&tree) && tree.same_structure(&tree));
 	}
 
 	#[test]

@@ -4,7 +4,7 @@
 //!
 //! Two things take care. An operand runs on until a sign or a space, so a space is written after a script, a root, or a fraction that something follows: `x^2 y` and not `x^2y`. And brackets that are all there is of the part of a fraction, a script, or a root are not printed, so the brackets that are printed there are written twice: `((a+b))/2`.
 
-use super::{BRACKETS_OVER_UNDER, OVER_MARKS, UNDER_MARKS, has_limits, lexer};
+use super::{BRACKETS_OVER_UNDER, CASES, EQUATION_ARRAY, MATRIX, OVER_MARKS, UNDER_MARKS, has_limits, lexer};
 use crate::{
 	Notation, Options, Rendered, Unclosed,
 	bars::lost_in_print,
@@ -16,7 +16,7 @@ use crate::{
 		self as sym, FUNCTION_NAMES, OperatorClass, is_degree, is_function_name, is_large_operator, leading_primes,
 		operator_class, prime_count, single_char,
 	},
-	tree::{Node, NodeId, NodeKind, Slot},
+	tree::{Align, Column, Node, NodeId, NodeKind, Slot, are_aligned_equations},
 	words::{in_one_text, printed_spaces},
 };
 
@@ -160,7 +160,7 @@ fn has_prefix(node: &Node) -> bool {
 fn is_closed_factor(node: &Node) -> bool {
 	match &node.kind {
 		NodeKind::Identifier(name) => !is_function_name(name),
-		NodeKind::Number(_) | NodeKind::Text(_) | NodeKind::Group { .. } => true,
+		NodeKind::Number(_) | NodeKind::Text(_) | NodeKind::Group { .. } | NodeKind::Table { .. } => true,
 		NodeKind::Modified { base, under, over, open: None } => {
 			let rows = [(under.as_deref(), false), (over.as_deref(), true)];
 			rows.iter().all(|(row, over)| row.is_none_or(|row| matches!(marked(row, *over), Marked::Combining(_))))
@@ -258,6 +258,7 @@ fn begins_factor(c: char) -> bool {
 				| '\u{2581}'
 				| '\u{3016}'
 		)
+		|| super::table(c).is_some()
 		|| BRACKETS_OVER_UNDER.iter().any(|(other, ..)| *other == c)
 		|| sym::is_sign_identifier(&c.to_string())
 }
@@ -298,7 +299,7 @@ impl Renderer {
 			// `/` before a sign puts a stroke through it.
 			let negates = last == '/' && sym::negated(sym::canonical_operator(&first.to_string())).is_some();
 			// And a bracket after `□` or `■` would make a box or a matrix.
-			let structure = first == '(' && super::unsupported(last).is_some();
+			let structure = first == '(' && (super::unsupported(last).is_some() || super::table(last).is_some());
 			// `(` then a script mark begins `(_2^4)He`, scripts on the left.
 			let prescript = last == '(' && matches!(first, '_' | '^');
 			if joins || negates || structure || prescript {
@@ -438,6 +439,19 @@ impl Renderer {
 				let items = body.row_items().unwrap_or(std::slice::from_ref(body.as_ref()));
 				let bars = matches!(open.as_str(), sym::BAR | sym::DOUBLE_BAR) && close.is_some();
 				let explicit = bars && !crate::bars::ends_operand(items);
+				if close.as_deref() == Some("")
+					&& let Some(Node { kind: NodeKind::Table { rows, columns, .. }, .. }) = body.only_table()
+				{
+					// Cases, or any other table with only a left delimiter.
+					if open == "{" && columns.iter().all(|column| *column == Column::new(Align::Left)) {
+						self.table(CASES, rows, true, node.id, height + 2);
+						return;
+					}
+					self.put(open, node.id, Part::Open, "left bracket");
+					self.items(body, height + 1);
+					self.put("\u{2524}", node.id, Part::Close, "right bracket mark");
+					return;
+				}
 				if explicit {
 					self.put("\u{251C}", node.id, Part::Extra, "left bracket mark");
 				}
@@ -467,6 +481,14 @@ impl Renderer {
 					self.put(")", node.id, Part::Close, "right parenthesis");
 				}
 				self.reach = true;
+			}
+			NodeKind::Table { rows, columns, closed } => {
+				if columns.iter().any(|column| column.rule) {
+					let message = "UnicodeMath has no lines between the columns of a matrix; they were left out";
+					self.problem(node, message.to_string());
+				}
+				let sign = if are_aligned_equations(columns) { EQUATION_ARRAY } else { MATRIX };
+				self.table(sign, rows, *closed, node.id, height);
 			}
 			NodeKind::Radical { index, radicand, closed } => {
 				let digit = index.as_deref().and_then(Node::row_items).and_then(|items| match items {
@@ -516,6 +538,22 @@ impl Renderer {
 				);
 			}
 		}
+	}
+
+	/// The table that `sign` begins, which is `id`.
+	fn table(&mut self, sign: char, rows: &[Vec<Node>], closed: bool, id: NodeId, height: usize) {
+		self.put(&format!("{sign}("), id, Part::Open, "table sign");
+		for (i, cells) in rows.iter().enumerate() {
+			for (j, cell) in cells.iter().enumerate() {
+				match (i, j) {
+					(0, 0) => {}
+					(_, 0) => self.put("@", cell.id, Part::Open, "row separator"),
+					_ => self.put("&", cell.id, Part::Open, "column separator"),
+				}
+				self.items(cell, height + 1);
+			}
+		}
+		self.close_bracket(closed, id, Part::Close);
 	}
 
 	/// A letter. Letters side by side that spell a function name would be read as it, so a space with no width goes between them.

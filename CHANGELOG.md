@@ -4,6 +4,22 @@ What changed from one version to the next, for those who use the library, the co
 
 Before 1.0, a new minor version (0.2, 0.3) can break code that uses the library.
 
+## Unreleased
+
+### Added
+
+- Matrices, determinants, cases, and aligned equations, in print. LaTeX's environments (`pmatrix`, `cases`, `array`, `aligned`, and the rest of `amsmath`'s), `<mtable>`, AsciiMath's `[[a,b],[c,d]]`, Office Math's `<m:m>` and `<m:eqArr>`, and UnicodeMath's `■`, `█`, `Ⓒ`, and their like are read, and each can be written in the others. They were reported and kept as they were written. Nemeth and UEB leave a table out, with the brackets around it, and report it.
+- `NodeKind::Table`, with `Slot::Cell`, `tree::Column`, and `tree::Align`, and `TreeBuilder::table` to build one.
+
+### Changed: what is read
+
+- In AsciiMath, `([n],[k])` is a column vector. It was read as a binomial coefficient, which `((n),(k))` still is.
+- In AsciiMath, brackets that make a matrix are kept where brackets would only group: `([a],[b])/2` and `sqrt([a],[b])`.
+
+### Fixed
+
+- `\pmatrix` in UnicodeMath stood for the wrong character.
+
 ## 0.2.0, 2026-12-30
 
 The first version with breaking changes. They were collected so that there is one such release and not several. Code that uses the Python or the npm package goes on working, but what they write and report changes as the library's does.

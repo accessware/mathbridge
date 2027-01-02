@@ -258,6 +258,9 @@ pub(crate) fn settle(node: &mut Node, in_braces: bool, doubtful: &mut Vec<Diagno
 			index.iter_mut().for_each(|part| settle(part, false, doubtful, span));
 			settle(radicand, false, doubtful, span);
 		}
+		NodeKind::Table { rows, .. } => {
+			rows.iter_mut().flatten().for_each(|cell| settle(cell, false, doubtful, span));
+		}
 		NodeKind::Scripts { base, sub, sup, .. } => {
 			if is_single_bar(base) {
 				base.kind = NodeKind::Operator(BAR.to_string());
@@ -315,6 +318,7 @@ pub(crate) fn settle_colons(
 			index.iter_mut().for_each(|part| visit(part, false));
 			visit(radicand, false);
 		}
+		NodeKind::Table { rows, .. } => rows.iter_mut().flatten().for_each(|cell| visit(cell, false)),
 		NodeKind::Scripts { base, sub, sup, .. } => {
 			visit(base, false);
 			sub.iter_mut().chain(sup).for_each(|part| visit(part, false));
@@ -404,6 +408,13 @@ pub(crate) fn lost_in_print(tree: &Node) -> Vec<Diagnostic> {
 				let items = index.as_deref().and_then(Node::row_items).unwrap_or_default();
 				single_bars(items, false).iter().for_each(|&(i, meant, _)| check(&items[i], meant));
 				(radicand.as_ref(), false)
+			}
+			NodeKind::Table { rows, .. } => {
+				for cell in rows.iter().flatten() {
+					let items = cell.row_items().unwrap_or_default();
+					single_bars(items, false).iter().for_each(|&(i, meant, _)| check(&items[i], meant));
+				}
+				return;
 			}
 			NodeKind::Row(_) if node.id == tree.id => (node, false),
 			_ => return,

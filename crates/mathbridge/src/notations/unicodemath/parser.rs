@@ -12,9 +12,10 @@ use std::{
 };
 
 use super::{
-	BRACKETS_OVER_UNDER, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, has_limits, is_combining, keyword_begun_by,
+	BRACKETS_OVER_UNDER, Columns, FUNCTION_APPLY, NARYAND, PLACEHOLDER, combining, has_limits, is_combining,
+	keyword_begun_by,
 	lexer::{self, Kind, Token, is_space},
-	unsupported,
+	table, unsupported,
 };
 use crate::{
 	Notation, Options, Parsed,
@@ -27,7 +28,7 @@ use crate::{
 	sink::Sink,
 	symbols::{self as sym, OperatorClass, canonical_operator, is_function_name, is_large_operator, operator_class},
 	text::Span,
-	tree::{Node, NodeId, NodeKind, Slot},
+	tree::{Align, Column, Node, NodeId, NodeKind, Slot, fit_columns},
 	words,
 };
 
@@ -57,8 +58,10 @@ struct Stop {
 	bar: bool,
 	/// The same for a double bar.
 	double_bar: bool,
-	/// `&`: the row is the index of a root.
+	/// `&`: the row is the index of a root, or a cell of a table.
 	cell: bool,
+	/// `@`: the row is a cell of a table.
+	line: bool,
 }
 
 /// What a factor comes to.
@@ -235,6 +238,7 @@ impl<'a> Parser<'a> {
 				Some('|') if stop.bar && ends_operand(&items) => break,
 				Some('\u{2016}') if stop.double_bar && ends_operand(&items) => break,
 				Some('&') if stop.cell => break,
+				Some('@') if stop.line => break,
 				_ => {}
 			}
 			let before = self.pos;
@@ -385,7 +389,9 @@ impl<'a> Parser<'a> {
 			c if script_char(c).is_some() => !after_factor,
 			c if fraction_char(c).is_some() => true,
 			c if BRACKETS_OVER_UNDER.iter().any(|(other, ..)| *other == c) => true,
-			c if unsupported(c).is_some() && self.text[token.span.end..].starts_with('(') => true,
+			c if (table(c).is_some() || unsupported(c).is_some()) && self.text[token.span.end..].starts_with('(') => {
+				true
+			}
 			c => sym::is_sign_identifier(canonical_operator(&c.to_string())),
 		}
 	}
@@ -470,6 +476,13 @@ impl<'a> Parser<'a> {
 	fn primary(&mut self, owner: NodeId, stop: Stop, depth: usize) -> Option<(Last, bool)> {
 		let Token { kind, span } = self.peek();
 		let node = match kind {
+			// Some of the signs are letters in a circle.
+			Kind::Letter(c) | Kind::Char(c)
+				if let Some(around) = table(c)
+					&& self.text[span.end..].starts_with('(') =>
+			{
+				self.table(span, around, depth)
+			}
 			Kind::Letter(c) => {
 				if c.is_ascii_alphabetic() && self.text[span.start..].starts_with(c) && span.start >= self.plain_until {
 					let rest = &self.text[span.start..];
@@ -895,7 +908,19 @@ impl<'a> Parser<'a> {
 		if closed {
 			self.take(close_span, id, Part::Close, "right bracket");
 		}
+		// `{■(…)┤`: a table with a brace before it and nothing after it.
+		let only_table = matches!(items.as_slice(), [Node { kind: NodeKind::Table { closed: true, .. }, .. }]);
+		let close = if closed && close.is_none() && only_table && open.is_some_and(sym::is_open_delimiter) {
+			Some("")
+		} else {
+			close
+		};
 		match open {
+			Some(open) if close == Some("") => {
+				let body = self.sink.node(NodeKind::Row(items), Span::new(start, end));
+				let kind = NodeKind::Group { open: open.to_string(), body: Box::new(body), close: Some(String::new()) };
+				Last::One(self.sink.node_with(id, kind, Span::new(open_span.start, self.pos)))
+			}
 			Some(open)
 				if (closed && close.is_some() && makes_group(open, close)) || (!closed && makes_group(open, None)) =>
 			{
@@ -1091,6 +1116,66 @@ impl<'a> Parser<'a> {
 		self.sink.node_with(id, kind, Span::new(span.start, self.pos))
 	}
 
+	/// A table, whose sign is at `sign` and has a left parenthesis after it, with what the sign prints around it.
+	fn table(&mut self, sign: Span, (open, close, columns): (&str, &str, Columns), depth: usize) -> Node {
+		// With delimiters it is a table in a group.
+		let inner = depth + usize::from(!open.is_empty());
+		if inner >= self.sink.max_depth() {
+			return self.too_deep(sign);
+		}
+		let owner = self.sink.fresh();
+		let id = if open.is_empty() { owner } else { self.sink.fresh() };
+		self.take(sign, owner, Part::Open, "table sign");
+		self.take(Span::new(sign.end, sign.end + 1), owner, Part::Extra, "left bracket");
+		let start = self.pos;
+		let mut rows = vec![Vec::new()];
+		let mut cell = self.sink.fresh();
+		let closed = loop {
+			let from = self.pos;
+			let stop = Stop { close: true, cell: true, line: true, ..Stop::default() };
+			let items = self.row(cell, stop, inner + 1);
+			let node = self.sink.node_with(cell, NodeKind::Row(items), Span::new(from, self.pos));
+			if let Some(cells) = rows.last_mut() {
+				cells.push(node);
+			}
+			let Token { kind, span } = self.peek();
+			let label = match kind {
+				Kind::Char('&') => "column separator",
+				Kind::Char('@') => {
+					rows.push(Vec::new());
+					"row separator"
+				}
+				Kind::Char(_) => break true,
+				_ => break false,
+			};
+			cell = self.sink.fresh();
+			self.take(span, cell, Part::Open, label);
+		};
+		let end = self.pos;
+		if closed {
+			let span = self.peek().span;
+			self.take(span, owner, Part::Close, "right bracket");
+		}
+		let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+		let columns = match columns {
+			Columns::ByTurns if width > 1 => {
+				[Align::Right, Align::Left].into_iter().cycle().take(width).map(Column::new).collect()
+			}
+			Columns::Left => vec![Column::new(Align::Left); width],
+			_ => Vec::new(),
+		};
+		let columns = fit_columns(&rows, columns);
+		let whole = Span::new(sign.start, self.pos);
+		let table = NodeKind::Table { rows, columns, closed };
+		if open.is_empty() {
+			return self.sink.node_with(id, table, whole);
+		}
+		let table = self.sink.node_with(id, table, Span::new(start, end));
+		let body = Box::new(self.sink.node(NodeKind::Row(vec![table]), Span::new(start, end)));
+		let close = closed.then(|| close.to_string());
+		self.sink.node_with(owner, NodeKind::Group { open: open.to_string(), body, close }, whole)
+	}
+
 	/// A structure that the tree has nothing for, kept as it is written: the sign, and what follows it in brackets.
 	fn unsupported(&mut self, span: Span, name: &str) -> Node {
 		let mut end = span.end;
@@ -1176,8 +1261,8 @@ impl<'a> Parser<'a> {
 			Kind::Char(':') if self.text[..span.start].ends_with(' ') => self.operator(sym::RATIO, span, "operator"),
 			Kind::Char(c @ ('&' | '@' | '\u{24AE}')) => {
 				let message = match c {
-					'&' => "an alignment mark is supported only in a root's index",
-					'@' => "a new row is not supported, since matrices are not",
+					'&' => "an alignment mark is supported only in a table or a root's index",
+					'@' => "a new row is supported only in a table",
 					_ => "a system of several rows is not supported",
 				};
 				self.unknown(span, DiagnosticCode::UnsupportedConstruct, message)

@@ -56,7 +56,7 @@ The public API has two layers over the same machinery:
 
 ## The notation tree
 
-The tree records what is written, not what it means. It has eleven kinds of node:
+The tree records what is written, not what it means. It has thirteen kinds of node:
 
 | Kind | What it is |
 |---|---|
@@ -68,6 +68,7 @@ The tree records what is written, not what it means. It has eleven kinds of node
 | `Group` | An opening delimiter, a body, and a closing delimiter if there is one. |
 | `Fraction` | A numerator, a denominator if there is one yet, and whether it was closed. |
 | `Stack` | One thing over another with no line between them: what is above, what is below if there is anything yet, and whether it was closed. A binomial coefficient is a `Group` in parentheses with only this in it. |
+| `Table` | Rows of cells, each cell a `Row`; the columns, each with where in it its cells are and whether a line follows it; and whether it was closed. Brackets around one are a `Group` with only this in it, and cases are one with a brace on the left and a right delimiter that prints nothing. Rows are as long as they were written, since filling them up could make a tree far larger than its source. |
 | `Radical` | An optional index, a radicand, and whether it was closed. |
 | `Scripts` | A base with a subscript, a superscript, or both, and which of them is still open, if one is. An empty base means scripts on the left of the next item in the row. |
 | `Modified` | A base with something directly under it, over it, or both, and which part of it is still open, if one is. |
@@ -139,7 +140,7 @@ Parsing and rendering never fail; they report. A `Diagnostic` has a code, a mess
 |---|---|---|
 | `Incomplete` | Correct so far; something is still to come. | `\frac{1}{`, `x^`, a lone numeric indicator. |
 | `Ambiguous` | The input has more than one reading and one was chosen. | A Nemeth radical sign with no termination indicator yet. |
-| `Unsupported` | Valid notation outside the supported subset, or output that will be read as something else. | `<mtable>`, a Nemeth arrow with a hook, `\cancel`; `=` alone in Nemeth, which reads as kappa. |
+| `Unsupported` | Valid notation outside the supported subset, or output that will be read as something else. | `<menclose>`, a Nemeth arrow with a hook, `\cancel`; `=` alone in Nemeth, which reads as kappa. |
 | `Malformed` | The notation's own rules are broken. | A closing parenthesis with nothing to close, a closing indicator at the wrong level. |
 
 Diagnostics come from three places: the parser (things only it can see, such as a misplaced indicator), the shared tree analysis (missing parts and operands), and the renderer (things the target notation cannot write, class `Unsupported`, code `NotRepresentable`; and, from reading back what it wrote, things that will be read as something else, class `Unsupported`, code `ReadOtherwise`: the output is not faithful, and that is the library's shortcoming, not the input's). A renderer that leaves something out always says so.
@@ -268,7 +269,7 @@ An unfinished construct stays open on both sides, so print is written as typed h
 "Round trip" means different things, and the tests say which one they check.
 
 - Exact text. The same characters come back. This holds for Nemeth written by this library and read back and written again, and likewise for UEB, LaTeX, and MathML. It does not hold for arbitrary input: `x^{2}` comes back as `x^2`, and `\left( x \right)` as `(x)`.
-- Structure. The same tree comes back (`Node::same_structure`, which ignores ids). This holds when a tree is written in a notation without any diagnostic and read back from it, and is what the property tests check.
+- Structure. The same tree comes back (`Node::same_structure`, which ignores ids). This holds when a tree is written in a notation without any diagnostic and read back from it, and is what the property tests check. For a table it is but for what the notation does not show: empty cells at the end of a row, and in AsciiMath and UnicodeMath where in a column its cells are.
 - Presentation. The two would print the same, though their trees differ. LaTeX `{ab}^2` and `ab^2` print identically; the tree keeps the braces' grouping, Nemeth has no way to write it and no need to, and what comes back from Nemeth is the second form. Two numerals written side by side print as one numeral and are read back as one. Cases like these are listed in `docs/limitations.md`.
 - Meaning. Not modelled, and never claimed.
 

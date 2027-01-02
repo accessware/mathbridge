@@ -416,17 +416,16 @@ fn name_for_function(text: &str) -> Option<&'static str> {
 		.map(|&(name, _)| name)
 }
 
-/// True if `items`, with brackets around them, are what AsciiMath takes for a matrix: rows in brackets, with commas between them, and equally many entries in each, with commas between them too. `is_matrix` says of a group among them whether it is already one.
-fn are_rows(items: &[Node], close: &str, is_matrix: &dyn Fn(&Node) -> bool) -> bool {
-	use crate::NodeKind::{Group, Operator};
-	let is_comma = |node: &Node| matches!(&node.kind, Operator(op) if op == sym::COMMA);
+/// True if `items`, with brackets around them, are what AsciiMath takes for a matrix: rows in brackets, with commas between them, and equally many entries in each, with commas between them too. `is_matrix` says of a group among them whether it is already one, and `separates` of a node whether it is a comma that divides what it is in.
+fn are_rows(items: &[Node], close: &str, is_matrix: &dyn Fn(&Node) -> bool, separates: &dyn Fn(&Node) -> bool) -> bool {
+	use crate::NodeKind::Group;
 	let mut first: Option<(&str, usize)> = None;
 	if items.len().is_multiple_of(2) {
 		return false;
 	}
 	for (i, item) in items.iter().enumerate() {
 		if i % 2 == 1 {
-			if !is_comma(item) {
+			if !separates(item) {
 				return false;
 			}
 			continue;
@@ -437,7 +436,7 @@ fn are_rows(items: &[Node], close: &str, is_matrix: &dyn Fn(&Node) -> bool) -> b
 		if !paired || (open == "(" && close == "}") {
 			return false;
 		}
-		let entries = body.row_items().unwrap_or_default().iter().filter(|node| is_comma(node)).count() + 1;
+		let entries = body.row_items().unwrap_or_default().iter().filter(|node| separates(node)).count() + 1;
 		let entries = if is_matrix(item) { 1 } else { entries };
 		if entries == 1 && (items.len() == 1 || is_matrix(item)) {
 			return false;
@@ -447,6 +446,10 @@ fn are_rows(items: &[Node], close: &str, is_matrix: &dyn Fn(&Node) -> bool) -> b
 		}
 	}
 	true
+}
+
+fn is_comma(node: &Node) -> bool {
+	matches!(&node.kind, crate::NodeKind::Operator(op) if op == sym::COMMA)
 }
 
 #[cfg(test)]

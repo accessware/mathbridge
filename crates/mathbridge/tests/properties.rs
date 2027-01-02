@@ -24,7 +24,7 @@ use mathbridge::{
 	parse, render,
 	text::{OffsetUnit, convert_offset, floor_char_boundary},
 	translate,
-	tree::{SubSup, TreeBuilder, UnderOver},
+	tree::{Align, Column, SubSup, TreeBuilder, UnderOver},
 };
 use pieces::{
 	ASCIIMATH_PIECES, LATEX_PIECES, MATHML_PIECES, NEMETH_PIECES, OMML_PIECES, STRAY, UEB_PIECES, UNICODEMATH_PIECES,
@@ -181,6 +181,8 @@ enum Expr {
 	Left(Option<Row>, Row, Box<Expr>),
 	/// Something in quotation marks, in a row. As the base of scripts, it is in parentheses.
 	Quoted(&'static str, Row, &'static str),
+	/// The cells of a table, row by row, its columns, and the delimiters around it, if there are any.
+	Table(Vec<Vec<Option<Row>>>, Vec<(Align, bool)>, Option<(&'static str, &'static str)>),
 }
 
 /// What is printed over or under something.
@@ -269,7 +271,27 @@ fn modifier(row: BoxedStrategy<Row>) -> BoxedStrategy<Modifier> {
 	.boxed()
 }
 
+/// A table whose cells have `row` in them, or nothing. Its rows need not be equally long.
+fn table(row: BoxedStrategy<Row>) -> BoxedStrategy<Expr> {
+	let cells = vec(option::weighted(0.85, row), 1..4);
+	let align = select(&[Align::Left, Align::Center, Align::Center, Align::Center, Align::Right][..]);
+	let around = option::weighted(0.6, prop_oneof![4 => select(DELIMITERS), 1 => Just(("{", ""))]);
+	let given = vec((align, prop::bool::weighted(0.1)), 3);
+	let columns = prop_oneof![
+		2 => Just(vec![(Align::Center, false); 3]),
+		1 => Just(vec![(Align::Left, false); 3]),
+		1 => Just(vec![(Align::Right, false), (Align::Left, false), (Align::Right, false)]),
+		1 => given,
+	];
+	(vec(cells, 1..4), columns, around).prop_map(|(rows, columns, around)| Expr::Table(rows, columns, around)).boxed()
+}
+
 fn expr() -> BoxedStrategy<Expr> {
+	expr_with(false)
+}
+
+/// Expressions, with tables among them if that is asked for.
+fn expr_with(tables: bool) -> BoxedStrategy<Expr> {
 	let leaf = prop_oneof![
 		3 => number(),
 		3 => select(LETTERS).prop_map(Expr::Letter),
@@ -279,9 +301,10 @@ fn expr() -> BoxedStrategy<Expr> {
 		1 => select(&["∫", "∬", "∭", "∮"][..]).prop_map(Expr::Integral),
 		2 => select(TEXTS).prop_map(Expr::Text),
 	];
-	leaf.prop_recursive(4, 32, 3, |inner| {
+	leaf.prop_recursive(4, 32, 3, move |inner| {
 		let row = row(inner.clone());
-		prop_oneof![
+		let table = tables.then(|| table(row.clone()));
+		let others = prop_oneof![
 			(select(DELIMITERS), row.clone()).prop_map(|((open, close), body)| Expr::Group(open, body, close)),
 			(row.clone(), row.clone()).prop_map(|(n, d)| Expr::Fraction(n, d)),
 			(select(QUOTES), row.clone()).prop_map(|((open, close), body)| Expr::Quoted(open, body, close)),
@@ -312,7 +335,11 @@ fn expr() -> BoxedStrategy<Expr> {
 			inner.clone().prop_map(|e| Expr::Degree(Box::new(e))),
 			(option::of(row.clone()), row, inner.clone()).prop_map(|(sub, sup, e)| Expr::Left(sub, sup, Box::new(e))),
 			(select(PREFIXES), inner).prop_map(|(signs, e)| Expr::Prefixed(signs, Box::new(e))),
-		]
+		];
+		match table {
+			Some(table) => prop_oneof![2 => others, 1 => table].boxed(),
+			None => others.boxed(),
+		}
 	})
 	.boxed()
 }
@@ -477,6 +504,23 @@ fn into_node(b: &mut TreeBuilder, e: &Expr) -> Node {
 			let body = into_row(b, body);
 			b.group("(", body, ")")
 		}
+		Expr::Table(rows, columns, around) => {
+			let rows: Vec<Vec<Vec<Node>>> = rows
+				.iter()
+				.map(|cells| {
+					cells.iter().map(|cell| cell.as_ref().map_or_else(Vec::new, |row| into_row(b, row))).collect()
+				})
+				.collect();
+			let column = |&(align, rule): &(Align, bool)| {
+				if rule { Column::new(align).with_rule() } else { Column::new(align) }
+			};
+			let columns: Vec<Column> = columns.iter().map(column).collect();
+			let table = b.table(rows, &columns);
+			match around {
+				Some((open, close)) => b.group(open, vec![table], close),
+				None => table,
+			}
+		}
 		Expr::Fraction(n, d) => {
 			let (n, d) = (into_row(b, n), into_row(b, d));
 			b.fraction(n, d)
@@ -511,7 +555,16 @@ fn into_node(b: &mut TreeBuilder, e: &Expr) -> Node {
 }
 
 fn tree() -> impl Strategy<Value = Node> {
-	row(expr()).prop_map(|row| {
+	tree_of(expr())
+}
+
+/// Trees with tables in most of them.
+fn tree_with_tables() -> impl Strategy<Value = Node> {
+	tree_of(prop_oneof![1 => expr_with(true), 1 => table(row(expr_with(true)))].boxed())
+}
+
+fn tree_of(expr: BoxedStrategy<Expr>) -> impl Strategy<Value = Node> {
+	row(expr).prop_map(|row| {
 		let mut b = TreeBuilder::new();
 		let items = into_row(&mut b, &row);
 		b.row(items)
@@ -633,6 +686,44 @@ proptest! {
 	fn through_another_notation_and_back(tree in tree(), options in writing_options()) {
 		check_through_others(&tree, &options);
 	}
+
+	/// The same two for tables, in print.
+	#[test]
+	fn tables_are_read_back(tree in tree_with_tables(), options in writing_options()) {
+		check_read_back(&tree, &options);
+		check_through_others(&tree, &options);
+	}
+
+	/// What is written is what was meant far more often than not, so that the property above has something to say; and where it is not, a writer says so.
+	#[test]
+	fn simple_tables_are_written_as_they_are(
+		cells in vec(vec(select(&["a", "b", "x", "1", "23", "0"][..]), 1..5), 1..5),
+		around in option::of(select(DELIMITERS)),
+	) {
+		let mut b = TreeBuilder::new();
+		let wide = cells.iter().map(Vec::len).max().unwrap_or(0);
+		let single = cells.len() == 1 && wide == 1;
+		let item = |b: &mut TreeBuilder, text: &str| match text.parse::<u32>() {
+			Ok(_) => b.number(text),
+			Err(_) => b.identifier(text),
+		};
+		let rows = cells.iter().map(|row| row.iter().map(|text| vec![item(&mut b, text)]).collect()).collect();
+		let table = b.table(rows, &[]);
+		let node = match around {
+			Some((open, close)) => b.group(open, vec![table], close),
+			None => table,
+		};
+		let tree = b.row(vec![node]);
+		for notation in [Notation::Latex, Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath] {
+			if single && notation == Notation::AsciiMath {
+				continue;
+			}
+			let written = render(&tree, notation, &Options::default());
+			prop_assert!(written.diagnostics.is_empty(), "{notation}: {:?} {:?}", written.text(), written.diagnostics);
+		}
+		check_read_back(&tree, &Options::default());
+	}
+
 }
 
 proptest! {
@@ -815,6 +906,27 @@ fn unicodemath_is_read_otherwise_less_and_less() {
 	assert!(found.len() <= 426, "{} of 3000: {:?}", found.len(), &found[..found.len().min(5)]);
 }
 
+proptest! {
+	#![proptest_config(config(40))]
+
+	/// A table that is being typed is handled like any other input. Checking that takes long for a long text, so those are left to the fixed cases.
+	#[test]
+	fn prefixes_of_tables(tree in tree_with_tables(), options in any_options()) {
+		for notation in [Notation::Latex, Notation::MathMl, Notation::AsciiMath, Notation::Omml, Notation::UnicodeMath] {
+			let written = render(&tree, notation, &options);
+			let text = written.text();
+			if text.len() > 2_000 {
+				continue;
+			}
+			let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+			let step = ends.len().div_ceil(20);
+			for &end in ends.iter().step_by(step).chain(ends.iter().rev().take(4)) {
+				check_everything(&text[..end], notation, &options);
+			}
+		}
+	}
+}
+
 /// Writes formulas for `tools/omml-check` to the file that `MATHBRIDGE_OMML_OUT` names, one on each line.
 #[test]
 #[ignore = "writes a file for another tool"]
@@ -822,14 +934,16 @@ fn formulas_for_the_office_math_checker() {
 	use proptest::{strategy::ValueTree, test_runner::TestRunner};
 	let path = std::env::var("MATHBRIDGE_OMML_OUT").expect("MATHBRIDGE_OMML_OUT names the file to write");
 	let mut runner = TestRunner::deterministic();
-	let (trees, text) = (tree(), pieces(LATEX_PIECES));
+	let (trees, tables, text) = (tree(), tree_with_tables(), pieces(LATEX_PIECES));
 	let options = Options::default();
 	let mut lines = String::new();
 	for _ in 0..2000 {
 		let tree = trees.new_tree(&mut runner).expect("a tree").current();
+		let table = tables.new_tree(&mut runner).expect("a tree").current();
 		let text = text.new_tree(&mut runner).expect("text").current();
 		for written in [
 			render(&tree, Notation::Omml, &options),
+			render(&table, Notation::Omml, &options),
 			translate(&text, Notation::Latex, Notation::Omml, &options).rendered().clone(),
 		] {
 			// What comes before the first tab is a formula's name. There is none, but a tab in the formula would be taken for the end of one.

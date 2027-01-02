@@ -449,28 +449,30 @@ fn bars() {
 	]);
 }
 
-/// `detectMatrix`: rows in brackets with commas between them are a matrix, which is not supported. Nothing that looks like one is taken for mere brackets without saying so, and no mere brackets are written as one.
+/// `detectMatrix`: rows in brackets with commas between them are a matrix. No mere brackets are written as one.
 #[test]
 fn matrices() {
 	let options = Options::default();
-	for input in [
-		"[[a,b],[c,d]]",
-		"[[a],[b]]",
-		"((a),(b),(c))",
-		"[[a,b,|,c],[d,e,|,f]]",
-		"{(2x,+,17y,=,23),(x,-,y,=,5):}",
-		"[(a,b),(c,d)]",
-		"((a,b))",
-		"f((a,b))",
-		"sqrt((a,b))",
-		"|[a,b],[c,d]|",
-		"{:(a,b):}",
-		"({:(a,b):})",
-	] {
-		let parsed = parse(input, AsciiMath, &options);
-		assert!(parsed.has(DiagnosticClass::Unsupported), "{input}: {:?}", parsed.diagnostics);
-	}
 	check(&[
+		("[[a,b],[c,d]]", r"\begin{bmatrix}a&b\\c&d\end{bmatrix}"),
+		("[[a],[b]]", r"\begin{bmatrix}a\\b\end{bmatrix}"),
+		("([a],[b])", r"\begin{pmatrix}a\\b\end{pmatrix}"),
+		("((a),(b),(c))", r"\begin{pmatrix}a\\b\\c\end{pmatrix}"),
+		("[(a,b),(c,d)]", r"\begin{bmatrix}a&b\\c&d\end{bmatrix}"),
+		("[[a,],[,d]]", r"\begin{bmatrix}a&\\&d\end{bmatrix}"),
+		("([1,2,3])", r"\begin{pmatrix}1&2&3\end{pmatrix}"),
+		("|[a,b],[c,d]|", r"\begin{vmatrix}a&b\\c&d\end{vmatrix}"),
+		("[[a,b,|,c],[d,e,|,f]]", r"\left[\begin{array}{cc|c}a&b&c\\d&e&f\end{array}\right]"),
+		("{(x,if x>0),(-x,if x<0):}", r"\begin{cases}x&\text{if }x>0\\-x&\text{if }x<0\end{cases}"),
+		("{(2x,+,17y,=,23),(x,-,y,=,5):}", r"\left\{\begin{array}{lllll}2x&+&17y&=&23\\x&-&y&=&5\end{array}\right."),
+		("{:[a,=b],[c,=d]:}", r"\begin{array}{ll}a&=b\\c&=d\end{array}"),
+		// The brackets of a matrix are printed where those around an argument or the part of a fraction are not.
+		("([a],[b])/2", r"\frac{\begin{pmatrix}a\\b\end{pmatrix}}{2}"),
+		("{:[a],[b]:}/2", r"\frac{\begin{array}{l}a\\b\end{array}}{2}"),
+		("sqrt([a],[b])", r"\sqrt{\begin{pmatrix}a\\b\end{pmatrix}}"),
+		("x^([a],[b])", r"x^{\begin{pmatrix}a\\b\end{pmatrix}}"),
+		("sqrt({:[a],[b]:})", r"\sqrt{\begin{array}{l}a\\b\end{array}}"),
+		("[[{:a,b:},c]]", r"\begin{bmatrix}a,b&c\end{bmatrix}"),
 		("{(a,b),(c,d)}", r"\{(a,b),(c,d)\}"),
 		("((a))", "((a))"),
 		("((a,b),(c,d,e))", "((a,b),(c,d,e))"),
@@ -481,6 +483,12 @@ fn matrices() {
 		("({::}(a,b))", "((a,b))"),
 		("[{:[a]:},[b]]", "[[a],[b]]"),
 	]);
+	// One row in parentheses may be no more than that.
+	for input in ["((a,b))", "f((a,b))", "sqrt((a,b))", "{:(a,b):}", "({:(a,b):})"] {
+		let parsed = parse(input, AsciiMath, &options);
+		assert!(parsed.has(DiagnosticClass::Ambiguous), "{input}: {:?}", parsed.diagnostics);
+		assert!(parsed.tree().to_string().contains("(table "), "{input}: {}", parsed.tree());
+	}
 	for latex in
 		["((a,b))", "[[a,b],[c,d]]", "[(a,b),(c,d)]", "f((a,b))", r"\sqrt{(a,b)}", "x^{(a,b)}", "|(a,b),(c,d)|"]
 	{

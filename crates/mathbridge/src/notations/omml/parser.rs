@@ -28,7 +28,7 @@ use crate::{
 		canonical_operator, is_dash, is_function_name, is_integral, is_sign_identifier, operator_class, prime_count,
 	},
 	text::Span,
-	tree::{Node, NodeId, NodeKind},
+	tree::{Align, Column, Node, NodeId, NodeKind, fit_columns},
 	words::{Spells, spells},
 	xml::{self, End, Token},
 };
@@ -125,6 +125,8 @@ struct Filled {
 	span: Span,
 	/// There is nothing in it, and something that says there should not be.
 	blank: bool,
+	/// The node it is, if it is a cell of a table.
+	cell: Option<NodeId>,
 }
 
 /// What was read of a structure.
@@ -133,6 +135,8 @@ struct Structure<'a> {
 	/// The parts asked for, in that order. Only the last can be there more than once, and only if that was allowed.
 	parts: Vec<Option<Filled>>,
 	more: Vec<Filled>,
+	/// The rows of a matrix, each with its cells.
+	rows: Vec<Vec<Filled>>,
 	/// What was in it and does not belong there.
 	strays: Vec<Node>,
 	closed: bool,
@@ -156,19 +160,24 @@ struct Shape {
 	spliced: &'static [&'static str],
 	/// The parts that may be missing.
 	optional: &'static [&'static str],
+	/// Each part is a cell of a table.
+	cells: bool,
+}
+
+/// The cells of `<m:mr>`, and the lines of `<m:eqArr>`.
+const CELLS: Shape = Shape { repeats: true, optional: &["e"], cells: true, ..shape(&["e"]) };
+
+/// The sign that divides a line of an `<m:eqArr>` into columns.
+fn divides_columns(node: &Node) -> bool {
+	matches!(&node.kind, NodeKind::Operator(op) if op == "&")
 }
 
 const fn shape(names: &'static [&'static str]) -> Shape {
-	Shape { names, repeats: false, spliced: &[], optional: &[] }
+	Shape { names, repeats: false, spliced: &[], optional: &[], cells: false }
 }
 
 /// Elements that this crate recognises but does not handle.
-const UNSUPPORTED: &[(&str, &str)] = &[
-	("borderBox", "a box with lines around it"),
-	("phant", "a phantom"),
-	("m", "a matrix"),
-	("eqArr", "an array of equations"),
-];
+const UNSUPPORTED: &[(&str, &str)] = &[("borderBox", "a box with lines around it"), ("phant", "a phantom")];
 
 /// Elements of Word itself that hold part of a formula, and print nothing of their own.
 /// The most upright letters side by side that are read together, as a name, a unit, or a word. No word that people put in mathematics is longer.
@@ -195,6 +204,34 @@ const MARKERS: &[&str] = &[
 	"customXmlPr",
 	"lastRenderedPageBreak",
 ];
+
+/// How the columns of a matrix are set: `<m:mcs>` has them in groups, each with how many it is and where in them their cells are.
+fn matrix_columns(properties: &Properties) -> Vec<Column> {
+	/// The most columns that are taken from one group.
+	const MOST: usize = 1000;
+	let mut groups: Vec<(usize, Align)> = Vec::new();
+	for (name, value) in &properties.values {
+		let value = value.as_deref().unwrap_or_default().trim();
+		match (*name, groups.last_mut()) {
+			("mc", _) => groups.push((1, Align::Center)),
+			("count", Some((count, _))) => *count = value.parse().unwrap_or(1).min(MOST),
+			("mcJc", Some((_, align))) => {
+				*align = match value {
+					"left" => Align::Left,
+					"right" => Align::Right,
+					_ => Align::Center,
+				};
+			}
+			_ => {}
+		}
+	}
+	groups
+		.into_iter()
+		.take(MOST)
+		.flat_map(|(count, align)| std::iter::repeat_n(Column::new(align), count))
+		.take(MOST)
+		.collect()
+}
 
 struct Parser<'a> {
 	text: &'a str,
@@ -414,6 +451,7 @@ impl<'a> Parser<'a> {
 				self.sink.seg(span, owner, Part::Extra, "properties");
 			}
 			"f" => self.fraction(owner, depth, items),
+			"m" | "eqArr" => self.table(local == "m", owner, depth, items),
 			"rad" => self.radical(owner, depth, items),
 			"sSub" | "sSup" | "sSubSup" => self.scripts(local, owner, depth, items),
 			"sPre" => self.left_scripts(owner, depth, items),
@@ -454,6 +492,7 @@ impl<'a> Parser<'a> {
 				properties: Properties::default(),
 				parts: Vec::new(),
 				more: Vec::new(),
+				rows: Vec::new(),
 				strays: Vec::new(),
 				closed: false,
 				head: span,
@@ -467,6 +506,7 @@ impl<'a> Parser<'a> {
 			properties: Properties::default(),
 			parts: shape.names.iter().map(|_| None).collect(),
 			more: Vec::new(),
+			rows: Vec::new(),
 			strays: Vec::new(),
 			closed: true,
 			head: start,
@@ -496,6 +536,13 @@ impl<'a> Parser<'a> {
 						self.element(owner, depth + 1, &mut found.strays);
 						continue;
 					};
+					if part_local == "mr" {
+						let mut row = self.structure(&CELLS, None, own, depth);
+						self.sink.seg(row.head, own, Part::Extra, "start tag");
+						found.rows.push(row.take(0).into_iter().chain(row.more).collect());
+						found.strays.append(&mut row.strays);
+						continue;
+					}
 					let again = found.parts[at].is_some();
 					if again && !(shape.repeats && at + 1 == shape.names.len()) {
 						let message = format!("<{name}> has more than one <{part}>");
@@ -524,6 +571,26 @@ impl<'a> Parser<'a> {
 						continue;
 					}
 					self.pos += 1;
+					if shape.cells {
+						let id = self.sink.fresh();
+						self.sink.seg(span, id, Part::Open, "start tag");
+						let mut items = Vec::new();
+						if !self_closing {
+							self.open.push(part);
+							let (contents, end) = self.row(id, depth + 1, false);
+							self.open.pop();
+							self.end(end, id, Part::Close, span, part, true);
+							items = contents;
+						}
+						let span = Span::new(span.end, content_end(&self.sink, &items, span.end));
+						let filled = Filled { items, span, blank: false, cell: Some(id) };
+						if again {
+							found.more.push(filled);
+						} else {
+							found.parts[at] = Some(filled);
+						}
+						continue;
+					}
 					let spliced = shape.spliced.contains(&part_local);
 					let (of, depth) = if spliced { (owner, depth) } else { (own, depth + 1) };
 					self.sink.seg(span, of, Part::Extra, "start tag");
@@ -535,7 +602,7 @@ impl<'a> Parser<'a> {
 					let items = self.contents(part, self_closing, span, of, depth, loose);
 					self.in_name = outer;
 					let span = Span::new(from, content_end(&self.sink, &items, from));
-					let filled = Filled { blank: items.is_empty() && self.blanks > blanks, span, items };
+					let filled = Filled { blank: items.is_empty() && self.blanks > blanks, span, items, cell: None };
 					if again {
 						found.more.push(filled);
 					} else {
@@ -577,7 +644,7 @@ impl<'a> Parser<'a> {
 		};
 		self.open.pop();
 		let part = if id.is_some() { Part::Close } else { Part::Extra };
-		let has_flag = matches!(local, "f" | "rad");
+		let has_flag = matches!(local, "f" | "rad" | "m" | "eqArr");
 		found.closed = self.end(end, own, part, start, name, !has_flag);
 		found.span = Span::new(start.start, self.offset());
 		for (at, part) in shape.names.iter().enumerate() {
@@ -603,7 +670,8 @@ impl<'a> Parser<'a> {
 		for &(token, _) in &self.tokens[first..self.pos] {
 			match token {
 				Token::Start { name, attributes, self_closing } => {
-					if level == 1 && self.is_math(name) {
+					// What a matrix says of its columns is further in.
+					if (level == 1 || matches!(xml::local_name(name), "mc" | "count" | "mcJc")) && self.is_math(name) {
 						let value = xml::attribute(attributes, "val");
 						let value = value.map(|raw| xml::decode(raw, xml::XML_ENTITIES).0);
 						values.push((xml::local_name(name), value));
@@ -675,6 +743,51 @@ impl<'a> Parser<'a> {
 		let node = self.sink.node_with(id, kind, parts.span);
 		self.push(node, depth, items);
 		items.append(&mut parts.strays);
+	}
+
+	/// `<m:m>`, if it is a `matrix`, or `<m:eqArr>`, equations one under another, in which `&` divides the columns: at the right and at the left by turns, so that what comes after every other one is lined up. Without one, Word sets them in the middle.
+	fn table(&mut self, matrix: bool, owner: NodeId, depth: usize, items: &mut Vec<Node>) {
+		let id = self.sink.fresh();
+		let from = self.sink.mark();
+		let shape = if matrix { Shape { repeats: true, optional: &["mr"], ..shape(&["mr"]) } } else { CELLS };
+		let mut parts = self.structure(&shape, Some(id), owner, depth);
+		self.sink.seg(parts.head, id, Part::Open, "start tag");
+		let mut rows: Vec<Vec<Node>> = Vec::new();
+		let mut columns = Vec::new();
+		if matrix {
+			for cells in std::mem::take(&mut parts.rows) {
+				rows.push(cells.into_iter().map(|cell| self.cell(cell)).collect());
+			}
+			columns = matrix_columns(&parts.properties);
+		} else {
+			let mut separators = HashSet::new();
+			for line in parts.take(0).into_iter().chain(std::mem::take(&mut parts.more)) {
+				let Filled { items, span, cell: Some(first), .. } = line else { continue };
+				rows.push(self.sink.cells(first, items, divides_columns, &mut separators, [span.start, span.end]));
+			}
+			self.sink.begin_cells(from, &separators);
+			let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+			if width > 1 {
+				columns.extend([Align::Right, Align::Left].into_iter().cycle().take(width).map(Column::new));
+			}
+		}
+		if rows.is_empty() {
+			rows.push(Vec::new());
+		}
+		for cells in rows.iter_mut().filter(|cells| cells.is_empty()) {
+			cells.push(self.sink.empty_row(parts.head.end));
+		}
+		let columns = fit_columns(&rows, columns);
+		let node = self.sink.node_with(id, NodeKind::Table { rows, columns, closed: parts.closed }, parts.span);
+		self.push(node, depth, items);
+		items.append(&mut parts.strays);
+	}
+
+	/// The cell of a matrix that was read as `cell`.
+	fn cell(&mut self, cell: Filled) -> Node {
+		let Filled { items, span, cell, .. } = cell;
+		let id = cell.unwrap_or_else(|| self.sink.fresh());
+		self.sink.node_with(id, NodeKind::Row(items), span)
 	}
 
 	/// The properties of the structure whose start tag is the current token, without reading them.
@@ -771,7 +884,8 @@ impl<'a> Parser<'a> {
 		let end = base.as_ref().map_or(parts.span.end, |base| base.span.start);
 		let kind = NodeKind::Scripts { base: empty, sub, sup, open: None };
 		let node = self.sink.node_with(id, kind, Span::new(parts.span.start, end.max(parts.span.start)));
-		let base = base.unwrap_or(Filled { items: Vec::new(), span: Span::empty(parts.span.end), blank: false });
+		let base =
+			base.unwrap_or(Filled { items: Vec::new(), span: Span::empty(parts.span.end), blank: false, cell: None });
 		if base.items.is_empty() {
 			self.gaps.push((id, base.span, DiagnosticCode::MissingBase, "the script has nothing to attach to"));
 		}
@@ -801,7 +915,7 @@ impl<'a> Parser<'a> {
 		} else {
 			self.sink.node_with(base_id, NodeKind::Operator(sign), parts.head)
 		};
-		let nothing = Filled { items: Vec::new(), span: Span::empty(parts.span.end), blank: false };
+		let nothing = Filled { items: Vec::new(), span: Span::empty(parts.span.end), blank: false, cell: None };
 		let operand = operand.unwrap_or(nothing);
 		let span = Span::new(parts.span.start, operand.span.start.max(parts.head.end));
 		let node = if !scripted {

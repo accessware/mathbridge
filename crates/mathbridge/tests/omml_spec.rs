@@ -167,10 +167,8 @@ fn what_is_not_supported() {
 	for (input, what) in [
 		// 22.1.2.28, 22.1.2.34, 22.1.2.11, 22.1.2.81, and 22.1.2.60.
 		("<m:f><m:fPr><m:type m:val=\"skw\"/></m:fPr><m:num>«a»</m:num><m:den>«b»</m:den></m:f>", "slanted"),
-		("<m:eqArr><m:e>«a=b+c»</m:e><m:e>«d+e=f»</m:e></m:eqArr>", "array of equations"),
 		("<m:borderBox><m:e>«abc»</m:e></m:borderBox>", "lines around it"),
 		("<m:phant><m:e>«y»</m:e></m:phant>", "phantom"),
-		("<m:m><m:mr><m:e>«1»</m:e><m:e>«2»</m:e></m:mr></m:m>", "matrix"),
 		("<w:r><w:t>x</w:t></w:r>", "<w:r>"),
 	] {
 		let input = runs(&format!("<m:oMath>{input}</m:oMath>"));

@@ -2,7 +2,53 @@
 //!
 //! `docs/architecture.md` ("Equivalence") says what is and is not kept.
 
-use mathbridge::{DiagnosticClass, DiagnosticCode, Node, NodeKind, Notation, Options, parse, render, translate};
+use mathbridge::{
+	DiagnosticClass, DiagnosticCode, Node, NodeKind, Notation, Options, parse, render, translate,
+	tree::{Align, Column},
+};
+
+/// `tree` as `notation` can show its tables. Cells with nothing in them at the end of a row cannot be seen in any. AsciiMath and UnicodeMath do not say where in a column its cells are.
+fn as_shown(tree: &Node, notation: Notation) -> Node {
+	let mut tree = tree.clone();
+	settle_tables(&mut tree, matches!(notation, Notation::AsciiMath | Notation::UnicodeMath));
+	tree
+}
+
+fn settle_tables(node: &mut Node, centered: bool) {
+	if let NodeKind::Table { rows, columns, .. } = &mut node.kind {
+		for cells in rows.iter_mut() {
+			while cells.len() > 1 && cells.last().is_some_and(Node::is_empty_row) {
+				cells.pop();
+			}
+		}
+		if centered {
+			columns.iter_mut().for_each(|column| column.align = Align::Center);
+		}
+		columns.truncate(rows.iter().map(Vec::len).max().unwrap_or(0));
+		columns.last_mut().into_iter().for_each(|column: &mut Column| column.rule = false);
+	}
+	let each = |child: &mut Node| settle_tables(child, centered);
+	match &mut node.kind {
+		NodeKind::Row(items) => items.iter_mut().for_each(each),
+		NodeKind::Group { body, .. } => each(body),
+		NodeKind::Fraction { numerator: above, denominator: below, .. }
+		| NodeKind::Stack { upper: above, lower: below, .. } => {
+			each(above);
+			below.iter_mut().for_each(|row| each(row));
+		}
+		NodeKind::Table { rows, .. } => rows.iter_mut().flatten().for_each(each),
+		NodeKind::Radical { index, radicand, .. } => {
+			index.iter_mut().for_each(|row| each(row));
+			each(radicand);
+		}
+		NodeKind::Scripts { base, sub: below, sup: above, .. }
+		| NodeKind::Modified { base, under: below, over: above, .. } => {
+			each(base);
+			below.iter_mut().chain(above).for_each(|row| each(row));
+		}
+		_ => {}
+	}
+}
 
 /// True if `read`, which was read from braille, is `tree`. Braille has one dash for both lengths, Nemeth one pair of double quotation marks, and no way to write a delimiter that prints nothing.
 pub fn same_but_for_dashes(read: &Node, tree: &Node) -> bool {
@@ -76,7 +122,7 @@ pub fn check_read_back(tree: &Node, options: &Options) {
 		}
 		let read = parse(written.text(), notation, options);
 		assert!(
-			read.tree().same_structure(tree)
+			as_shown(read.tree(), notation).same_structure(&as_shown(tree, notation))
 				|| (matches!(notation, Notation::Nemeth | Notation::Ueb) && same_but_for_dashes(read.tree(), tree)),
 			"{notation}: {:?}\n  was written from {tree}\n  and read back as {}",
 			written.text(),
@@ -84,7 +130,7 @@ pub fn check_read_back(tree: &Node, options: &Options) {
 		);
 		let again = read.render(notation, options);
 		assert_eq!(again.text(), written.text(), "{notation}: not stable");
-		// Mere brackets and commas are not written as a matrix.
+		// AsciiMath writes nothing that it does not read.
 		assert!(
 			notation != Notation::AsciiMath || !read.has(DiagnosticClass::Unsupported),
 			"{:?} from {tree}: {:?}",
@@ -136,6 +182,13 @@ pub fn check_through_others(tree: &Node, options: &Options) {
 				continue;
 			}
 			let back = translate(there.text(), b, a, options);
+			// What `b` does not show of a table comes back as `b` has it.
+			let table = printed.contains("(table ");
+			if table && !back.parsed().tree().same_structure(there.parsed().tree()) {
+				let (read, meant) = (as_shown(back.parsed().tree(), b), as_shown(there.parsed().tree(), b));
+				assert!(read.same_structure(&meant), "{a} through {b}, which was {:?}", there.text());
+				continue;
+			}
 			assert_eq!(back.text(), first.text(), "{a} through {b}, which was {:?}", there.text());
 		}
 	}

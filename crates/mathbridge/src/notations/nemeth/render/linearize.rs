@@ -525,6 +525,11 @@ impl Linearizer {
 		let digits_follow = std::mem::take(&mut self.digits_follow);
 		let after_scripts = std::mem::take(&mut self.after_scripts);
 		match &node.kind {
+			// With its brackets, which would be empty.
+			NodeKind::Group { body, .. } if body.only_table().is_some() => {
+				self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string());
+			}
+			NodeKind::Table { .. } => self.unsupported(node, crate::notations::NO_TABLES_IN_BRAILLE.to_string()),
 			NodeKind::Row(items) => {
 				self.place = place;
 				self.row(items, level, radicals, height + 1);

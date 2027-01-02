@@ -122,6 +122,21 @@ impl Delimiters {
 		}
 		while let Some(open_at) = opens.pop() {
 			let bar = bar_sign(&out[open_at]).is_some();
+			// A brace straight before a table and with no partner is that of several cases, or of a system of equations, and nothing prints to close it.
+			let cases = matches!(&out[open_at].kind, NodeKind::Operator(op) if op == "{")
+				&& matches!(out.get(open_at + 1), Some(Node { kind: NodeKind::Table { closed: true, .. }, .. }));
+			if cases && group_fits(sink, &out[open_at + 1..open_at + 2], depth + opens.len(), false) {
+				let after = out.split_off(open_at + 2);
+				let body = out.split_off(open_at + 1);
+				let open = out.remove(open_at);
+				let mut group = self.group(sink, open, body, None);
+				if let NodeKind::Group { close, .. } = &mut group.kind {
+					*close = Some(String::new());
+				}
+				out.push(group);
+				out.extend(after);
+				continue;
+			}
 			if bar && in_mrow && (open_at > 0 || out.len() == 1) {
 				self.single_bars.push(out[open_at].id);
 				continue;

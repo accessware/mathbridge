@@ -1604,7 +1604,9 @@ fn a_pair_in_brackets_is_not_written_as_a_matrix() {
 	let t = translate("((a,b))", Latex, AsciiMath, &ascii());
 	assert_eq!(t.text(), "({::}(a,b))");
 	assert!(mathbridge::parse(t.text(), AsciiMath, &ascii()).diagnostics.is_empty());
-	assert!(mathbridge::parse("({:(a,b):})", AsciiMath, &ascii()).has(DiagnosticClass::Unsupported));
+	let t = translate("({:(a,b):})", AsciiMath, Latex, &ascii());
+	assert_eq!(t.text(), r"\left(\begin{array}{ll}a&b\end{array}\right)");
+	assert!(t.parsed().has(DiagnosticClass::Ambiguous));
 }
 
 /// Whatever ends with something unfinished is unfinished itself, so no closing indicator is written for it.
@@ -2316,24 +2318,19 @@ fn xml_is_written_well_formed() {
 	let math = r#"<math xmlns="http://www.w3.org/1998/Math/MathML">"#;
 	for (input, expected) in [
 		(
-			r#"<mml:math xmlns:mml="http://www.w3.org/1998/Math/MathML"><mml:mtable><mml:mtr/></mml:mtable></mml:math>"#,
-			format!("{math}<mtable><mtr/></mtable></math>"),
+			r#"<mml:math xmlns:mml="http://www.w3.org/1998/Math/MathML"><mml:menclose><mml:mspace/></mml:menclose></mml:math>"#,
+			format!("{math}<menclose><mspace/></menclose></math>"),
 		),
 		(
-			"<math><mtable columnalign=left><mtr><mtd><mtext>a &amp; b</mtext></mtd></mtr></mtable></math>",
-			format!(
-				r#"{math}<mtable columnalign="left"><mtr><mtd><mtext>a &amp; b</mtext></mtd></mtr></mtable></math>"#
-			),
+			"<math><menclose notation=circle><mrow><mtext>a &amp; b</mtext></mrow></menclose></math>",
+			format!(r#"{math}<menclose notation="circle"><mrow><mtext>a &amp; b</mtext></mrow></menclose></math>"#),
 		),
-		(
-			"<math><mtable><mtr><mtd><mi>&infin;</mi></mtd></mtr></mtable></math>",
-			format!("{math}<mtable><mtr><mtd><mi>∞</mi></mtd></mtr></mtable></math>"),
-		),
+		("<math><menclose><mi>&infin;</mi></menclose></math>", format!("{math}<menclose><mi>∞</mi></menclose></math>")),
 	] {
 		assert_eq!(mathml(input).text(), expected, "{input}");
 	}
 	// What cannot be written again well formed is shown as an error.
-	let t = mathml("<math><mtable><mtr><mtd><mi>&unknownname;</mi></mtd></mtr></mtable></math>");
+	let t = mathml("<math><menclose><mi>&unknownname;</mi></menclose></math>");
 	assert!(t.text().contains("<merror>"), "{}", t.text());
 	// A control character is not written, and is reported.
 	let t = translate("x\u{1}y", Latex, MathMl, &options);
@@ -2348,8 +2345,8 @@ fn mathml_is_read_past_what_is_not_supported() {
 	let options = Options::default();
 	let tree = |input: &str, notation| parse(input, notation, &options).tree().to_string();
 	assert_eq!(
-		tree("<math><mtable><mtr><mtd><mi>x</mi></mtd></mtable><mi>y</mi></math>", MathMl),
-		r#"(row (unknown mathml "<mtable><mtr><mtd><mi>x</mi></mtd></mtable>") (id "y"))"#
+		tree("<math><menclose><mrow><mi>x</mi></menclose><mi>y</mi></math>", MathMl),
+		r#"(row (unknown mathml "<menclose><mrow><mi>x</mi></menclose>") (id "y"))"#
 	);
 	let word = r#"<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:eqArr><m:e><m:r><m:t>x</m:t></m:r></m:eqArr><m:r><m:t>y</m:t></m:r></m:oMath>"#;
 	assert!(tree(word, Omml).ends_with(r#"(id "y"))"#), "{}", tree(word, Omml));
@@ -3071,7 +3068,6 @@ fn one_thing_over_another() {
 		("(m¦r)".to_string(), Notation::UnicodeMath),
 		(r"(m\atop r)".to_string(), Notation::UnicodeMath),
 		("((m),(r))".to_string(), AsciiMath),
-		("([m],[r])".to_string(), AsciiMath),
 	] {
 		assert_eq!(tree(&text, notation), binomial, "{text}");
 		assert_eq!(translate(&text, notation, Latex, &options).text(), r"\binom{m}{r}", "{text}");
@@ -4214,26 +4210,26 @@ fn two_capital_signs_in_nemeth_and_ueb() {
 	assert_eq!(translate(",,a\"6b", Ueb, Latex, &ascii()).text(), "A+b");
 }
 
-/// An environment is not read, and is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells were read as letters of the expression: a matrix came out in braille as `pmatrixabcdpmatrix`.
+/// An environment that is not a table is not read, and is one thing that was not understood, from its `\begin` to its `\end`. The letters of its name and of its cells were read as letters of the expression: a matrix came out in braille as `pmatrixabcdpmatrix`.
 #[test]
 fn an_environment_is_kept_as_one_thing() {
 	use DiagnosticCode::{PartialToken, UnclosedDelimiter, UnexpectedToken, UnmatchedClose, UnsupportedConstruct};
 	let cases: &[(&str, &str, &[DiagnosticCode])] = &[
-		(r"\begin{pmatrix}a&b\\c&d\end{pmatrix}", "", &[UnsupportedConstruct]),
-		(r"x+\begin{array}{cc}a&b\end{array}", "x+", &[UnsupportedConstruct]),
-		(r"\begin {align*}x&=1\end {align*}", "", &[UnsupportedConstruct]),
+		(r"\begin{tikzcd}a&b\\c&d\end{tikzcd}", "", &[UnsupportedConstruct]),
+		(r"x+\begin{tabular}{cc}a&b\end{tabular}", "x+", &[UnsupportedConstruct]),
+		(r"\begin {multline*}x&=1\end {multline*}", "", &[UnsupportedConstruct]),
 		// One in another, of the same name or not, and an `\end` of another.
-		(r"\begin{cases}\begin{cases}a\end{cases}b\end{cases}+x", "+x", &[UnsupportedConstruct]),
-		(r"\begin{cases}\begin{matrix}a\end{cases}+x", "+x", &[UnsupportedConstruct]),
+		(r"\begin{CD}\begin{CD}a\end{CD}b\end{CD}+x", "+x", &[UnsupportedConstruct]),
+		(r"\begin{CD}\begin{matrix}a\end{CD}+x", "+x", &[UnsupportedConstruct]),
 		// Braces, and characters that are escaped, are the environment's.
-		(r"\begin{cases}\frac{a}{b}\}\\{c}\end{cases}+x", "+x", &[UnsupportedConstruct]),
-		(r"\sqrt{\begin{matrix}a\end{matrix}}", ">]", &[UnsupportedConstruct]),
-		(r"\left(\begin{matrix}a\end{matrix}\right)", "()", &[UnsupportedConstruct]),
+		(r"\begin{CD}\frac{a}{b}\}\\{c}\end{CD}+x", "+x", &[UnsupportedConstruct]),
+		(r"\sqrt{\begin{CD}a\end{CD}}", ">]", &[UnsupportedConstruct]),
+		(r"\left(\begin{CD}a\end{CD}\right)", "()", &[UnsupportedConstruct]),
 		// Not ended yet: to the end of the braces it is in, of the input, or of the math.
-		(r"\begin{pmatrix}a&b", "", &[UnclosedDelimiter, UnsupportedConstruct]),
-		(r"\sqrt{\begin{matrix}a}+x", ">]+x", &[UnclosedDelimiter, UnsupportedConstruct]),
-		(r"$\begin{matrix}a$", "", &[UnclosedDelimiter, UnsupportedConstruct]),
-		(r"$\begin{matrix}a\end{matrix}+x$", "+x", &[UnsupportedConstruct]),
+		(r"\begin{tikzcd}a&b", "", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"\sqrt{\begin{CD}a}+x", ">]+x", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"$\begin{CD}a$", "", &[UnclosedDelimiter, UnsupportedConstruct]),
+		(r"$\begin{CD}a\end{CD}+x$", "+x", &[UnsupportedConstruct]),
 		// The name is not there yet, or not at all.
 		(r"\begi", "", &[PartialToken]),
 		(r"\begin", "", &[PartialToken]),

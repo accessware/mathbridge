@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use super::{CommandKind, Side, command, is_command_prefix};
+use super::{Columns, CommandKind, Side, command, is_command_prefix};
 use crate::{
 	Notation, Options, Parsed,
 	bars::{bar_sign, could_pair_otherwise, ends_operand, may_open, settle, settle_colons},
@@ -21,7 +21,7 @@ use crate::{
 	sink::Sink,
 	symbols::{self as sym, OperatorClass, canonical_operator, operator_class},
 	text::{Outer, Span},
-	tree::{Node, NodeId, NodeKind, Slot},
+	tree::{Align, Column, Node, NodeId, NodeKind, Slot, fit_columns},
 	words,
 };
 
@@ -39,6 +39,7 @@ pub(super) fn parse(input: &str, options: &Options) -> Parsed {
 		after_operand: None,
 		colons: HashSet::new(),
 		takes_limits: None,
+		tables: Vec::new(),
 	};
 	let display = parser.display();
 	if let Some((begin, end)) = display {
@@ -117,11 +118,13 @@ struct Stop {
 	bar: Option<&'static str>,
 	/// A `\right`: the row is somewhere inside a group that `\left` began.
 	right: bool,
+	/// `&` and `\\`: the row is a cell of a table, or is in brackets there.
+	cell: bool,
 }
 
 impl Stop {
-	const NOTHING: Stop = Stop { brace: false, close: false, bracket: false, bar: None, right: false };
-	const BRACE: Stop = Stop { brace: true, close: false, bracket: false, bar: None, right: false };
+	const NOTHING: Stop = Stop { brace: false, close: false, bracket: false, bar: None, right: false, cell: false };
+	const BRACE: Stop = Stop { brace: true, ..Stop::NOTHING };
 }
 
 /// What [`Parser::atom`] found.
@@ -185,6 +188,86 @@ struct Parser<'a> {
 	colons: HashSet<NodeId>,
 	/// The node just read, if it is one that TeX puts scripts over and under in a displayed formula.
 	takes_limits: Option<NodeId>,
+	/// The names of the environments that are being read as tables, outermost first.
+	tables: Vec<&'a str>,
+}
+
+/// What the argument of `array` says of its columns.
+enum ColumnArgument {
+	/// The columns, whether there is a line at the left or the right of them all, and where the argument ends.
+	Read(Vec<Column>, bool, usize),
+	/// It has not ended yet.
+	Partial,
+	/// It has something this crate does not read, or is not there.
+	Unsupported,
+}
+
+/// The columns that `text`, the argument of `array` without its braces, has, and whether there is a line before the first. `None` if it has something this crate does not read.
+fn read_columns(text: &str) -> Option<(Vec<Column>, bool)> {
+	/// The most columns that are taken from one argument.
+	const MOST: usize = 1000;
+	/// What is in the braces that `text` begins with, and what comes after them.
+	fn braces(text: &str) -> Option<(&str, &str)> {
+		let inside = text.trim_start().strip_prefix('{')?;
+		let mut open = 1;
+		let end = inside.find(|c| {
+			open += i32::from(c == '{') - i32::from(c == '}');
+			open == 0
+		})?;
+		Some((&inside[..end], &inside[end + 1..]))
+	}
+	let mut columns: Vec<Column> = Vec::new();
+	let mut before = false;
+	let mut rest = text.trim_start();
+	while let Some(c) = rest.chars().next() {
+		rest = &rest[c.len_utf8()..];
+		match c {
+			'l' => columns.push(Column::new(Align::Left)),
+			'c' => columns.push(Column::new(Align::Center)),
+			'r' => columns.push(Column::new(Align::Right)),
+			'|' => match columns.last_mut() {
+				Some(last) => last.rule = true,
+				None => before = true,
+			},
+			// What goes between two columns, which is passed over if it is only space.
+			'@' | '!' => {
+				let (between, after) = braces(rest)?;
+				let space = |word: &str| {
+					word.is_empty() || matches!(command(word), Some(CommandKind::Spacing)) || word == "extracolsep"
+				};
+				between.split('\\').map(str::trim).all(space).then_some(())?;
+				rest = after;
+			}
+			// `*{3}{c}` is three of them.
+			'*' => {
+				let (times, after) = braces(rest)?;
+				let (repeated, after) = braces(after)?;
+				let times: usize = times.trim().parse().ok()?;
+				(!repeated.contains('*')).then_some(())?;
+				let (repeated, rule) = read_columns(repeated)?;
+				let count = repeated.len().checked_mul(times)?;
+				(count <= MOST).then_some(())?;
+				for _ in 0..times {
+					if rule {
+						match columns.last_mut() {
+							Some(last) => last.rule = true,
+							None => before = true,
+						}
+					}
+					columns.extend(&repeated);
+				}
+				rest = after;
+			}
+			_ => return None,
+		}
+		rest = rest.trim_start();
+	}
+	(columns.len() <= MOST).then_some((columns, before))
+}
+
+/// True for `\\` and for TeX's own `\cr`, which end a row of a table.
+fn ends_row(tok: Tok) -> bool {
+	matches!(tok, Tok::Command("\\" | "cr"))
 }
 
 impl<'a> Parser<'a> {
@@ -254,7 +337,7 @@ impl<'a> Parser<'a> {
 			self.skip_space(owner);
 			let (tok, end) = self.peek();
 			let span = Span::new(self.pos, end);
-			if tok == Tok::End || (stop.right && tok == Tok::Command("right")) {
+			if tok == Tok::End || (stop.right && tok == Tok::Command("right")) || self.ends_cell(tok, end, stop) {
 				break;
 			}
 			if tok == Tok::Char('}') {
@@ -559,6 +642,9 @@ impl<'a> Parser<'a> {
 		loop {
 			let (tok, end) = self.peek();
 			let span = Span::new(self.pos, end);
+			if self.ends_cell(tok, end, stop) {
+				return Piece::Nothing;
+			}
 			if let Some((sign, side)) = self.bar_side(tok) {
 				if single || self.single == Some(self.pos) {
 					return Piece::One(self.single_bar(sign, span));
@@ -788,7 +874,20 @@ impl<'a> Parser<'a> {
 							Err(node) => node,
 						});
 					}
-					Some(CommandKind::Begin) => return Piece::One(self.environment(span)),
+					Some(CommandKind::Begin) => return Piece::One(self.environment(span, stop, depth)),
+					Some(CommandKind::InTable(arguments)) => {
+						let mut end = end;
+						for _ in 0..arguments {
+							let at = end + (self.text[end..].len() - self.text[end..].trim_start().len());
+							if !self.text[at..].starts_with('{') {
+								break;
+							}
+							end = self.matching_brace(at).unwrap_or(self.text.len());
+						}
+						let message = format!("\\{name} is not supported in a table");
+						let span = Span::new(span.start, end);
+						return Piece::One(self.unknown(span, DiagnosticCode::UnsupportedConstruct, message));
+					}
 					Some(CommandKind::End) => return Piece::One(self.stray_end(span)),
 					Some(CommandKind::Face(face)) => return self.face(span, Some(face), owner, stop, depth),
 					Some(kind @ (CommandKind::Plain | CommandKind::Monospace)) => {
@@ -1227,17 +1326,180 @@ impl<'a> Parser<'a> {
 		self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnclosedDelimiter, begin, message).with_node(node));
 	}
 
-	/// `\begin{...}`, and everything up to the `\end` with the same name, as one thing that is not understood: its `&` and `\\` say how its parts are laid out, and without them the parts would run together.
-	fn environment(&mut self, command: Span) -> Node {
+	/// True if `tok`, the token at the current position, which ends at `end`, ends the cell that is being read: `&` or `\\`, or the `\end` of its table or of one further out.
+	fn ends_cell(&self, tok: Tok, end: usize, stop: Stop) -> bool {
+		(stop.cell && (tok == Tok::Char('&') || ends_row(tok)))
+			|| (tok == Tok::Command("end")
+				&& !self.tables.is_empty()
+				&& self.environment_name(end).0.is_some_and(|name| self.tables.contains(&name)))
+	}
+
+	/// An environment: one of the [`TABLES`](super::TABLES), or `\begin{...}` and everything up to the `\end` with the same name, as one thing that is not understood: its `&` and `\\` say how its parts are laid out, and without them the parts would run together.
+	fn environment(&mut self, command: Span, stop: Stop, depth: usize) -> Node {
 		let (name, begun) = self.environment_name(command.end);
 		let Some(name) = name else { return self.unnamed(command, begun) };
+		let mut code = DiagnosticCode::UnsupportedConstruct;
+		let mut message = format!("the environment {name} is not supported", name = quote(name));
+		if let Some(&(_, open, close, columns)) = super::TABLES.iter().find(|table| table.0 == name) {
+			// The delimiters are a construct of their own.
+			let delimiters = (!open.is_empty() || !close.is_empty()).then_some((open, close));
+			let inner = depth + usize::from(delimiters.is_some());
+			match self.table_columns(columns, begun) {
+				_ if inner >= self.sink.max_depth() => {
+					code = DiagnosticCode::NestingTooDeep;
+					message = "this is nested too deeply to be read".to_string();
+				}
+				ColumnArgument::Read(given, frame, end) => {
+					let given = if columns == Columns::Given { Ok(given) } else { Err(columns) };
+					let head = Span::new(command.start, end);
+					return self.table(head, name, delimiters, given, frame, stop, inner);
+				}
+				ColumnArgument::Partial => {
+					let span = Span::new(command.start, self.text.len());
+					let message = "the columns of this table have not all been given yet".to_string();
+					return self.unknown(span, DiagnosticCode::PartialToken, message);
+				}
+				ColumnArgument::Unsupported => {
+					message = "the columns of this table are given in a way that is not supported".to_string();
+				}
+			}
+		}
 		let (end, ending) = self.environment_end(name, begun);
-		let message = format!("the environment {name} is not supported", name = quote(name));
-		let node = self.unknown(Span::new(command.start, end), DiagnosticCode::UnsupportedConstruct, message);
+		let node = self.unknown(Span::new(command.start, end), code, message);
 		if ending.is_none() {
 			self.not_ended(Span::new(command.start, begun), node.id);
 		}
 		node
+	}
+
+	/// What comes after the name of a table, which ends at `pos`, and before its first cell: `[t]` and the like, which says how it stands to what is beside it, and is passed over, and the columns of an `array`.
+	fn table_columns(&self, columns: Columns, pos: usize) -> ColumnArgument {
+		let mut end = pos;
+		if matches!(columns, Columns::ByTurns | Columns::Given | Columns::Centered) {
+			let rest = self.text[pos..].trim_start();
+			if let Some(after) = ["[t]", "[b]", "[c]"].iter().find_map(|place| rest.strip_prefix(place)) {
+				end = self.text.len() - after.len();
+			}
+		}
+		if columns != Columns::Given {
+			return ColumnArgument::Read(Vec::new(), false, end);
+		}
+		let rest = self.text[end..].trim_start();
+		if rest.is_empty() {
+			return ColumnArgument::Partial;
+		}
+		if !rest.starts_with('{') {
+			return ColumnArgument::Unsupported;
+		}
+		let start = self.text.len() - rest.len();
+		let Some(end) = self.matching_brace(start) else { return ColumnArgument::Partial };
+		match read_columns(&self.text[start + 1..end - 1]) {
+			Some((mut columns, before)) => {
+				let after = columns.last_mut().is_some_and(|last| std::mem::take(&mut last.rule));
+				ColumnArgument::Read(columns, before || after, end)
+			}
+			None => ColumnArgument::Unsupported,
+		}
+	}
+
+	/// The environment called `name`, whose `\begin`, with its arguments, is at `head`, as a table in `delimiters`, if it has those. `columns` are its columns as they were given, or how they are set. It is `depth` constructs deep, with its delimiters counted.
+	#[allow(clippy::too_many_arguments)]
+	fn table(
+		&mut self,
+		head: Span,
+		name: &'a str,
+		delimiters: Option<(&str, &str)>,
+		columns: Result<Vec<Column>, Columns>,
+		frame: bool,
+		stop: Stop,
+		depth: usize,
+	) -> Node {
+		let (outer, id) = (self.sink.fresh(), self.sink.fresh());
+		let owner = if delimiters.is_some() { outer } else { id };
+		self.sink.seg(head, owner, Part::Open, "environment");
+		self.pos = head.end;
+		// What is open around the table closes outside it, but a brace or a `\right` ends the table if its `\end` is missing.
+		let inside = Stop { brace: stop.brace, right: stop.right, cell: true, ..Stop::NOTHING };
+		self.tables.push(name);
+		let mut rows: Vec<Vec<Node>> = Vec::new();
+		let mut cells: Vec<Node> = Vec::new();
+		let mut cell = self.sink.fresh();
+		// Where the segments of the last row begin, with what ends the row before it.
+		let mut last_row = self.sink.mark();
+		loop {
+			let start = self.pos;
+			let items = self.row(cell, inside, depth + 1);
+			cells.push(self.sink.node_with(cell, NodeKind::Row(items), Span::new(start, self.pos)));
+			let (tok, end) = self.peek();
+			if tok == Tok::Char('&') {
+				cell = self.sink.fresh();
+				self.sink.seg(Span::new(self.pos, end), cell, Part::Open, "column separator");
+				self.pos = end;
+			} else if ends_row(tok) {
+				rows.push(std::mem::take(&mut cells));
+				last_row = self.sink.mark();
+				cell = self.sink.fresh();
+				let end = self.row_separator_end(end);
+				self.sink.seg(Span::new(self.pos, end), cell, Part::Open, "row separator");
+				self.pos = end;
+			} else {
+				break;
+			}
+		}
+		self.tables.pop();
+		let (tok, end) = self.peek();
+		let closed = match self.environment_name(end) {
+			(Some(other), end) if tok == Tok::Command("end") && other == name => {
+				// What comes after the last `\\`, if that is nothing, is not a row.
+				if !rows.is_empty() && matches!(cells.as_slice(), [only] if only.is_empty_row()) {
+					cells.clear();
+					self.sink.give(last_row..self.sink.mark(), id, true);
+				}
+				self.sink.seg(Span::new(self.pos, end), owner, Part::Close, "environment");
+				self.pos = end;
+				true
+			}
+			_ => false,
+		};
+		if !cells.is_empty() {
+			rows.push(cells);
+		}
+		let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+		let set = |aligns: &[Align]| aligns.iter().cycle().take(width).map(|align| Column::new(*align)).collect();
+		let columns = match columns {
+			Ok(given) => given,
+			Err(Columns::Left) => set(&[Align::Left]),
+			Err(Columns::ByTurns) => set(&[Align::Right, Align::Left]),
+			Err(Columns::Equation) => set(&[Align::Right, Align::Center, Align::Left]),
+			Err(Columns::Centered | Columns::Given) => Vec::new(),
+		};
+		let columns = fit_columns(&rows, columns);
+		if frame {
+			let message = "a line at the side of a table is not supported and was left out";
+			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnsupportedConstruct, head, message).with_node(id));
+		}
+		let start = if delimiters.is_some() { head.end } else { head.start };
+		let node = self.sink.node_with(id, NodeKind::Table { rows, columns, closed }, Span::new(start, self.pos));
+		let Some((open, close)) = delimiters else { return node };
+		let body = self.sink.node(NodeKind::Row(vec![node]), Span::new(head.end, self.pos));
+		let close = closed.then(|| close.to_string());
+		let kind = NodeKind::Group { open: open.to_string(), body: Box::new(body), close };
+		self.sink.node_with(outer, kind, Span::new(head.start, self.pos))
+	}
+
+	/// Where what ends a row ends, given where its `\\` does: after it can come a star, which keeps the rows on one page, and how much space to leave, in brackets.
+	fn row_separator_end(&self, end: usize) -> usize {
+		let rest = &self.text[end..];
+		let end = end + usize::from(rest.starts_with('*'));
+		/// The most characters a length is looked for in.
+		const FAR: usize = 32;
+		let Some(inside) = self.text[end..].trim_start().strip_prefix('[') else { return end };
+		let Some((close, _)) = inside.char_indices().take(FAR).find(|(_, c)| *c == ']') else { return end };
+		let (space, after) = (&inside[..close], &inside[close + 1..]);
+		let space = space.trim().trim_start_matches(['-', '+']);
+		let number = space.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+		let units = ["pt", "em", "ex", "mm", "cm", "in", "mu", "pc", "\\baselineskip", "\\jot", "\\normalbaselineskip"];
+		if number.len() < space.len() && units.contains(&number.trim()) { self.text.len() - after.len() } else { end }
 	}
 
 	/// The `\begin{equation}` and the `\end{equation}` around the whole input, or those of another of the [`DISPLAYS`]. They are passed over, as `$` is there. The second is missing while it is still to be typed. Where there is something else before or after, there are two formulas, which would run together.
@@ -1794,7 +2056,7 @@ impl<'a> Parser<'a> {
 			let start = self.pos;
 			let items = self.row(
 				id,
-				Stop { brace: stop.brace, close: false, bracket: true, bar: None, right: stop.right },
+				Stop { brace: stop.brace, close: false, bracket: true, bar: None, right: stop.right, cell: stop.cell },
 				depth + 1,
 			);
 			index = Some(self.sink.node(NodeKind::Row(items), Span::new(start, self.pos)));

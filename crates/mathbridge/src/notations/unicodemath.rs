@@ -91,16 +91,38 @@ const BRACKETS_OVER_UNDER: &[(char, &str, bool)] = &[
 	('\u{23DD}', sym::ARC_UP, false),
 ];
 
+/// How the columns of a table are set.
+#[derive(Clone, Copy, PartialEq)]
+enum Columns {
+	Centered,
+	Left,
+	/// At the right and at the left by turns, with no gap after every other one. One alone is centred.
+	ByTurns,
+}
+
+/// The signs that begin a table, each with the delimiters that it prints and how it sets the columns. What is in the table follows in parentheses, with `&` between the cells and `@` between the rows.
+const TABLES: &[(char, &str, &str, Columns)] = &[
+	(MATRIX, "", "", Columns::Centered),
+	('\u{24A8}', "(", ")", Columns::Centered),
+	('\u{24E2}', "[", "]", Columns::Centered),
+	('\u{24C8}', "{", "}", Columns::Centered),
+	('\u{24B1}', sym::BAR, sym::BAR, Columns::Centered),
+	('\u{24A9}', sym::DOUBLE_BAR, sym::DOUBLE_BAR, Columns::Centered),
+	(EQUATION_ARRAY, "", "", Columns::ByTurns),
+	(CASES, "{", "", Columns::Left),
+];
+
+const MATRIX: char = '\u{25A0}';
+const EQUATION_ARRAY: char = '\u{2588}';
+const CASES: char = '\u{24B8}';
+
+/// What `c` prints around a table, and how it sets the columns, if it begins one.
+fn table(c: char) -> Option<(&'static str, &'static str, Columns)> {
+	TABLES.iter().find(|(other, ..)| *other == c).map(|&(_, open, close, columns)| (open, close, columns))
+}
+
 /// The structures that the tree has nothing for, each with what it is called in a message. Each takes what follows it in brackets.
 const UNSUPPORTED: &[(char, &str)] = &[
-	('\u{25A0}', "a matrix"),
-	('\u{24A8}', "a matrix"),
-	('\u{24B1}', "a matrix"),
-	('\u{24E2}', "a matrix"),
-	('\u{24C8}', "a matrix"),
-	('\u{24A9}', "a matrix"),
-	('\u{2588}', "an equation array"),
-	('\u{24B8}', "a list of cases"),
 	('\u{25AD}', "a box around an expression"),
 	('\u{25A1}', "an abstract box"),
 	('\u{27E1}', "a phantom"),
@@ -116,7 +138,6 @@ const UNSUPPORTED: &[(char, &str)] = &[
 	('#', "an equation number"),
 ];
 
-/// What `c` begins that the tree has nothing for, if anything.
 /// True if scripts on `node` go under and over it: a sum and its like, a function name such as `lim`, and a brace over or under something, whose scripts are its labels. They are read so, and so are written `_` and `^`.
 fn has_limits(node: &Node) -> bool {
 	match &node.kind {
@@ -129,6 +150,7 @@ fn has_limits(node: &Node) -> bool {
 	}
 }
 
+/// What `c` begins that the tree has nothing for, if anything.
 fn unsupported(c: char) -> Option<&'static str> {
 	UNSUPPORTED.iter().find(|(other, _)| *other == c).map(|&(_, name)| name)
 }

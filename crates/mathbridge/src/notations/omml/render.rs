@@ -17,7 +17,7 @@ use crate::{
 		ARC, ARC_UP, BAR, BLANK, BRACE_OVER, BRACE_UNDER, BRACKET_OVER, BRACKET_UNDER, COMMA, OperatorClass, PERIOD,
 		RATIO, SLASH, SUCH_THAT, is_arrow, is_dash, is_function_name, is_integral, is_large_operator, operator_class,
 	},
-	tree::{Node, NodeId, NodeKind},
+	tree::{Align, Column, Node, NodeId, NodeKind, are_aligned_equations, can_be_padded},
 	words::{in_one_text, printed_spaces},
 	xml::{self, escape},
 };
@@ -394,6 +394,7 @@ impl Renderer {
 				}
 				self.tag("</m:f>", id, Part::Close);
 			}
+			NodeKind::Table { rows, columns, .. } => self.table(rows, columns, id, height),
 			NodeKind::Radical { index, radicand, .. } => {
 				match index {
 					Some(index) => {
@@ -454,6 +455,64 @@ impl Renderer {
 				self.w.diag(DiagnosticCode::NotRepresentable, id, message);
 			}
 		}
+	}
+
+	/// Equations whose signs are lined up are an `<m:eqArr>`, which sets them with no gap there, and any other table is an `<m:m>`.
+	fn table(&mut self, rows: &[Vec<Node>], columns: &[Column], id: NodeId, height: usize) {
+		if columns.iter().any(|column| column.rule) {
+			let message = "Office Math has no lines between the columns of a matrix; they were left out";
+			self.w.diag(DiagnosticCode::NotRepresentable, id, message);
+		}
+		let ampersand = |cell: &Node| {
+			let items = cell.row_items().unwrap_or_default();
+			items.iter().any(|item| matches!(&item.kind, NodeKind::Operator(op) if op == "&"))
+		};
+		if are_aligned_equations(columns) && !rows.iter().flatten().any(ampersand) {
+			self.tag("<m:eqArr>", id, Part::Open);
+			for cells in rows {
+				for (i, cell) in cells.iter().enumerate() {
+					if i == 0 {
+						self.tag("<m:e>", cell.id, Part::Open);
+					} else {
+						self.text(Style::Math, "&", cell.id, Part::Open, "column separator");
+						self.last = Last::Nothing;
+					}
+					self.items(cell.row_items().unwrap_or_default(), height + 2);
+				}
+				self.tag("</m:e>", cells.first().map_or(id, |cell| cell.id), Part::Close);
+			}
+			self.tag("</m:eqArr>", id, Part::Close);
+			return;
+		}
+		let mut head = "<m:m><m:mPr><m:mcs>".to_string();
+		for group in columns.chunk_by(|a, b| a.align == b.align) {
+			let align = match group[0].align {
+				Align::Left => "left",
+				Align::Center => "center",
+				Align::Right => "right",
+			};
+			head.push_str(&format!(
+				"<m:mc><m:mcPr><m:count m:val=\"{}\"/><m:mcJc m:val=\"{align}\"/></m:mcPr></m:mc>",
+				group.len()
+			));
+		}
+		head.push_str("</m:mcs></m:mPr>");
+		self.tag(&head, id, Part::Open);
+		let padded = can_be_padded(rows, columns.len());
+		for cells in rows {
+			self.tag("<m:mr>", id, Part::Extra);
+			for cell in cells {
+				self.tag("<m:e>", cell.id, Part::Open);
+				self.items(cell.row_items().unwrap_or_default(), height + 2);
+				self.tag("</m:e>", cell.id, Part::Close);
+			}
+			// Word has as many cells in every row.
+			for _ in cells.len()..if padded { columns.len() } else { 0 } {
+				self.empty_part("e", id, false);
+			}
+			self.tag("</m:mr>", id, Part::Extra);
+		}
+		self.tag("</m:m>", id, Part::Close);
 	}
 
 	/// What scripts or marks are on, which is in an `<m:e>` already.

@@ -93,6 +93,7 @@ impl Quotes<'_, '_> {
 				self.visit(numerator);
 				denominator.iter_mut().for_each(|part| self.visit(part));
 			}
+			NodeKind::Table { rows, .. } => rows.iter_mut().flatten().for_each(|cell| self.visit(cell)),
 			NodeKind::Radical { index, radicand, .. } => {
 				index.iter_mut().for_each(|part| self.visit(part));
 				self.visit(radicand);

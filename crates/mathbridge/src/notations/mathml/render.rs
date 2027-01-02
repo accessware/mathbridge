@@ -14,7 +14,7 @@ use crate::{
 	modified::bars,
 	sink::Writer,
 	symbols::{BAR, BLANK, RATIO, SLASH, SUCH_THAT, is_dash, is_function_name},
-	tree::{Node, NodeId, NodeKind},
+	tree::{Align, Column, Node, NodeId, NodeKind},
 	words::{in_one_text, printed_spaces},
 	xml::{self, escape},
 };
@@ -222,6 +222,7 @@ impl Renderer {
 				}
 				self.w.push("</mfrac>", node.id, Part::Close, "end tag");
 			}
+			NodeKind::Table { rows, columns, .. } => self.table(node, rows, columns, height),
 			NodeKind::Radical { index: None, radicand, .. } => {
 				// `<msqrt>` treats its children as one row.
 				self.w.push("<msqrt>", node.id, Part::Open, "start tag");
@@ -324,6 +325,35 @@ impl Renderer {
 				self.w.diag(DiagnosticCode::NotRepresentable, node.id, message);
 			}
 		}
+	}
+
+	/// An `<mtable>`. What a cell holds is one row, as what `<msqrt>` does is.
+	fn table(&mut self, node: &Node, rows: &[Vec<Node>], columns: &[Column], height: usize) {
+		let mut start = "<mtable".to_string();
+		if columns.iter().any(|column| column.align != Align::Center) {
+			let names: Vec<&str> = columns.iter().map(|column| super::align_name(column.align)).collect();
+			start.push_str(&format!(" columnalign=\"{}\"", names.join(" ")));
+		}
+		if columns.iter().any(|column| column.rule) {
+			let between = &columns[..columns.len() - 1];
+			let lines: Vec<&str> = between.iter().map(|column| if column.rule { "solid" } else { "none" }).collect();
+			start.push_str(&format!(" columnlines=\"{}\"", lines.join(" ")));
+		}
+		start.push('>');
+		self.w.push(&start, node.id, Part::Open, "start tag");
+		for cells in rows {
+			self.tag("<mtr>", node.id);
+			for cell in cells {
+				self.w.push("<mtd>", cell.id, Part::Open, "start tag");
+				match cell.row_items() {
+					Some(items) => self.items(items, height + 2, false),
+					None => self.node(cell, height + 1),
+				}
+				self.w.push("</mtd>", cell.id, Part::Close, "end tag");
+			}
+			self.tag("</mtr>", node.id);
+		}
+		self.w.push("</mtable>", node.id, Part::Close, "end tag");
 	}
 
 	/// An empty `<mrow>` where a required child does not exist.

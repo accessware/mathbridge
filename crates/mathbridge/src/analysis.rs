@@ -23,13 +23,18 @@ pub(crate) fn check(root: &Node, spans: &[Span], out: &mut Vec<Diagnostic>) {
 	let mut marks = HashSet::new();
 	// The left scripts that have something to belong to.
 	let mut carried = HashSet::new();
+	// What a sign at either end of a cell needs may be in the cell beside it, or in the next row.
+	let mut cells = HashSet::new();
 	root.walk(&mut |node| match &node.kind {
 		NodeKind::Row(_) if marks.remove(&node.id) => {}
 		NodeKind::Row(items) => {
 			let found = carriers(items);
 			carried.extend(items.iter().zip(found).filter(|(_, at)| at.is_some()).map(|(item, _)| item.id));
-			check_row(items, &span_of, out);
+			check_row(items, cells.remove(&node.id), &span_of, out);
 		}
+		// A matrix that has not ended is one thing that is not closed, and not two.
+		NodeKind::Group { body, close: None, .. }
+			if matches!(body.only_table(), Some(Node { kind: NodeKind::Table { closed: false, .. }, .. })) => {}
 		NodeKind::Group { open, close: None, .. } => {
 			let msg = format!("the group opened by {open} is not closed", open = quote(open));
 			push(out, DiagnosticCode::UnclosedGroup, span_of(node), node, msg);
@@ -67,6 +72,12 @@ pub(crate) fn check(root: &Node, spans: &[Span], out: &mut Vec<Diagnostic>) {
 				push(out, DiagnosticCode::MissingDenominator, at, node, "there is nothing in the lower part".into());
 			} else if !closed {
 				push(out, DiagnosticCode::UnclosedFraction, span_of(node), node, "the lower part is not closed".into());
+			}
+		}
+		NodeKind::Table { rows, closed, .. } => {
+			cells.extend(rows.iter().flatten().map(|cell| cell.id));
+			if !closed {
+				push(out, DiagnosticCode::UnclosedDelimiter, span_of(node), node, "the table is not closed".into());
 			}
 		}
 		NodeKind::Radical { index, radicand, closed } => {
@@ -162,7 +173,8 @@ fn role(node: &Node) -> Role {
 	}
 }
 
-fn check_row(items: &[Node], span_of: &dyn Fn(&Node) -> Span, out: &mut Vec<Diagnostic>) {
+/// `in_cell` is true for a cell of a table, whose first sign and last one may be given what they need by what is beside it.
+fn check_row(items: &[Node], in_cell: bool, span_of: &dyn Fn(&Node) -> Span, out: &mut Vec<Diagnostic>) {
 	// Invisible operators are not on the page, so they neither need operands nor count as one.
 	let visible: Vec<&Node> = items.iter().filter(|n| role(n) != Role::Operator(OperatorClass::Invisible)).collect();
 	let is = |node: Option<&&Node>, op: &str| matches!(node, Some(Node { kind: NodeKind::Operator(o), .. }) if o == op);
@@ -247,8 +259,11 @@ fn check_row(items: &[Node], span_of: &dyn Fn(&Node) -> Span, out: &mut Vec<Diag
 		let comparison = Some(Role::Operator(OperatorClass::Comparison));
 		// `:=` is one sign too.
 		let defines = op == EQUALS && i.checked_sub(1).is_some_and(|before| is(visible.get(before), COLON));
-		let has_left = has_left || defines || (class == OperatorClass::Comparison && prev == comparison);
-		let has_right = has_right || (class == OperatorClass::Comparison && next == comparison);
+		let has_left =
+			has_left || (in_cell && i == 0) || defines || (class == OperatorClass::Comparison && prev == comparison);
+		let has_right = has_right
+			|| (in_cell && i + 1 == visible.len())
+			|| (class == OperatorClass::Comparison && next == comparison);
 		let span = span_of(node);
 		// `∴` and `∵` may begin a statement.
 		let begins = matches!(op, THEREFORE | BECAUSE);

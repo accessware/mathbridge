@@ -27,7 +27,7 @@ use crate::{
 		single_char,
 	},
 	text::Span,
-	tree::{Node, NodeId, NodeKind},
+	tree::{Align, Column, Node, NodeId, NodeKind, fit_columns},
 	words::tidy,
 	xml::{self, End, Token},
 };
@@ -65,6 +65,16 @@ struct Argument {
 	span: Span,
 	/// It is the `<mprescripts/>` of an `<mmultiscripts>`.
 	divides: bool,
+	/// What of a table it is, if it is part of one.
+	table: Option<TablePart>,
+}
+
+/// A part of an `<mtable>`.
+enum TablePart {
+	/// A cell, whose row is the one item, and where in its column it says it is.
+	Cell(Option<Align>),
+	/// A row, whose cells are the items, with the same for each.
+	Row(Vec<Option<Align>>),
 }
 
 /// MathML elements this crate recognises but does not handle.
@@ -76,7 +86,6 @@ const UNSUPPORTED: &[&str] = &[
 	"merror",
 	"mprescripts",
 	"none",
-	"mtable",
 	"mtr",
 	"mlabeledtr",
 	"mtd",
@@ -90,6 +99,13 @@ const LAYOUT: &[&str] = &["mstyle", "mpadded", "semantics"];
 
 /// Elements that print nothing: space, and what is laid out but not shown. They are passed over.
 const NOTHING: &[&str] = &["mspace", "mphantom"];
+
+/// What the `columnalign` among `attributes` says of each column. `None` for a value it does not have.
+fn align_list(attributes: &str) -> Vec<Option<Align>> {
+	let name =
+		|word: &str| [Align::Left, Align::Center, Align::Right].into_iter().find(|a| super::align_name(*a) == word);
+	xml::attribute(attributes, "columnalign").map_or(Vec::new(), |list| list.split_whitespace().map(name).collect())
+}
 
 struct Parser<'a> {
 	text: &'a str,
@@ -118,7 +134,7 @@ impl<'a> Parser<'a> {
 		let node = self.sink.node(NodeKind::Unknown { notation: Notation::MathMl, text }, span);
 		self.sink.seg(span, node.id, Part::Atom, "unrecognized");
 		self.sink.diag_full(Diagnostic::new(code, span, message).with_node(node.id));
-		Argument { items: vec![node], span, divides: false }
+		Argument { items: vec![node], span, divides: false, table: None }
 	}
 
 	/// Pairs the delimiters in a row, as [`Delimiters::pair`] does.
@@ -381,14 +397,18 @@ impl<'a> Parser<'a> {
 	fn element(&mut self, owner: NodeId, depth: usize) -> Argument {
 		let Some(&(Token::Start { name, attributes, self_closing }, start)) = self.tokens.get(self.pos) else {
 			// Only called at a start tag.
-			return Argument { items: Vec::new(), span: Span::empty(self.offset()), divides: false };
+			return Argument { items: Vec::new(), span: Span::empty(self.offset()), divides: false, table: None };
 		};
 		let local = xml::local_name(name);
+		// What is in a table and is neither a row nor a cell is what a cell holds, and as deep as that.
+		let held =
+			(self.is_in(&["mtable"]) && !matches!(local, "mtr" | "mtd")) || (self.is_in(&["mtr"]) && local != "mtd");
+		let depth = depth + usize::from(held);
 		match local {
 			_ if NOTHING.contains(&local) => {
 				let span = self.skip_span();
 				self.sink.seg(span, owner, Part::Extra, "markup that prints nothing");
-				Argument { items: Vec::new(), span, divides: false }
+				Argument { items: Vec::new(), span, divides: false, table: None }
 			}
 			// What `<semantics>` says of the expression in other forms.
 			"annotation" | "annotation-xml"
@@ -396,7 +416,7 @@ impl<'a> Parser<'a> {
 			{
 				let span = self.skip_span();
 				self.sink.seg(span, owner, Part::Extra, "annotation");
-				Argument { items: Vec::new(), span, divides: false }
+				Argument { items: Vec::new(), span, divides: false, table: None }
 			}
 			_ if local == "math" || local == "mrow" || LAYOUT.contains(&local) => {
 				if depth >= self.sink.max_depth() {
@@ -419,7 +439,7 @@ impl<'a> Parser<'a> {
 				self.end(end, owner, close, start, name, true);
 				let items = arguments.into_iter().flat_map(|a| a.items).collect();
 				let items = self.pair(items, depth, local == "mrow");
-				Argument { items, span: Span::new(start.start, self.offset()), divides: false }
+				Argument { items, span: Span::new(start.start, self.offset()), divides: false, table: None }
 			}
 			"mn" | "mi" | "mo" | "mtext" => {
 				self.token_element(local, name, attributes, self_closing, start, owner, depth)
@@ -460,7 +480,7 @@ impl<'a> Parser<'a> {
 				};
 				// Marks on a base that has marks can take more than the two levels of a construct.
 				let node = self.sink.item(node, depth);
-				Argument { items: vec![node], span, divides: false }
+				Argument { items: vec![node], span, divides: false, table: None }
 			}
 			"none" | "mprescripts" if self.open.last().is_some_and(|open| xml::local_name(open) == "mmultiscripts") => {
 				self.pos += 1;
@@ -468,7 +488,12 @@ impl<'a> Parser<'a> {
 				let (arguments, end) = self.children_of(name, self_closing, start, owner, depth);
 				self.end(end, owner, Part::Extra, start, name, true);
 				let items = arguments.into_iter().flat_map(|a| a.items).collect();
-				Argument { items, span: Span::new(start.start, self.offset()), divides: local == "mprescripts" }
+				Argument {
+					items,
+					span: Span::new(start.start, self.offset()),
+					divides: local == "mprescripts",
+					table: None,
+				}
 			}
 			"mmultiscripts" => {
 				if depth >= self.sink.max_depth() {
@@ -485,14 +510,163 @@ impl<'a> Parser<'a> {
 				self.end(end, id, Part::Close, start, name, true);
 				let span = Span::new(start.start, self.offset());
 				let items = self.multiscripts(from, id, owner, arguments, start, span, depth);
-				Argument { items, span, divides: false }
+				Argument { items, span, divides: false, table: None }
 			}
+			"mtable" => self.table(name, attributes, self_closing, start, depth),
+			"mtr" if self.is_in(&["mtable"]) => self.table_row(name, attributes, self_closing, start, owner, depth),
+			"mtd" if self.is_in(&["mtable", "mtr"]) => self.table_cell(name, attributes, self_closing, start, depth),
 			"merror" => self.error_element(attributes),
 			_ if UNSUPPORTED.contains(&local) => self
 				.skip_element(DiagnosticCode::UnsupportedConstruct, format!("the element <{name}> is not supported")),
 			_ => {
 				self.skip_element(DiagnosticCode::UnknownName, format!("<{name}> is not a Presentation MathML element"))
 			}
+		}
+	}
+
+	/// True if the innermost open element is one of `names`.
+	fn is_in(&self, names: &[&str]) -> bool {
+		self.open.last().is_some_and(|open| names.contains(&xml::local_name(open)))
+	}
+
+	/// Reads the children of a part of a table whose start tag was just consumed. Unlike [`Parser::children_of`] this does not count the part as a construct: a table is one, with all its rows and cells.
+	fn children_in_table(
+		&mut self,
+		name: &'a str,
+		self_closing: bool,
+		start: Span,
+		owner: NodeId,
+		depth: usize,
+	) -> (Vec<Argument>, End) {
+		if self_closing {
+			return (Vec::new(), End::Tag(Span::empty(start.end)));
+		}
+		self.open.push(name);
+		let result = self.children(owner, depth);
+		self.open.pop();
+		result
+	}
+
+	/// `<mtable>`. Something in it that is not a row is one, and something in a row that is not a cell is one, as MathML 2 had it.
+	fn table(&mut self, name: &'a str, attributes: &str, self_closing: bool, start: Span, depth: usize) -> Argument {
+		if depth >= self.sink.max_depth() {
+			return self
+				.skip_element(DiagnosticCode::NestingTooDeep, "this is nested too deeply to be read".to_string());
+		}
+		self.pos += 1;
+		let id = self.sink.fresh();
+		self.sink.seg(start, id, Part::Open, "start tag");
+		let (arguments, end) = self.children_in_table(name, self_closing, start, id, depth);
+		let closed = self.end(end, id, Part::Close, start, name, false);
+		let span = Span::new(start.start, self.offset());
+
+		let mut rows: Vec<Vec<Node>> = Vec::new();
+		// Where each column is, by the first cell in it that has anything in it, and by the first of all.
+		let mut aligns: Vec<(bool, Option<Align>)> = Vec::new();
+		for argument in arguments {
+			let (mut cells, own) = match argument {
+				Argument { items, table: Some(TablePart::Row(own)), .. } => (items, own),
+				cell => {
+					let (cell, own) = self.cell_of(cell);
+					(vec![cell], vec![own])
+				}
+			};
+			if cells.is_empty() {
+				cells.push(self.sink.empty_row(span.end));
+			}
+			for (i, (cell, own)) in cells.iter().zip(own).enumerate() {
+				let found = (!cell.is_empty_row(), own);
+				match aligns.get_mut(i) {
+					None => aligns.push(found),
+					Some(known) if !known.0 && found.0 => *known = found,
+					Some(_) => {}
+				}
+			}
+			rows.push(cells);
+		}
+		if rows.is_empty() {
+			rows.push(vec![self.sink.empty_row(start.end.min(span.end))]);
+		}
+		let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+		// The last of each list goes for all the columns after it.
+		let all: Vec<Option<Align>> = align_list(attributes);
+		let lines: Vec<&str> =
+			xml::attribute(attributes, "columnlines").map_or(Vec::new(), |lines| lines.split_whitespace().collect());
+		let columns = (0..width)
+			.map(|i| {
+				let own = aligns.get(i).and_then(|(_, own)| *own);
+				let align = own.or_else(|| all.get(i).or(all.last()).copied().flatten());
+				let rule = lines.get(i).or(lines.last()).is_some_and(|line| *line != "none");
+				let column = Column::new(align.unwrap_or_default());
+				if rule { column.with_rule() } else { column }
+			})
+			.collect();
+		let columns = fit_columns(&rows, columns);
+		let node = self.sink.node_with(id, NodeKind::Table { rows, columns, closed }, span);
+		let node = self.sink.item(node, depth);
+		Argument { items: vec![node], span, divides: false, table: None }
+	}
+
+	/// `<mtr>`, a row of the table `owner`.
+	fn table_row(
+		&mut self,
+		name: &'a str,
+		attributes: &str,
+		self_closing: bool,
+		start: Span,
+		owner: NodeId,
+		depth: usize,
+	) -> Argument {
+		self.pos += 1;
+		self.sink.seg(start, owner, Part::Extra, "start tag");
+		let (arguments, end) = self.children_in_table(name, self_closing, start, owner, depth);
+		self.end(end, owner, Part::Extra, start, name, true);
+		let all = align_list(attributes);
+		let mut items = Vec::with_capacity(arguments.len());
+		let mut aligns = Vec::with_capacity(arguments.len());
+		for (i, argument) in arguments.into_iter().enumerate() {
+			let (cell, own) = self.cell_of(argument);
+			items.push(cell);
+			aligns.push(own.or_else(|| all.get(i).or(all.last()).copied().flatten()));
+		}
+		let span = Span::new(start.start, self.offset());
+		Argument { items, span, divides: false, table: Some(TablePart::Row(aligns)) }
+	}
+
+	/// `<mtd>`, a cell.
+	fn table_cell(
+		&mut self,
+		name: &'a str,
+		attributes: &str,
+		self_closing: bool,
+		start: Span,
+		depth: usize,
+	) -> Argument {
+		self.pos += 1;
+		let id = self.sink.fresh();
+		self.sink.seg(start, id, Part::Open, "start tag");
+		let (arguments, end) = self.children_in_table(name, self_closing, start, id, depth + 1);
+		self.end(end, id, Part::Close, start, name, true);
+		let span = Span::new(start.start, self.offset());
+		if ["rowspan", "columnspan"]
+			.iter()
+			.any(|name| xml::attribute(attributes, name).is_some_and(|value| value.trim() != "1"))
+		{
+			let message = "a cell that takes up several rows or columns is not supported; it was read as taking up one";
+			self.sink.diag_full(Diagnostic::new(DiagnosticCode::UnsupportedConstruct, start, message).with_node(id));
+		}
+		let items = arguments.into_iter().flat_map(|a| a.items).collect();
+		let items = self.pair(items, depth + 1, false);
+		let cell = self.sink.node_with(id, NodeKind::Row(items), span);
+		let own = align_list(attributes).first().copied().flatten();
+		Argument { items: vec![cell], span, divides: false, table: Some(TablePart::Cell(own)) }
+	}
+
+	/// The cell that `argument` is, or that it makes if it is anything else, and where in its column it is.
+	fn cell_of(&mut self, argument: Argument) -> (Node, Option<Align>) {
+		match argument {
+			Argument { mut items, table: Some(TablePart::Cell(own)), .. } if items.len() == 1 => (items.remove(0), own),
+			Argument { items, span, .. } => (self.sink.node(NodeKind::Row(items), span), None),
 		}
 	}
 
@@ -524,7 +698,7 @@ impl<'a> Parser<'a> {
 				self.sink.diag(DiagnosticCode::WrongArity, argument.span, message);
 				for item in argument.items {
 					let span = self.sink.span(item.id);
-					sides[side].push(Argument { items: vec![item], span, divides: false });
+					sides[side].push(Argument { items: vec![item], span, divides: false, table: None });
 				}
 			} else {
 				sides[side].push(argument);
@@ -831,7 +1005,7 @@ impl<'a> Parser<'a> {
 			self.sink.seg(Span::new(text.start, first.0.start), id, Part::Extra, "white space");
 			let items = self.notation(&rest, Some(id), None, depth);
 			self.sink.seg(Span::new(last.0.end, text.end), id, Part::Extra, "white space");
-			return Argument { items, span: whole, divides: false };
+			return Argument { items, span: whole, divides: false, table: None };
 		}
 		let content = match &units {
 			Some(units) if !rest.is_empty() => &content[..units.iter().map(|unit| unit.1.len_utf8()).sum()],
@@ -920,7 +1094,7 @@ impl<'a> Parser<'a> {
 		if content.is_empty() {
 			// An empty token element is a placeholder: nothing is there yet. It makes no node, so its markup belongs to what it is in.
 			self.sink.give(all, owner, true);
-			return Argument { items: Vec::new(), span: whole, divides: false };
+			return Argument { items: Vec::new(), span: whole, divides: false, table: None };
 		}
 		if let ("mo", Some(text)) = (element, text_segment) {
 			self.delimiters.add(id, all, text);
@@ -1019,7 +1193,7 @@ impl<'a> Parser<'a> {
 			for _ in 1..primes {
 				items.push(self.sink.node(NodeKind::Operator(PRIME.to_string()), Span::empty(whole.end)));
 			}
-			return Argument { items, span: whole, divides: false };
+			return Argument { items, span: whole, divides: false, table: None };
 		}
 		if let (Some(minus), Some(sign)) = (minus, before) {
 			// A hyphen or an en dash before the digits of a number is a minus sign.
@@ -1042,7 +1216,7 @@ impl<'a> Parser<'a> {
 			let last = items.pop();
 			items.extend(self.notation(&rest, None, last, depth));
 		}
-		Argument { items, span: whole, divides: false }
+		Argument { items, span: whole, divides: false, table: None }
 	}
 
 	/// Segments for the digits of a number, one a character.
@@ -1130,7 +1304,7 @@ impl<'a> Parser<'a> {
 				self.sink.seg(span, node.id, Part::Atom, "unrecognized");
 				self.sink
 					.diag_full(Diagnostic::new(DiagnosticCode::UnsupportedConstruct, span, message).with_node(node.id));
-				Argument { items: vec![node], span, divides: false }
+				Argument { items: vec![node], span, divides: false, table: None }
 			}
 			_ => self.unknown(span, DiagnosticCode::UnsupportedConstruct, "the MathML shows an error here".to_string()),
 		}

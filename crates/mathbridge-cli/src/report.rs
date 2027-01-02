@@ -111,6 +111,7 @@ fn kinds(tree: &Node) -> HashMap<NodeId, &'static str> {
 			NodeKind::Group { .. } => "group",
 			NodeKind::Fraction { .. } => "fraction",
 			NodeKind::Stack { .. } => "stack",
+			NodeKind::Table { .. } => "table",
 			NodeKind::Radical { .. } => "radical",
 			NodeKind::Scripts { .. } => "scripts",
 			NodeKind::Modified { .. } => "modified",

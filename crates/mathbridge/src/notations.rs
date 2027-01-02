@@ -19,3 +19,7 @@ pub mod unicodemath;
 
 pub(crate) mod options;
 pub(crate) mod read_back;
+
+/// What both braille writers say of a table.
+pub(crate) const NO_TABLES_IN_BRAILLE: &str =
+	"a table of rows and columns cannot be written in braille by this crate yet, and was left out";

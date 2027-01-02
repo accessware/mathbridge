@@ -353,7 +353,7 @@ pub(super) const KEYWORDS: &[(&str, char)] = &[
 	("pi", '\u{03C0}'),
 	("pitchfork", '\u{22D4}'),
 	("pm", '\u{00B1}'),
-	("pmatrix", '\u{25A8}'),
+	("pmatrix", '\u{24A8}'),
 	("pppprime", '\u{2057}'),
 	("ppprime", '\u{2034}'),
 	("pprime", '\u{2033}'),

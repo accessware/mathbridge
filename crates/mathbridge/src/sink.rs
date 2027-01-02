@@ -281,6 +281,53 @@ impl<'a> Sink<'a> {
 		}
 	}
 
+	/// Calls `change` on each of the segments from `from` on, for when several of them turn out to be something else at once.
+	#[cfg(any(feature = "asciimath", feature = "omml"))]
+	pub(crate) fn revise(&mut self, from: usize, change: impl FnMut(&mut Segment)) {
+		self.segments.iter_mut().skip(from).for_each(change);
+	}
+
+	/// Has the signs in `separators`, whose segments are at `from` or after it, write the beginning of a cell of a table: each sign's node has become that cell.
+	#[cfg(any(feature = "asciimath", feature = "omml"))]
+	pub(crate) fn begin_cells(&mut self, from: usize, separators: &HashSet<NodeId>) {
+		self.revise(from, |segment| {
+			if segment.part == Part::Atom && separators.contains(&segment.node) {
+				(segment.part, segment.label) = (Part::Open, "column separator");
+			}
+		});
+	}
+
+	/// The cells that `items` are, with the signs that `separates` is true of between them. The first has the id `first`, and each of the others takes the id of the sign before it, which is added to `separators` for [`Sink::begin_cells`]. They go from `start` to `end`.
+	#[cfg(any(feature = "asciimath", feature = "omml"))]
+	pub(crate) fn cells(
+		&mut self,
+		first: NodeId,
+		items: Vec<Node>,
+		separates: impl Fn(&Node) -> bool,
+		separators: &mut HashSet<NodeId>,
+		[start, end]: [usize; 2],
+	) -> Vec<Node> {
+		let mut cells = Vec::new();
+		let (mut id, mut start) = (first, start);
+		let mut cell = Vec::new();
+		for item in items {
+			if separates(&item) {
+				let at = self.span(item.id);
+				cells.push(self.node_with(
+					id,
+					NodeKind::Row(std::mem::take(&mut cell)),
+					Span::new(start, at.start.max(start)),
+				));
+				separators.insert(item.id);
+				(id, start) = (item.id, at.end);
+			} else {
+				cell.push(item);
+			}
+		}
+		cells.push(self.node_with(id, NodeKind::Row(cell), Span::new(start, end.max(start))));
+		cells
+	}
+
 	/// The source text at `span`.
 	pub(crate) fn text(&self, span: Span) -> &'a str {
 		self.source.get(span.start..span.end).unwrap_or_default()

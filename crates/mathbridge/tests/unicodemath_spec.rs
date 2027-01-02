@@ -221,7 +221,7 @@ fn as_word_writes_it() {
 #[test]
 fn unsupported_structures_are_kept() {
 	let options = Options::default();
-	for input in ["■(a&b@c&d)", "█(x&=1@y&=2)", "▭(x)", "✎(red&x)", "x#(1)"] {
+	for input in ["▭(x)", "✎(red&x)", "x#(1)"] {
 		let parsed = parse(input, UnicodeMath, &options);
 		assert!(parsed.diagnostics.iter().any(|d| d.class() == DiagnosticClass::Unsupported), "{input}");
 		assert_eq!(translate(input, UnicodeMath, UnicodeMath, &options).text(), input, "{input}");

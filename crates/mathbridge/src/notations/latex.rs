@@ -78,10 +78,12 @@ pub(crate) enum CommandKind {
 	Tag,
 	/// `\nonumber` and `\notag`, which leave the number of a formula out, and print nothing.
 	NoNumber,
-	/// `\begin`, whose argument names an environment, which goes on to the `\end` with the same name. No environment is read; each is kept as it is written.
+	/// `\begin`, whose argument names an environment, which goes on to the `\end` with the same name. Those among the [`TABLES`] are read, and any other is kept as it is written.
 	Begin,
 	/// `\end`.
 	End,
+	/// A command that belongs in a table and is not read, with how many arguments in braces it takes: a line across the table, a cell as wide as several columns, or words between two rows.
+	InTable(usize),
 	/// Explicit spacing, which is not notation.
 	Spacing,
 	/// `\mathbf` and its like, which put the letters of their one argument in a typeface.
@@ -404,6 +406,10 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	("notag", CommandKind::NoNumber),
 	("begin", CommandKind::Begin),
 	("end", CommandKind::End),
+	("hline", CommandKind::InTable(0)),
+	("cline", CommandKind::InTable(1)),
+	("multicolumn", CommandKind::InTable(3)),
+	("intertext", CommandKind::InTable(1)),
 	("vert", CommandKind::Bar(crate::symbols::BAR, Side::Either)),
 	("|", CommandKind::Bar(crate::symbols::DOUBLE_BAR, Side::Either)),
 	("Vert", CommandKind::Bar(crate::symbols::DOUBLE_BAR, Side::Either)),
@@ -418,6 +424,66 @@ pub(crate) static COMMANDS: &[(&str, CommandKind)] = &[
 	(" ", CommandKind::Spacing),
 	("quad", CommandKind::Spacing),
 	("qquad", CommandKind::Spacing),
+];
+
+/// How the columns of an environment are set.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Columns {
+	/// All in the middle.
+	Centered,
+	/// All at the left.
+	Left,
+	/// At the right and at the left by turns, with the signs of equations lined up between them.
+	ByTurns,
+	/// At the right, in the middle, and at the left: the two sides of an equation and its sign.
+	Equation,
+	/// As the argument after the name has them.
+	Given,
+}
+
+/// The environments that are read as a table: the name of each, the delimiters it prints, and how its columns are set. They are those of `amsmath`, with `array` and `eqnarray` from the LaTeX2e kernel, and `dcases`, `rcases`, `drcases`, and the small matrices with delimiters from `mathtools`. `\\begin{align}` and the like are a formula of their own in LaTeX and cannot be in one, so they are read and never written.
+pub(crate) static TABLES: &[(&str, &str, &str, Columns)] = &[
+	("matrix", "", "", Columns::Centered),
+	("pmatrix", "(", ")", Columns::Centered),
+	("bmatrix", "[", "]", Columns::Centered),
+	("Bmatrix", "{", "}", Columns::Centered),
+	("vmatrix", crate::symbols::BAR, crate::symbols::BAR, Columns::Centered),
+	("Vmatrix", crate::symbols::DOUBLE_BAR, crate::symbols::DOUBLE_BAR, Columns::Centered),
+	("cases", "{", "", Columns::Left),
+	("aligned", "", "", Columns::ByTurns),
+	("array", "", "", Columns::Given),
+	("smallmatrix", "", "", Columns::Centered),
+	("psmallmatrix", "(", ")", Columns::Centered),
+	("bsmallmatrix", "[", "]", Columns::Centered),
+	("Bsmallmatrix", "{", "}", Columns::Centered),
+	("vsmallmatrix", crate::symbols::BAR, crate::symbols::BAR, Columns::Centered),
+	("Vsmallmatrix", crate::symbols::DOUBLE_BAR, crate::symbols::DOUBLE_BAR, Columns::Centered),
+	("dcases", "{", "", Columns::Left),
+	("rcases", "", "}", Columns::Left),
+	("drcases", "", "}", Columns::Left),
+	("split", "", "", Columns::ByTurns),
+	("align", "", "", Columns::ByTurns),
+	("align*", "", "", Columns::ByTurns),
+	("flalign", "", "", Columns::ByTurns),
+	("flalign*", "", "", Columns::ByTurns),
+	("gathered", "", "", Columns::Centered),
+	("gather", "", "", Columns::Centered),
+	("gather*", "", "", Columns::Centered),
+	("eqnarray", "", "", Columns::Equation),
+	("eqnarray*", "", "", Columns::Equation),
+];
+
+/// The environments that are written, each with its `\begin` and its `\end`.
+pub(crate) static WRITTEN_TABLES: &[(&str, &str, &str)] = &[
+	("matrix", "\\begin{matrix}", "\\end{matrix}"),
+	("pmatrix", "\\begin{pmatrix}", "\\end{pmatrix}"),
+	("bmatrix", "\\begin{bmatrix}", "\\end{bmatrix}"),
+	("Bmatrix", "\\begin{Bmatrix}", "\\end{Bmatrix}"),
+	("vmatrix", "\\begin{vmatrix}", "\\end{vmatrix}"),
+	("Vmatrix", "\\begin{Vmatrix}", "\\end{Vmatrix}"),
+	("cases", "\\begin{cases}", "\\end{cases}"),
+	("aligned", "\\begin{aligned}", "\\end{aligned}"),
+	("array", "\\begin{array}", "\\end{array}"),
 ];
 
 /// Looks a command up by name.
